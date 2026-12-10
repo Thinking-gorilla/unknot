@@ -1,0 +1,12 @@
+// Carbon Design System 스타일.
+// Tailwind v4는 스타일을 레이어에 넣고 레이어 밖의 스타일이 항상 이긴다. Carbon을 그대로 불러오면
+// Carbon 컴포넌트에 준 Tailwind 클래스가 무시되므로, Carbon을 utilities 레이어보다 앞의 레이어에 넣는다.
+@use 'sass:meta';
+
+@layer theme, base, carbon, components, utilities;
+
+@layer carbon {
+  // Carbon의 @font-face는 webpack 전용 경로(~@ibm/plex)를 써서 Turbopack에서 깨진다.
+  // 글꼴은 layout.tsx에서 next/font로 불러오고 여기서는 끈다.
+  @include meta.load-css('@carbon/react', $with: ('css--font-face': false));
+}

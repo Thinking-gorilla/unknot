@@ -1,0 +1,114 @@
+# 운영용 구성: 집 PC나 VPS 한 대에서 unknot 전체를 돌린다. 로컬 개발용은 docker-compose.yml.
+# 실행: pnpm server:up   (값은 .env.server, 예시는 .env.server.example)
+# 설명: docs/인프라설계서/06_집PC_실행.md
+#
+# 비밀값은 서비스마다 필요한 것만 준다. .env.server 를 통째로 넘기지 않는다.
+# DB 계정: 웹·워커는 unknot_app, 마이그레이션은 unknot_migrate, 슈퍼유저 unknot 은 dbinit 과 백업·복원만.
+
+name: unknot-server
+
+x-app: &app
+  image: unknot:${BUILD_ID:-local}
+  build:
+    context: .
+    args:
+      BUILD_ID: ${BUILD_ID:-local}
+  restart: unless-stopped
+
+x-app-env: &app-env
+  DATABASE_URL: postgres://unknot_app:${APP_DB_PASSWORD:?APP_DB_PASSWORD 가 필요합니다}@postgres:5432/unknot
+  BUILD_ID: ${BUILD_ID:-local}
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: unknot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 가 필요합니다}
+      POSTGRES_DB: unknot
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # 외부에 포트를 열지 않는다. 접속은 pnpm server:psql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U unknot -d unknot"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 1536m
+    restart: unless-stopped
+
+  # 계정과 권한을 맞추고 끝난다. 실행할 때마다, 그리고 복원 뒤에 돈다.
+  dbinit:
+    image: postgres:17
+    entrypoint: ["bash", "/dbinit.sh"]
+    environment:
+      PGHOST: postgres
+      PGDATABASE: unknot
+      PGUSER: unknot
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 가 필요합니다}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD 가 필요합니다}
+      MIGRATE_DB_PASSWORD: ${MIGRATE_DB_PASSWORD:?MIGRATE_DB_PASSWORD 가 필요합니다}
+    volumes:
+      - ./docker/server-dbinit.sh:/dbinit.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  migrate:
+    <<: *app
+    command: ["node", "dist/migrate.mjs"]
+    environment:
+      DATABASE_URL: postgres://unknot_migrate:${MIGRATE_DB_PASSWORD:?MIGRATE_DB_PASSWORD 가 필요합니다}@postgres:5432/unknot
+      BUILD_ID: ${BUILD_ID:-local}
+    depends_on:
+      dbinit:
+        condition: service_completed_successfully
+    restart: "no"
+
+  web:
+    <<: *app
+    environment:
+      <<: *app-env
+      # 상태 확인의 상세를 볼 때 쓰는 값. 비우면 바깥에는 정상 여부만 나간다.
+      HEALTH_TOKEN: ${HEALTH_TOKEN:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # 이 PC 안에서만 연다. 바깥에서는 Cloudflare Tunnel(아래 tunnel 프로필)로 들어온다.
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 6
+    mem_limit: 1g
+
+  worker:
+    <<: *app
+    command: ["node", "dist/worker.mjs"]
+    environment: *app-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # 진행 중인 작업을 마칠 시간
+    stop_grace_period: 30s
+    mem_limit: 512m
+
+  # 공인 IP·포트 개방 없이 인터넷에 연결한다. 켜려면 .env.server 에 COMPOSE_PROFILES=tunnel 을 넣는다.
+  # 터널 토큰은 이 컨테이너만 받는다.
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.0
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      web:
+        condition: service_healthy
+    profiles: ["tunnel"]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
