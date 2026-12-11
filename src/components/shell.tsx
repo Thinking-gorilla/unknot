@@ -1,6 +1,6 @@
 "use client";
 
-import { Logout, UserAvatar } from "@carbon/icons-react";
+import { Help, Logout, UserAvatar } from "@carbon/icons-react";
 import {
   Header,
   HeaderGlobalAction,
@@ -62,6 +62,9 @@ function entriesFor(role: string): NavEntry[] {
   return out;
 }
 
+/** 사용 안내서 첫 화면. 정적 파일이라 로그인 없이도 열린다. */
+export const MANUAL_HREF = "/manual/index.html";
+
 /** 로그인한 화면의 공통 틀: 위쪽 메뉴와 본문. */
 export function Shell({ viewer, children }: { viewer: ShellViewer; children: ReactNode }) {
   const pathname = usePathname();
@@ -109,6 +112,10 @@ export function Shell({ viewer, children }: { viewer: ShellViewer; children: Rea
             <span className="hidden self-center px-4 text-sm text-[#525252] md:inline">
               {viewer.name} · {ROLE_NAMES[viewer.role]}
             </span>
+            {/* 사용 안내서(docs/사용자매뉴얼 → public/manual)는 화면을 보며 따라 하도록 새 탭에서 연다. */}
+            <HeaderGlobalAction aria-label="사용 안내서" onClick={() => window.open(MANUAL_HREF, "_blank", "noopener")}>
+              <Help size={20} />
+            </HeaderGlobalAction>
             <NotificationBell staff={viewer.role === "admin" || viewer.role === "agent"} />
             <HeaderGlobalAction aria-label="내 계정" onClick={() => reloadTo("/account")}>
               <UserAvatar size={20} />

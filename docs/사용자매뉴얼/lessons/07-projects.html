@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7. 프로젝트와 작업 관리하기 · unknot 사용 안내서</title>
+<link rel="stylesheet" href="../assets/manual.css">
+</head>
+<body>
+<header class="top"><div class="top-in"><a class="brand" href="../index.html">unknot 사용 안내서</a><nav aria-label="매뉴얼 메뉴"><a href="../index.html">처음 화면</a><a href="../overview.html">시스템 개요</a><a href="../lessons/02-request.html">고객</a><a href="../lessons/04-dashboard.html" aria-current="page">담당자</a><a href="../lessons/09-admin-people.html">관리자</a><a href="../launch.html">도입·활용</a></nav></div></header>
+<main class="page">
+
+<p class="eyebrow">7장 · 담당자</p>
+<h1>프로젝트와 작업 관리하기</h1>
+<p class="lead">개발이 필요한 요청은 프로젝트로 묶어 작업 단위로 나눠 처리합니다. 작업 보드와 간트 차트로 진행을 봅니다.</p>
+<div class="badges"><span class="badge person">담당자</span><span class="badge person">관리자</span><span class="badge">걸리는 시간 15분</span></div>
+
+<div class="primer">
+  <div class="card"><h2>먼저 알아 두기</h2><p>낱말 세 개만 알면 됩니다.</p>
+<ul class="clean"><li><b>프로젝트</b>: 같은 목표로 묶인 일의 큰 상자입니다. 예: ‘고객 포털 개선’.</li>
+<li><b>주기</b>: 프로젝트를 여러 번에 나눠 내보낼 때 한 번의 묶음입니다. 주기는 계획 → 개발 → QA(품질 확인) → 운영 반영(실제 서비스에 내보냄) → 고객 안내 → 완료 가능 단계를 거칩니다.</li>
+<li><b>작업</b>: 실제로 할 일 하나입니다. 할 일 → 진행 중 → 완료로 움직입니다. 아직 주기에 넣지 않은 작업은 <b>백로그</b>에 둡니다.</li></ul>
+<p>티켓은 프로젝트·주기·작업에 연결할 수 있습니다(5장의 분류·배정). 작업이 끝나 주기가 ‘고객 안내’ 단계에 오면 연결된 티켓의 요청자에게 해결을 알리면 됩니다.</p></div>
+  <div class="card"><h2>이럴 때 읽으세요</h2><ul class="clean"><li>여러 요청을 한 번의 개발로 묶어 처리할 때</li><li>작업 진행을 팀과 함께 볼 때</li><li>일정을 차트로 확인할 때</li></ul>
+  <h3>준비할 것</h3><ul class="clean"><li>담당자 계정</li><li>프로젝트 구성원으로 들어가 있어야 함</li></ul></div>
+</div>
+
+<ol class="toc"><li><a href="#s1">1. 프로젝트 목록 보기</a></li><li><a href="#s2">2. 프로젝트 화면 읽기</a></li><li><a href="#s3">3. 작업 보드로 진행 옮기기</a></li><li><a href="#s4">4. 간트 차트로 일정 보기</a></li></ol>
+
+<section class="step" id="s1">
+<div class="step-head"><span class="step-no">1</span><div><h2>프로젝트 목록 보기</h2><p>위쪽 메뉴의 <b>프로젝트</b>를 누릅니다.</p></div></div>
+<figure class="shot "><button type="button" aria-label="프로젝트 목록 크게 보기"><img src="../images/ops-projects.jpg" alt="프로젝트 목록" loading="lazy"></button><figcaption>프로젝트 목록</figcaption></figure>
+<ol class="points"><li><span class="n">1</span><div><b>상태</b>: 활성 프로젝트만 볼지, 끝난 것도 볼지 고릅니다.</div></li><li><span class="n">2</span><div><b>새 프로젝트</b>: 이름, 목표, 설명, 구성원을 정해 만듭니다.</div></li><li><span class="n">3</span><div><b>프로젝트 줄</b>: 지금 주기와 단계, 목표일, 연결된 미처리 티켓 수, 남은 작업 수가 보입니다. 이름을 누르면 열립니다.</div></li></ol>
+
+</section>
+<section class="step" id="s2">
+<div class="step-head"><span class="step-no">2</span><div><h2>프로젝트 화면 읽기</h2><p>프로젝트 하나의 모든 정보와 지금 주기의 단계가 보입니다.</p></div></div>
+<figure class="shot "><button type="button" aria-label="프로젝트 화면 크게 보기"><img src="../images/ops-project.jpg" alt="프로젝트 화면" loading="lazy"></button><figcaption>프로젝트 화면 (고객 포털 개선)</figcaption></figure>
+<ol class="points"><li><span class="n">1</span><div><b>프로젝트 편집 · 구성원 편집 · 저장소 설정</b>: 이름과 목표, 함께 일할 사람, 개발팀이 쓰는 코드 저장소(GitHub) 연결을 바꿉니다.</div></li><li><span class="n">2</span><div><b>개요</b>: 목표일, 담당자, 구성원, 설명입니다.</div></li><li><span class="n">3</span><div><b>작업</b>: 할 일, 진행 중, 완료 작업 수와 백로그 작업 수입니다.</div></li><li><span class="n">4</span><div><b>연결된 티켓</b>: 이 프로젝트에 연결된 미처리 티켓 수와 주기별 티켓 수입니다. 숫자를 누르면 그 티켓 목록이 열립니다.</div></li><li><span class="n">5</span><div><b>주기 단계</b>: 지금 주기가 어느 단계인지 보여 줍니다. 각 줄에 그 단계를 마치는 조건이 적혀 있습니다(예: 개발은 완료된 작업 수, 고객 안내는 종료된 연결 티켓 수). 계획에서 개발로 넘길 때만 <b>개발 범위 확정</b>을 직접 누르고, 그 뒤는 조건이 채워지면 저절로 넘어갑니다. 작업을 되돌리거나 티켓이 다시 열리면 앞 단계로 돌아갑니다.</div></li></ol>
+<p class="muted">가운데 <b>GitHub 연동</b> 영역은 개발팀이 저장소와 이슈를 연결할 때 쓰는 설정입니다. 연동하지 않는다면 건드리지 않아도 됩니다.</p>
+
+</section>
+<section class="step" id="s3">
+<div class="step-head"><span class="step-no">3</span><div><h2>작업 보드로 진행 옮기기</h2><p>프로젝트 화면 아래쪽 <b>작업 보드</b> 탭입니다. 작업이 상태별 세로 칸에 나뉘어 있습니다.</p></div></div>
+<figure class="shot "><button type="button" aria-label="작업 보드 크게 보기"><img src="../images/ops-board.jpg" alt="작업 보드" loading="lazy"></button><figcaption>작업 보드</figcaption></figure>
+<ol class="points"><li><span class="n">1</span><div><b>작업 보드 · 간트 · 배포 이력</b>: 작업을 칸으로, 일정 막대로 봅니다. 배포 이력은 언제 무엇이 실제 서비스에 반영됐는지 기록입니다.</div></li><li><span class="n">2</span><div><b>새 작업</b>: 제목, 담당자, 기간을 정해 작업을 만듭니다.</div></li><li><span class="n">3</span><div><b>상태 칸</b>: 할 일, 진행 중, 완료로 나뉩니다. 작업 카드에 담당자, 마감일, 연결된 티켓 수가 보입니다.</div></li><li><span class="n">4</span><div><b>상태 고르기</b>: 카드 아래 칸에서 상태를 바꾸면 카드가 해당 칸으로 옮겨갑니다.</div></li><li><span class="n">5</span><div><b>백로그</b>: 아직 주기에 넣지 않은 작업입니다. 작업을 열어 주기로 옮길 수 있습니다.</div></li></ol>
+
+</section>
+<section class="step" id="s4">
+<div class="step-head"><span class="step-no">4</span><div><h2>간트 차트로 일정 보기</h2><p><b>간트</b> 탭은 작업을 시작일과 마감일 사이의 막대로 그립니다.</p></div></div>
+<figure class="shot "><button type="button" aria-label="간트 차트 크게 보기"><img src="../images/ops-gantt.jpg" alt="간트 차트" loading="lazy"></button><figcaption>간트 차트</figcaption></figure>
+<ol class="points"><li><span class="n">1</span><div><b>탭</b>: 간트가 골라진 상태입니다.</div></li><li><span class="n">2</span><div><b>기간</b>: 시작일과 끝일을 정하고 <b>보기</b>를 누르거나, 이번 달 · 앞뒤 30일 · 앞으로 3개월 단추로 빠르게 고릅니다.</div></li><li><span class="n">3</span><div><b>막대</b>: 작업 하나가 막대 하나입니다. 막대 안의 숫자는 진행률이고, 세로 파란 선은 오늘입니다.</div></li><li><span class="n">4</span><div><b>범례</b>: 회색은 할 일, 파란색은 진행 중, 초록색은 완료입니다. 날짜가 없는 작업은 아래 ‘일정 미지정’에 따로 모입니다.</div></li></ol>
+
+</section>
+
+<h2>자주 하는 실수</h2>
+<div class="pairs"><div class="pair"><div class="bad"><small>이렇게 하면 곤란해요</small>개발할 요청 티켓을 프로젝트와 따로 관리한다.</div><div class="good"><small>이렇게 하세요</small>티켓의 분류·배정에서 프로젝트와 작업을 연결한다. 그래야 작업이 끝났을 때 알릴 요청자를 놓치지 않습니다.</div></div><div class="pair"><div class="bad"><small>이렇게 하면 곤란해요</small>작업을 만들고 날짜를 비워 둔다.</div><div class="good"><small>이렇게 하세요</small>시작일과 마감일을 넣는다. 날짜가 없으면 간트 차트에 막대가 그려지지 않습니다.</div></div></div>
+
+<h2>스스로 확인해 보기</h2>
+<p class="muted">아래 질문에 바로 답할 수 있으면 이 장을 이해한 것입니다.</p>
+<ul class="checks"><li>아직 이번 주기에 넣지 않은 작업은 어디에 모이나요?</li><li>주기의 단계 여섯 가지를 순서대로 말해 보세요.</li><li>작업 상태를 ‘진행 중’으로 바꾸는 방법은 무엇인가요?</li></ul>
+
+<nav class="pager" aria-label="앞뒤 장"><a href="06-handle.html"><small>이전 장</small>6. 답변하고 해결까지 처리하기</a><a href="08-problems-knowledge.html" style="text-align:right"><small>다음 장</small>8. 문제 관리와 지식 문서</a></nav>
+<footer class="foot">unknot 사용 안내서 · 화면은 연습용 예시 자료로 찍었습니다. 실제 회사·사람 이름과 관계없습니다.</footer>
+</main>
+<script src="../assets/manual.js"></script>
+</body>
+</html>

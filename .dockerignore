@@ -4,7 +4,9 @@ dist
 .git
 .env*
 !.env.example
-docs
+# 설계 문서는 빼고, 앱이 내보내는 사용 안내서만 넣는다.
+docs/*
+!docs/사용자매뉴얼
 tests
 coverage
 backups

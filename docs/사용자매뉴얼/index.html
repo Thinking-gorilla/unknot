@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>처음 화면 · unknot 사용 안내서</title>
+<link rel="stylesheet" href="assets/manual.css">
+</head>
+<body>
+<header class="top"><div class="top-in"><a class="brand" href="index.html">unknot 사용 안내서</a><nav aria-label="매뉴얼 메뉴"><a href="index.html" aria-current="page">처음 화면</a><a href="overview.html">시스템 개요</a><a href="lessons/02-request.html">고객</a><a href="lessons/04-dashboard.html">담당자</a><a href="lessons/09-admin-people.html">관리자</a><a href="launch.html">도입·활용</a></nav></div></header>
+<main class="page">
+
+<section class="hero">
+  <p class="eyebrow">unknot 사용 안내서</p>
+  <h1>요청 한 건이 접수부터<br>종료까지 가는 길</h1>
+  <p class="lead">unknot 은 고객의 요청을 <b>티켓</b>으로 받아 담당자가 처리하고, 고객이 확인해 끝내는 헬프데스크입니다. 이 안내서는 실제 화면에 번호를 붙여, 처음 쓰는 사람도 따라 할 수 있게 설명합니다.</p>
+  <div class="start">
+    <div class="card">
+      <h2 style="margin-top:0;font-size:20px">처음 읽는 순서</h2>
+      <ol class="clean">
+        <li><b>시스템 개요</b>에서 낱말과 큰 그림을 먼저 잡습니다. (5분)</li>
+        <li>아래 <b>흐름 지도</b>에서 요청이 어떻게 움직이는지 봅니다.</li>
+        <li><b>내 역할</b>의 장을 1장부터 차례로 읽습니다.</li>
+      </ol>
+    </div>
+    <a class="first" href="overview.html"><span><em>먼저 읽기</em></span><b>시스템 개요 보기 →</b><span>티켓, 상태, 우선순위, SLA 같은 낱말을 그림과 함께 설명합니다.</span></a>
+  </div>
+</section>
+
+<h2>흐름 지도: 요청 한 건의 다섯 단계</h2>
+<p class="muted">단계를 누르면 그 단계의 실제 화면과 설명이 아래에 나옵니다. 화살표 위 숫자는 넘어가는 순서입니다.</p>
+<div class="flow"><svg aria-hidden="true"></svg><div class="flow-grid"><button type="button" class="stage" data-stage="receive" aria-pressed="false"><span class="who">1단계 · 고객</span><b>요청 접수</b><span class="s">고객이 포털·공개 양식·메일 등으로 요청을 낸다</span><br><span class="st"><span class="status new">접수됨</span></span></button><button type="button" class="stage" data-stage="triage" aria-pressed="false"><span class="who">2단계 · 담당자</span><b>분류·배정</b><span class="s">얼마나 급한지 정하고 맡을 사람을 정한다</span><br><span class="st"><span class="status new">접수됨</span></span></button><button type="button" class="stage" data-stage="work" aria-pressed="false"><span class="who">3단계 · 담당자 ↔ 고객</span><b>처리·대화</b><span class="s">답변을 주고받고 필요한 것을 묻는다</span><br><span class="st"><span class="status prog">처리 중</span> <span class="status wait">답변 대기</span></span></button><button type="button" class="stage" data-stage="resolve" aria-pressed="false"><span class="who">4단계 · 담당자</span><b>해결 안내</b><span class="s">무엇을 고쳤고 어떻게 확인하는지 알린다</span><br><span class="st"><span class="status res">해결됨</span></span></button><button type="button" class="stage" data-stage="confirm" aria-pressed="false"><span class="who">5단계 · 고객</span><b>확인·종료</b><span class="s">고객이 직접 확인하고 끝낸다</span><br><span class="st"><span class="status closed">종료</span></span></button></div></div>
+<div class="branch" aria-label="갈림길">
+  <span>5 → 3 되돌아가기: 고객이 ‘아직 해결되지 않았어요’를 누르면 다시 처리 중</span>
+  <span>3단계에서 갈라짐: 개발이 필요하면 <a href="lessons/07-projects.html">프로젝트</a>로</span>
+  <span>3단계에서 갈라짐: 같은 장애가 되풀이되면 <a href="lessons/08-problems-knowledge.html">문제 관리</a>로</span>
+</div>
+<div class="detail" data-panel="receive" hidden><figure class="shot "><button type="button" aria-label="요청 등록 화면 크게 보기"><img src="images/portal-new.jpg" alt="요청 등록 화면" loading="lazy"></button><figcaption>1단계 화면: 요청 등록 화면</figcaption></figure><div class="card"><p class="eyebrow">1단계 · 고객</p><h3>요청 접수</h3><p>고객이 유형을 고르고 제목과 내용을 적어 <b>접수</b>를 누르면 번호가 붙은 티켓이 생깁니다. 예: <b>TKT-1 주문 내역 화면에서 엑셀 다운로드가 안 됩니다</b>.</p>
+<p>기본 배정 규칙이 있으면 이 순간 담당 팀이 자동으로 정해집니다.</p><p><a href="lessons/02-request.html">자세히: 2장 요청 등록하기 →</a></p></div></div><div class="detail" data-panel="triage" hidden><figure class="shot "><button type="button" aria-label="분류·배정 상자 크게 보기"><img src="images/ops-classify.jpg" alt="분류·배정 상자" loading="lazy"></button><figcaption>2단계 화면: 분류·배정 상자</figcaption></figure><div class="card"><p class="eyebrow">2단계 · 담당자</p><h3>분류·배정</h3><p>담당자가 긴급도와 영향도를 고르면 우선순위(P1~P4)가 정해지고, 그에 맞는 SLA 기한이 붙습니다. 담당 팀과 담당자를 정하고 <b>저장</b>합니다.</p>
+<p>맡은 사람이 <b>처리 시작</b>을 누르면 다음 단계로 넘어갑니다.</p><p><a href="lessons/05-triage.html">자세히: 5장 티켓 받아서 분류하고 배정하기 →</a></p></div></div><div class="detail" data-panel="work" hidden><figure class="shot "><button type="button" aria-label="대화와 답변 쓰기 크게 보기"><img src="images/ops-conversation.jpg" alt="대화와 답변 쓰기" loading="lazy"></button><figcaption>3단계 화면: 대화와 답변 쓰기</figcaption></figure><div class="card"><p class="eyebrow">3단계 · 담당자 ↔ 고객</p><h3>처리·대화</h3><p>담당자는 <b>공개 답변</b>으로 요청자와 이야기하고, <b>내부 메모</b>로 동료와 의논합니다. 요청자에게 물을 것이 있으면 <b>답변 요청</b>을 보내 <span class="status wait">답변 대기</span>로 바꿉니다. 요청자가 답하면 다시 <span class="status prog">처리 중</span>입니다.</p>
+<p>개발이 필요하면 프로젝트 작업으로 연결하고, 같은 장애가 되풀이되면 문제로 묶습니다.</p><p><a href="lessons/06-handle.html">자세히: 6장 답변하고 해결까지 처리하기 →</a></p></div></div><div class="detail" data-panel="resolve" hidden><figure class="shot "><button type="button" aria-label="해결 안내 창 크게 보기"><img src="images/ops-resolve.jpg" alt="해결 안내 창" loading="lazy"></button><figcaption>4단계 화면: 해결 안내 창</figcaption></figure><div class="card"><p class="eyebrow">4단계 · 담당자</p><h3>해결 안내</h3><p>담당자가 <b>해결</b>을 누르고 해결 안내를 적어 보냅니다. 반영 버전(예: v2.4.2)을 적으면 요청자 화면과 메일에 함께 보입니다.</p>
+<p>이때 티켓은 <span class="status res">해결됨</span>이고, 끝내는 결정은 요청자에게 넘어갑니다.</p><p><a href="lessons/06-handle.html">자세히: 6장 답변하고 해결까지 처리하기 →</a></p></div></div><div class="detail" data-panel="confirm" hidden><figure class="shot "><button type="button" aria-label="해결 안내를 받은 고객 화면 크게 보기"><img src="images/portal-resolved.jpg" alt="해결 안내를 받은 고객 화면" loading="lazy"></button><figcaption>5단계 화면: 해결 안내를 받은 고객 화면</figcaption></figure><div class="card"><p class="eyebrow">5단계 · 고객</p><h3>확인·종료</h3><p>요청자가 <b>해결됐어요</b>를 누르면 <span class="status closed">종료</span>됩니다. <b>아직 해결되지 않았어요</b>를 누르면 이유가 대화에 남고 티켓이 다시 <span class="status prog">처리 중</span>이 됩니다.</p>
+<p>아무 응답이 없으면 회사 정책에 따라 정해진 기간 뒤 자동으로 종료될 수 있습니다.</p><p><a href="lessons/03-follow.html">자세히: 3장 진행 확인하고 해결 확인하기 →</a></p></div></div>
+
+<h2>내 역할의 장부터 읽으세요</h2>
+<div class="roles">
+  <div class="role"><h3>고객 · 직원 요청자</h3><p>요청을 내고, 진행을 확인하고, 해결됐는지 알려 줍니다. 고객사 관리자는 같은 회사의 티켓을 모두 봅니다.</p><ol><li><a href="lessons/01-login.html"><i>01</i><span>로그인하고 내 계정 관리하기</span></a></li><li><a href="lessons/02-request.html"><i>02</i><span>요청 등록하기</span></a></li><li><a href="lessons/03-follow.html"><i>03</i><span>진행 확인하고 해결 확인하기</span></a></li></ol></div>
+  <div class="role"><h3>담당자</h3><p>들어온 티켓을 분류하고 맡아서 답변하고 해결합니다. 개발이 필요하면 프로젝트로 관리합니다.</p><ol><li><a href="lessons/01-login.html"><i>01</i><span>로그인하고 내 계정 관리하기</span></a></li><li><a href="lessons/04-dashboard.html"><i>04</i><span>운영 현황으로 오늘 할 일 파악하기</span></a></li><li><a href="lessons/05-triage.html"><i>05</i><span>티켓 받아서 분류하고 배정하기</span></a></li><li><a href="lessons/06-handle.html"><i>06</i><span>답변하고 해결까지 처리하기</span></a></li><li><a href="lessons/07-projects.html"><i>07</i><span>프로젝트와 작업 관리하기</span></a></li><li><a href="lessons/08-problems-knowledge.html"><i>08</i><span>문제 관리와 지식 문서</span></a></li></ol></div>
+  <div class="role"><h3>관리자</h3><p>사람을 초대하고 팀, 배정 규칙, 시간 기준과 정책을 정합니다. 담당자 장도 함께 읽으세요. 처음 도입한다면 <a href="launch.html">도입하고 활용하기</a>부터 보세요.</p><ol><li><a href="lessons/01-login.html"><i>01</i><span>로그인하고 내 계정 관리하기</span></a></li><li><a href="lessons/09-admin-people.html"><i>09</i><span>사람과 접수 방식 설정하기</span></a></li><li><a href="lessons/10-admin-policy.html"><i>10</i><span>시간 기준, 정책, 운영 점검</span></a></li></ol></div>
+</div>
+
+<h2>그림 읽는 법</h2>
+<div class="grid g2">
+  <div class="card"><p>각 장의 화면에는 <span class="hl">주황색 상자와 번호</span>가 있습니다. 화면 아래 같은 번호의 설명을 차례로 읽으면 됩니다.</p></div>
+  <div class="card"><p>화면을 누르면 크게 볼 수 있습니다. 화면 속 이름과 회사는 연습용 예시입니다.</p></div>
+</div>
+<footer class="foot">unknot 사용 안내서 · 화면은 연습용 예시 자료로 찍었습니다. 실제 회사·사람 이름과 관계없습니다.</footer>
+</main>
+<script src="assets/manual.js"></script>
+</body>
+</html>
