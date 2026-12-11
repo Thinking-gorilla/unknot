@@ -1,4 +1,5 @@
 import path from "node:path";
+import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { createDatabase } from "./client";
 
@@ -8,6 +9,9 @@ export async function runMigrations(connectionString: string) {
   const { db, close } = createDatabase(connectionString);
   try {
     await migrate(db, { migrationsFolder });
+    // 작업 큐(pg-boss)의 스키마. 앱 계정은 스키마를 만들 권한이 없어서 여기서 준비하고, 큐는 createSchema: false 로 연다.
+    // 운영에서는 dbinit 이 앱 계정 소유로 먼저 만들어 두므로 아무 일도 하지 않는다.
+    await db.execute(sql`CREATE SCHEMA IF NOT EXISTS pgboss`);
   } finally {
     await close();
   }

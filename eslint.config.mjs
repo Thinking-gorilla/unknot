@@ -14,6 +14,9 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // 워커·마이그레이션 묶음 결과물(scripts/build-server.mjs)
     "dist/**",
+    "packages/*/dist/**",
+    // 설치한 패키지에서 복사한 정적 자산
+    "public/vendor/**",
   ]),
 ]);
 

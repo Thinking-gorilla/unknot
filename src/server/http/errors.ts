@@ -1,0 +1,72 @@
+export type FieldCode =
+  | "REQUIRED"
+  | "INVALID_FORMAT"
+  | "TOO_SHORT"
+  | "TOO_LONG"
+  | "NOT_ALLOWED"
+  | "DUPLICATE"
+  | "WEAK_PASSWORD"
+  | "IN_USE";
+export type FieldError = { field: string; code: FieldCode };
+
+const TABLE = {
+  INVALID_REQUEST: [400, "요청 형식이 올바르지 않습니다."],
+  AUTH_REQUIRED: [401, "로그인이 필요합니다."],
+  INVALID_CREDENTIALS: [401, "이메일, 비밀번호 또는 인증 코드를 확인해 주세요."],
+  WIDGET_ORIGIN_DENIED: [403, "허용되지 않은 사이트입니다."],
+  ACTION_NOT_ALLOWED: [403, "이 동작을 할 권한이 없습니다."],
+  SCOPE_REQUIRED: [403, "토큰의 허용 범위에 이 동작이 없습니다."],
+  TOKEN_NOT_ALLOWED: [403, "토큰으로는 할 수 없는 동작입니다."],
+  REAUTH_REQUIRED: [403, "비밀번호를 다시 확인해 주세요."],
+  RESOURCE_NOT_FOUND: [404, "대상을 찾을 수 없습니다."],
+  VERSION_CONFLICT: [409, "다른 사람이 먼저 바꿨습니다. 새로 읽고 다시 시도해 주세요."],
+  INVALID_TRANSITION: [409, "지금 상태에서는 할 수 없는 동작입니다."],
+  TICKET_CLOSED: [409, "종료된 요청입니다. 새 요청을 접수해 주세요."],
+  GITHUB_NOT_CONFIGURED: [409, "GitHub 연동이 설정되지 않았습니다."],
+  REPOSITORY_NOT_USABLE: [409, "프로젝트 저장소를 쓸 수 없습니다. 운영 설정의 GitHub 저장소를 확인해 주세요."],
+  PREVIEW_STALE: [409, "미리보기 뒤 내용이 바뀌었습니다. 다시 확인해 주세요."],
+  TRANSFER_PENDING: [409, "GitHub 이관이 끝나지 않아 해결할 수 없습니다."],
+  VERIFICATION_REQUIRED: [409, "최신 QA 통과와 그 뒤 운영 반영 확인이 있어야 해결할 수 있습니다."],
+  USE_PRIMARY_TICKET: [409, "중복으로 연결된 요청입니다. 대표 요청에서 이관해 주세요."],
+  APPROVAL_REQUIRED: [409, "사전 승인을 받아야 처리할 수 있습니다."],
+  AI_TRIAGE_DISABLED: [409, "이 요청에는 AI 분류 추천을 쓸 수 없습니다."],
+  IDEMPOTENCY_CONFLICT: [409, "같은 제출 키로 다른 내용을 보냈습니다."],
+  FILE_TOO_LARGE: [413, "파일이 너무 큽니다."],
+  VALIDATION_FAILED: [422, "입력한 내용을 확인해 주세요."],
+  TOKEN_INVALID: [422, "링크가 올바르지 않거나 만료됐습니다."],
+  BOT_CHECK_FAILED: [422, "자동 입력 방지 확인에 실패했습니다. 다시 시도해 주세요."],
+  UPLOAD_NOT_READY: [422, "첨부 파일을 확인할 수 없습니다. 다시 올려 주세요."],
+  RATE_LIMITED: [429, "요청이 많습니다. 잠시 뒤 다시 시도해 주세요."],
+  LOGIN_LOCKED: [429, "로그인 시도가 많아 잠시 막혔습니다."],
+  INTERNAL_ERROR: [500, "일시적인 오류입니다. 다시 시도해 주세요."],
+} as const;
+
+export type ErrorCode = keyof typeof TABLE;
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(
+    readonly code: ErrorCode,
+    readonly extra: { fields?: FieldError[]; retryAt?: Date; scope?: string; missing?: string[] } = {},
+  ) {
+    super(TABLE[code][1]);
+    this.status = TABLE[code][0];
+  }
+}
+
+export const fail = (code: ErrorCode, extra?: ConstructorParameters<typeof ApiError>[1]) => new ApiError(code, extra);
+export const invalid = (field: string, code: FieldCode) => new ApiError("VALIDATION_FAILED", { fields: [{ field, code }] });
+
+export function errorBody(error: ApiError, requestId: string) {
+  return {
+    error: {
+      code: error.code,
+      message: error.message,
+      fields: error.extra.fields ?? [],
+      retryAt: error.extra.retryAt?.toISOString() ?? null,
+      ...(error.extra.scope ? { scope: error.extra.scope } : {}),
+      ...(error.extra.missing ? { missing: error.extra.missing } : {}),
+    },
+    requestId,
+  };
+}

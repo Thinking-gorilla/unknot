@@ -1,0 +1,30 @@
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { getApp } from "./app";
+import { isStaff, resolveSession, type Actor } from "./auth/actor";
+import type { Role } from "./db/schema";
+
+export type Viewer = { name: string; email: string; role: Role; organizationName: string };
+
+export const homeFor = (role: Role) => (isStaff(role) ? "/ops/tickets" : "/portal/tickets");
+
+/** 서버 컴포넌트에서 지금 로그인한 사람을 읽는다. 없으면 null. */
+export async function currentActor(): Promise<Actor | null> {
+  return resolveSession(getApp(), await headers());
+}
+
+/**
+ * 로그인이 필요한 화면의 입구. 세션이 없으면 로그인으로, 역할이 맞지 않으면 자기 홈으로 보낸다.
+ * 화면을 숨기는 것은 편의이고, 권한 검사는 API 가 한다.
+ */
+export async function requireViewer(roles?: Role[]): Promise<Viewer> {
+  const actor = await currentActor();
+  if (!actor) redirect("/login");
+  if (roles && !roles.includes(actor.role)) redirect(homeFor(actor.role));
+  return {
+    name: actor.name,
+    email: actor.email,
+    role: actor.role,
+    organizationName: actor.organizationName,
+  };
+}

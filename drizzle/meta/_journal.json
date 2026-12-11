@@ -5,8 +5,134 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1796797502546,
-      "tag": "0000_wide_silver_surfer",
+      "when": 1796880089156,
+      "tag": "0000_bitter_argent",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796880089812,
+      "tag": "0001_append_only_and_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796881486575,
+      "tag": "0002_m2_operations",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796881487426,
+      "tag": "0003_m2_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796883549793,
+      "tag": "0004_m3_github",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796883553768,
+      "tag": "0005_m3_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796884734005,
+      "tag": "0006_m4_verification",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796885439706,
+      "tag": "0007_m5_triage",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796886332799,
+      "tag": "0008_m6_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796888525948,
+      "tag": "0009_m7_sla",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796888611605,
+      "tag": "0010_m7_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796890181433,
+      "tag": "0011_m8_github_deploy",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796890202266,
+      "tag": "0012_m8_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796891412934,
+      "tag": "0013_m9_ops_knowledge",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796891414429,
+      "tag": "0014_m9_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796949578387,
+      "tag": "0015_m10_portal_views",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796949580361,
+      "tag": "0016_m10_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796950148790,
+      "tag": "0017_m11_relations_ola_approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796950149759,
+      "tag": "0018_m11_grants",
       "breakpoints": true
     }
   ]

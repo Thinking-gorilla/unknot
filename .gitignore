@@ -48,3 +48,9 @@ next-env.d.ts
 
 # tool caches
 /.impeccable
+
+# 설치한 패키지에서 복사하는 정적 자산
+/public/vendor
+
+# CLI 빌드 결과
+/packages/cli/dist

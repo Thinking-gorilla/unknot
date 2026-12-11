@@ -12,6 +12,9 @@ export const metadata: Metadata = {
   description: "요청 접수부터 배포 확인까지 추적하는 헬프데스크",
 };
 
+// 화면마다 nonce 가 있는 CSP 를 쓰므로(src/proxy.ts) 모든 화면을 요청할 때 그린다.
+export const dynamic = "force-dynamic";
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ko" className={`${plex.variable} ${plexKr.variable} ${plexMono.variable}`}>

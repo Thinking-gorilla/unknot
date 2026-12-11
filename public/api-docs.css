@@ -1,0 +1,8 @@
+body { margin: 0; background: #fff; }
+.notice {
+  position: sticky; top: 0; z-index: 10;
+  padding: 12px 24px; background: #fcf4d6; border-bottom: 1px solid #f1c21b;
+  font: 14px/1.5 "IBM Plex Sans KR", "IBM Plex Sans", system-ui, sans-serif; color: #161616;
+}
+.notice strong { margin-right: 8px; }
+.notice code { font-family: "IBM Plex Mono", ui-monospace, monospace; background: rgba(0,0,0,.06); padding: 0 4px; }

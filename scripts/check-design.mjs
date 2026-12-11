@@ -2,6 +2,26 @@
 // 사용: DATABASE_URL=postgres://… node scripts/check-design.mjs  (임시 DB를 만들었다가 지운다)
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+
+/** 컬럼·제약·인덱스·트리거를 이름 없이 한 줄씩 뽑는다. */
+async function structure(client) {
+  const out = new Set();
+  const q = async (text) => (await client.query(text)).rows;
+  for (const r of await q(`select table_name t, column_name c, udt_name u, is_nullable n, coalesce(column_default, '') d, is_identity i
+      from information_schema.columns where table_schema = 'public'`))
+    out.add(`column ${r.t}.${r.c} ${r.u} null=${r.n} default=${r.d} identity=${r.i}`);
+  for (const r of await q(`select conrelid::regclass::text t, pg_get_constraintdef(oid) d from pg_constraint
+      where connamespace = 'public'::regnamespace and contype <> 'n'`))
+    out.add(`constraint ${r.t} ${r.d}`);
+  for (const r of await q(`select tablename t, indexdef d from pg_indexes where schemaname = 'public'`))
+    out.add(`index ${r.t} ${r.d.replace(/INDEX \S+ ON/, "INDEX ON")}`);
+  for (const r of await q(`select tgrelid::regclass::text t, pg_get_triggerdef(oid) d from pg_trigger
+      where not tgisinternal and tgrelid::regclass::text not like 'drizzle.%'`))
+    out.add(`trigger ${r.t} ${r.d}`);
+  return out;
+}
 
 const base = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!base) throw new Error("DATABASE_URL이 필요합니다");
@@ -44,6 +64,27 @@ try {
   if (onlyDoc.length) console.error("스키마.sql에 없는 컬럼:", onlyDoc.join(", "));
   failed = onlyDb.length > 0 || onlyDoc.length > 0;
   if (!failed) console.log("테이블 정의서와 스키마.sql의 컬럼이 같습니다");
+
+  // 마이그레이션(drizzle/)이 스키마.sql과 같은 구조를 만드는지 이름을 뺀 정의끼리 비교한다.
+  await admin.query(`create database ${name}_m`);
+  const murl = new URL(base);
+  murl.pathname = `/${name}_m`;
+  const mpool = new pg.Pool({ connectionString: murl.toString() });
+  try {
+    await migrate(drizzle(mpool), { migrationsFolder: "drizzle" });
+    const mdb = { query: (q) => mpool.query(q) };
+    const a = await structure(db);
+    const b = await structure(mdb);
+    const onlyA = [...a].filter((x) => !b.has(x)).sort();
+    const onlyB = [...b].filter((x) => !a.has(x)).sort();
+    for (const x of onlyA) console.error("스키마.sql에만:", x);
+    for (const x of onlyB) console.error("마이그레이션에만:", x);
+    if (onlyA.length || onlyB.length) failed = true;
+    else console.log(`마이그레이션과 스키마.sql의 구조가 같습니다 (항목 ${a.size}개)`);
+  } finally {
+    await mpool.end();
+    await admin.query(`drop database if exists ${name}_m`);
+  }
 } catch (error) {
   failed = true;
   console.error("스키마.sql 실행 실패:", error.message);

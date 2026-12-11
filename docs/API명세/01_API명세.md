@@ -1,6 +1,6 @@
 # unknot API 명세
 
-unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서다. 설계는 개발 단계를 따라 채우며, **지금은 M1(접근 권한과 접수) 범위를 담았다.** [API·연동 명세서](../API-INTEGRATION.md)가 전체 범위의 계약 요약이고, 이 문서는 그 계약을 구현할 수 있는 수준으로 푼 것이다. 두 문서가 다르면 이 문서에 쓰인 범위에서는 이 문서를 따른다.
+unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서다. 설계는 개발 단계를 따라 채우며, **지금은 M1~M11 범위를 담았다(장마다 해당 단계를 적었다).** [API·연동 명세서](../API-INTEGRATION.md)가 전체 범위의 계약 요약이고, 이 문서는 그 계약을 구현할 수 있는 수준으로 푼 것이다. 두 문서가 다르면 이 문서에 쓰인 범위에서는 이 문서를 따른다.
 
 관련 문서: [DB 테이블 정의서](../DB설계서/02_테이블정의서.md) · [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) · [화면–테이블 매핑표](../DB설계서/04_화면-테이블매핑.md) · [기능 명세서](../FSD.md)
 
@@ -50,8 +50,7 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
 |---|---|
 | 없음 | 세션 없이 부른다 |
 | 로그인 | 유효한 세션. 역할 무관 |
-| admin | 역할이 admin이고 2단계 인증을 등록함 |
-| 2단계 필수 계정 | 관리자와, 조직 설정으로 필수가 된 담당자는 등록 전에 `/auth/two-factor/*`, `GET /auth/session`, `POST /auth/logout` 말고는 **모든 API**가 `TWO_FACTOR_SETUP_REQUIRED`다 |
+| admin | 역할이 admin |
 | admin·agent | admin, 또는 대상 고객사가 자기 범위에 있는 agent |
 | 토큰 허용 | 세션 대신 API 토큰으로도 부를 수 있다. 이 표기가 없는 요청은 세션 전용이다 |
 
@@ -129,10 +128,9 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
 |---|---|---|
 | 400 | `INVALID_REQUEST` | JSON 형식, 모르는 필드, 필수 머리글 누락, 세션 요청의 출처 불일치, 틀린 커서 |
 | 401 | `AUTH_REQUIRED` | 세션이 없거나 끝남 |
-| 401 | `INVALID_CREDENTIALS` | 이메일·비밀번호 또는 2단계 코드가 맞지 않음. 계정이 없거나 비활성이어도 같은 응답 |
+| 401 | `INVALID_CREDENTIALS` | 이메일·비밀번호가 맞지 않음. 계정이 없거나 비활성이어도 같은 응답 |
 | 403 | `WIDGET_ORIGIN_DENIED` | 위젯의 Origin 누락 또는 허용 사이트 불일치 |
 | 403 | `ACTION_NOT_ALLOWED` | 대상을 볼 수는 있으나 그 동작의 권한이 없음 |
-| 403 | `TWO_FACTOR_SETUP_REQUIRED` | 2단계 인증이 필수인 계정이 등록 전에 2단계 등록·세션 조회·로그아웃 말고 다른 API를 부름 |
 | 403 | `SCOPE_REQUIRED` | 토큰의 허용 범위에 그 동작이 없음. `error.scope`에 필요한 범위 |
 | 403 | `TOKEN_NOT_ALLOWED` | 토큰으로 부를 수 없는 경로나 동작(세션 전용) |
 | 403 | `REAUTH_REQUIRED` | 다시 인증이 필요한 동작을 최근 인증 없이 부름(2.9) |
@@ -173,17 +171,17 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
 
 ### 2.9 다시 인증 `POST /auth/reauth`
 
-아래 동작은 최근 10분 안에 비밀번호(2단계를 쓰는 계정은 코드도)를 다시 확인한 세션만 할 수 있다. 아니면 `REAUTH_REQUIRED`(403)다. 훔친 세션만으로 권한을 넓히지 못하게 한다.
+아래 동작은 최근 10분 안에 비밀번호를 다시 확인한 세션만 할 수 있다. 아니면 `REAUTH_REQUIRED`(403)다. 훔친 세션만으로 권한을 넓히지 못하게 한다.
 
 - 서비스 계정 등록과 서비스 토큰 발급, 개인 토큰 발급
-- 사용자 역할·고객사 범위 변경, 2단계 초기화, 조직 설정 변경
-- 본인의 비밀번호 변경, 2단계 해제
+- 사용자 역할·고객사 범위 변경, 조직 설정 변경
+- 본인의 비밀번호 변경
 
-입력: `currentPassword`, `code`(2단계 사용 계정). 성공 204. 실패는 로그인 실패와 같은 집계에 더한다.
+입력: `currentPassword`. 성공 204. 실패는 로그인 실패와 같은 집계에 더한다.
 
 ## 3. 인증 API (SCR-01)
 
-> **2026-12-10 인증 라이브러리 확인 결과로 바뀌는 것**: 2단계 인증을 쓰는 계정의 로그인(3.1)은 `second_factor_required` 응답과 함께 5분짜리 2단계용 쿠키를 준다. 3.2는 그 쿠키로 이어지며 요청 본문에 식별값을 넣지 않는다. 그 밖의 요청·응답 필드와 오류 코드는 그대로다. 세션 토큰은 DB에 그대로 저장되지만 쿠키가 서버 비밀키로 서명돼 있어 DB 값만으로는 세션을 얻을 수 없다. 로그인 관련 테이블은 M1 스키마에서 라이브러리 구조(`user`, `session`, `account`, `verification`, `twoFactor`)로 다시 쓴다([기술 스펙](../인프라설계서/05_기술스펙.md) 6장).
+> **2026-12-10 2단계 인증 제외**: 사용자 결정으로 2단계 인증을 뺐다([결정 기록](../결정기록.md) 021). 로그인은 이메일·비밀번호 한 단계이고, 3.2와 3.5는 없어졌다(절 번호는 다른 문서의 참조를 위해 남긴다). 세션 토큰은 DB에 그대로 저장되지만 쿠키가 서버 비밀키로 서명돼 있어 DB 값만으로는 세션을 얻을 수 없다. 로그인 관련 테이블은 인증 라이브러리 구조(`user`, `session`, `account`, `verification`)를 따른다([기술 스펙](../인프라설계서/05_기술스펙.md) 6장).
 
 세션 없이 부르는 요청에는 발신지별 요청 제한(`auth_source`)을 적용한다.
 
@@ -196,7 +194,7 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
 | email | 문자 | ● | |
 | password | 문자 | ● | |
 
-2단계 인증이 없는 계정의 성공 응답(200). 세션 쿠키를 함께 준다.
+성공 응답(200). 세션 쿠키를 함께 준다.
 
 ```json
 {
@@ -205,39 +203,18 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
     "id": "0b7c…", "email": "kim@customer-a.test", "name": "김고객",
     "role": "customer", "customer": { "id": "5a1e…", "name": "고객 A" }
   },
-  "home": "/portal/tickets",
-  "twoFactorSetupRequired": false
+  "home": "/portal/tickets"
 }
 ```
 
-2단계 인증을 쓰는 계정의 응답(200). 세션은 아직 없다.
-
-```json
-{ "status": "second_factor_required", "challengeId": "c_4Hq…", "expiresAt": "2026-12-09T01:05:00Z" }
-```
-
-| 응답 필드 | 설명 |
-|---|---|
-| status | `signed_in` 또는 `second_factor_required` |
+| status | 항상 `signed_in` |
 | home | 역할에 따라 갈 곳. admin·agent는 `/ops/tickets`(M1은 4.3의 `scope=all` 목록만 있는 최소 화면), 그 밖은 `/portal/tickets` |
-| twoFactorSetupRequired | 2단계 인증이 필수인데 아직 등록하지 않았으면 true. 화면은 등록 화면으로 보낸다 |
-| challengeId | 2단계 확인용 식별값. 5분 뒤 만료 |
 
 오류: `INVALID_CREDENTIALS`(이메일·비밀번호 틀림, 계정 없음, 비활성 모두 같음), `LOGIN_LOCKED`, `RATE_LIMITED`.
 
-### 3.2 2단계 확인 `POST /auth/login/second-factor`
+### 3.2 (없어짐) 2단계 확인
 
-권한: 없음.
-
-| 요청 필드 | 타입 | 필수 | 설명 |
-|---|---|---|---|
-| challengeId | 문자 | ● | 3.1에서 받은 값 |
-| code | 문자 | △ | 인증 앱의 6자리 숫자 |
-| recoveryCode | 문자 | △ | 복구 코드. `code`와 둘 중 하나만 |
-
-성공(200): 3.1의 `signed_in` 응답과 같고 세션 쿠키를 준다. 복구 코드로 들어오면 `recoveryCodesLeft`(남은 개수)를 더 준다.
-
-오류: `INVALID_CREDENTIALS`(코드 틀림. 식별값이 틀렸거나 만료돼도 같음), `LOGIN_LOCKED`. 한 식별값에서 5번 틀리면 그 식별값을 더 쓸 수 없고 처음부터 다시 로그인한다. 2단계 코드 실패는 계정·발신지 집계에도 더하고, 집계는 세션을 발급할 때만 지운다([코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 2.4).
+2026-12-10에 2단계 인증을 빼면서 `POST /auth/login/second-factor`를 없앴다.
 
 ### 3.3 세션 `GET /auth/session` · `POST /auth/logout`
 
@@ -250,7 +227,6 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
 {
   "user": { "id": "0b7c…", "email": "lee@ops.test", "name": "이담당", "role": "agent", "customer": null },
   "scope": { "allCustomers": false, "customerIds": ["5a1e…"], "teamIds": ["9d02…"] },
-  "twoFactor": { "enabled": true, "required": false },
   "expiresAt": "2026-12-16T01:00:00Z",
   "idleExpiresAt": "2026-12-09T13:00:00Z"
 }
@@ -272,15 +248,9 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
 - 계정당 1시간에 3통까지만 보낸다. 넘어도 응답은 같다.
 - 새 요청이 오면 이전 링크는 못 쓰게 된다.
 
-### 3.5 2단계 인증 등록
+### 3.5 (없어짐) 2단계 인증 등록
 
-| 요청 | 권한 | 입력 | 성공 |
-|---|---|---|---|
-| `POST /auth/two-factor/setup` | 로그인(admin·agent) | `currentPassword` | 200 · `{ "secret": "JBSW…", "otpauthUri": "otpauth://totp/…" }`. 화면이 QR로 그린다. 확인 전에 다시 부르면 비밀값을 새로 만든다. 관리자가 2단계를 초기화한 계정은 재설정 링크로 비밀번호를 바꾼 뒤에만 부를 수 있다(그 전에는 `ACTION_NOT_ALLOWED`) |
-| `POST /auth/two-factor/confirm` | 로그인 | `code` | 200 · `{ "recoveryCodes": ["…", …] }` 10개. 이 응답에서만 볼 수 있다 |
-| `DELETE /auth/two-factor` | 로그인 | `currentPassword`, `code` | 204 · 등록과 복구 코드를 지운다 |
-
-오류: `INVALID_CREDENTIALS`(비밀번호나 코드 틀림), `ACTION_NOT_ALLOWED`(고객·직원 요청자 역할이 등록하려 함. 필수인 계정이 해제하려 함), `VALIDATION_FAILED`(이미 등록됨).
+2026-12-10에 2단계 인증을 빼면서 `/auth/two-factor/*`를 없앴다.
 
 ### 3.6 초대 수락
 
@@ -289,7 +259,7 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
 | `POST /auth/invitations/lookup` | 없음 | `token` | 200 · `{ "email": "…", "role": "customer", "organizationName": "…", "customerName": "고객 A", "expiresAt": "…" }` |
 | `POST /auth/invitations/accept` | 없음 | `token`, `name`, `password` | 201 · 3.1의 `signed_in` 응답. 계정을 만들고 세션을 준다 |
 
-오류: `TOKEN_INVALID`, `VALIDATION_FAILED`(`name`, `password`). 초대받은 이메일은 바꿀 수 없다. 관리자로 초대받은 사람은 수락 응답의 `twoFactorSetupRequired`가 true다.
+오류: `TOKEN_INVALID`, `VALIDATION_FAILED`(`name`, `password`). 초대받은 이메일은 바꿀 수 없다.
 
 초대와 재설정 메일의 링크는 토큰을 주소의 `#` 뒤에 둔다(`/invite#token=…`, `/reset#token=…`). `#` 뒤는 서버로 전송되지 않아 접근 로그, 프록시, `Referer`에 남지 않는다. 화면이 값을 읽어 요청 본문으로 보낸 뒤 주소에서 지운다.
 
@@ -553,7 +523,6 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
 | `GET /admin/users` | `query`(이름·이메일), `role`, `status`, `customerId`, `limit`, `cursor` | 200 · 목록 |
 | `PATCH /admin/users/{userId}` | `role`, `customerId`, `allCustomers`, `status`, `name` 가운데 바꿀 것 | 200 · 사용자 |
 | `PUT /admin/users/{userId}/customer-access` | `customerIds` 전체 목록 | 200 · 사용자. agent에게만 |
-| `POST /admin/users/{userId}/two-factor/reset` | `reason`(1 ~ 500자) | 204. 그 계정의 세션을 끝내고 개인 토큰을 폐기하며 비밀번호 재설정 메일을 보낸다. 대상은 재설정 링크로 비밀번호를 바꾼 뒤에만 2단계를 다시 등록할 수 있다. 본인 계정에는 쓸 수 없다 |
 
 ```json
 {
@@ -561,7 +530,7 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
   "role": "agent", "customer": null, "allCustomers": false,
   "customerAccess": [ { "id": "5a1e…", "name": "고객 A" } ],
   "teams": [ { "id": "9d02…", "name": "1차 지원" } ],
-  "status": "active", "twoFactorEnabled": true,
+  "status": "active",
   "lastLoginAt": "2026-12-09T00:40:00Z", "createdAt": "2026-11-20T02:00:00Z"
 }
 ```
@@ -569,7 +538,7 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
 - 역할·고객사·전체 범위·상태를 바꾸면 그 사용자의 세션을 모두 끝낸다. 이름만 바꾸면 끝내지 않는다.
 - 역할을 고객 역할로 바꾸면 `customerId`가 필수이고 팀과 고객사 범위에서 뺀다. 고객 역할에서 직원 역할로 바꾸면 `customerId`를 비운다.
 - 활성 관리자가 한 명뿐이면 그 사람의 역할 변경과 비활성화는 `VALIDATION_FAILED`다.
-- 본인의 역할·상태는 바꿀 수 없고, 본인의 2단계 인증은 초기화할 수 없다(`ACTION_NOT_ALLOWED`).
+- 본인의 역할·상태는 바꿀 수 없다(`ACTION_NOT_ALLOWED`).
 - 이메일은 바꿀 수 없다. 주소가 바뀌면 새로 초대한다 **[가정]**.
 
 ### 6.3 고객사·팀
@@ -632,8 +601,8 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
 
 | 요청 | 입력 | 성공 |
 |---|---|---|
-| `GET /admin/organization` | — | 200 · `{ name, agentTwoFactorRequired }` |
-| `PATCH /admin/organization` | `name`, `agentTwoFactorRequired` | 200 |
+| `GET /admin/organization` | — | 200 · `{ name }` |
+| `PATCH /admin/organization` | `name` | 200 |
 | `GET /admin/audit-logs` | `from`, `to`, `action`, `actorId`, `targetType`, `targetId`, `limit`, `cursor` | 200 · `{ id(변경 이력 행의 `public_id`), occurredAt, actor: { id, name } 또는 null, action, targetType, targetId, before, after, reason }` 목록. 최신순 |
 | `GET /admin/mail-deliveries` | `status`, `kind`, `limit`, `cursor` | 200 · `{ id, kind, toEmail, status, attempts, lastError, createdAt, sentAt }` 목록 |
 
@@ -666,7 +635,8 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
 - 서비스 계정은 사용자 목록(6.2)에도 `isServiceAccount: true`로 나온다. 역할·고객사·상태 변경은 6.2의 `PATCH /admin/users/{userId}`를 쓰며, 바꾸면 그 계정의 토큰이 모두 폐기된다.
 - `expiresAt`은 지금보다 뒤이고 1년 이내여야 한다. 계정당 사용 중인 토큰은 10개까지다.
 - `scopes`는 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 4.1의 값이다. 만든 뒤에는 이름도 범위도 바꿀 수 없다. 바꾸려면 폐기하고 새로 만든다.
-- 개인 토큰 발급은 현재 비밀번호를 다시 받는다. 2단계 인증이 필수인 계정은 등록을 마쳐야 만들 수 있다.
+- 개인 토큰 발급은 현재 비밀번호를 다시 받는다. 서비스 계정을 만들거나 그 토큰을 발급할 때는 다시 인증(2.9)이 필요하다.
+- **M1에서 발급할 수 있는 범위는 `tickets:read`, `tickets:write` 둘이다.** 나머지 범위는 그 범위를 쓰는 도구가 생기는 단계(M2)에 연다.
 - 서비스 계정과 토큰 관리 경로는 토큰으로 부를 수 없다.
 
 오류: `VALIDATION_FAILED`(`scopes`·`expiresAt`·`name`. 개수 한도 초과), `INVALID_CREDENTIALS`(현재 비밀번호), `ACTION_NOT_ALLOWED`(고객·직원 요청자가 개인 토큰을 만들려 함), `RESOURCE_NOT_FOUND`.
@@ -694,8 +664,6 @@ M1에서 상세에 `queue: { "oldestWaitingSeconds": 12, "failed": 0 }`을 더�
 | 화면 | 동작 | API |
 |---|---|---|
 | SCR-01 로그인 | 로그인 | `POST /auth/login` |
-| | 2단계 확인 | `POST /auth/login/second-factor` |
-| | 2단계 등록 | `POST /auth/two-factor/setup`, `POST /auth/two-factor/confirm` |
 | | 재설정 요청·확정 | `POST /auth/password-reset/request`, `…/confirm` |
 | | 초대 수락 | `GET /auth/invitations/{token}`, `POST …/accept` |
 | 공통 머리 | 세션 확인, 로그아웃, 비밀번호 변경 | `GET /auth/session`, `POST /auth/logout`, `POST /auth/password` |
@@ -710,7 +678,7 @@ M1에서 상세에 `queue: { "oldestWaitingSeconds": 12, "failed": 0 }`을 더�
 | | 사이트에서 제출 | `POST /public/widgets/{key}/submissions` |
 | SCR-06 고객용 티켓 상세 | 조회 | `GET /tickets/{ticketId}` |
 | | 첨부 내려받기 | `GET /attachments/{attachmentId}` |
-| SCR-31 운영 설정 | 사용자 | `GET /admin/users`, `PATCH /admin/users/{userId}`, `PUT …/customer-access`, `POST …/two-factor/reset` |
+| SCR-31 운영 설정 | 사용자 | `GET /admin/users`, `PATCH /admin/users/{userId}`, `PUT …/customer-access` |
 | | 초대 | `POST·GET /admin/invitations`, `POST …/resend`, `POST …/revoke` |
 | | 고객사·팀 | `/admin/customers`, `/admin/teams`, `PUT /admin/teams/{teamId}/members` |
 | | 공개 양식 | `/admin/request-forms` |
@@ -755,9 +723,9 @@ M1에서 상세에 `queue: { "oldestWaitingSeconds": 12, "failed": 0 }`을 더�
 
 | 항목 | 내용 | 시점 |
 |---|---|---|
-| 인증 라이브러리 | Better Auth 1.7로 정했다(2026-12-10, [기술 스펙](../인프라설계서/05_기술스펙.md) 6장). A 영역의 세션·2단계·재설정 테이블과 `users.password_hash`는 M1 첫 작업에서 라이브러리 구조에 맞춰 다시 쓴다. 3장의 계약과 규칙은 유지한다 | M1 첫 작업 |
+| 인증 라이브러리 | Better Auth 1.7로 정했다(2026-12-10, [기술 스펙](../인프라설계서/05_기술스펙.md) 6장). A 영역의 세션·재설정 테이블과 `users.password_hash`는 M1 첫 작업에서 라이브러리 구조에 맞춰 다시 쓴다. 3장의 계약과 규칙은 유지한다 | M1 첫 작업 |
 | 봇 방지 | Cloudflare Turnstile의 사이트 키와 비밀 키 발급 | M1 공개 접수 전 |
-| 저장소 | **정함**: 운영은 Cloudflare R2, 로컬은 MinIO. 업로드 주소 1시간, 내려받기 주소 1분([인프라설계서 02](../인프라설계서/02_보안·접근통제.md) 2장) | — |
+| 저장소 | **정함**: 운영은 Cloudflare R2, 로컬은 RustFS(MinIO가 공개 이미지 배포를 멈춤). 업로드 주소 10분, 내려받기 주소 1분([인프라설계서 02](../인프라설계서/02_보안·접근통제.md) 2장) | — |
 | 메일 | 로컬은 Mailpit. 운영용 발신 주소와 공급자 | 배포 환경을 정할 때 |
 | MCP 규격 | 전송 방식(HTTP), 인증 머리글, 도구 응답 형식은 MCP 공식 규격과 SDK의 현재 판을 확인해 맞춘다. 이 문서의 10.2는 도구의 이름·입력·권한을 정한 것이고 전송 세부는 규격을 따른다 | M1 MCP 작업 전 |
 | 유출 비밀번호 확인 | 흔한 비밀번호 목록을 내장할지, 외부 조회 서비스를 쓸지. 외부 조회는 비밀번호 해시의 앞부분만 보내는 방식이어야 한다 | M1 계정 작업 전 |
@@ -830,6 +798,7 @@ LLM 클라이언트가 붙는 원격 MCP 서버다. 웹 서버 안의 HTTP 엔�
 
 - `get_ticket`이 번호를 받는 것은 사람이 LLM에게 "TKT-104"라고 말하기 때문이다. 번호로 찾아도 조회 범위는 그대로 적용한다.
 - `create_ticket`의 첨부는 M1에서 받지 않는다. 파일이 필요하면 HTTP API의 업로드를 쓴다.
+- 구현(M1): 공식 SDK(`@modelcontextprotocol/sdk`)의 Streamable HTTP 전송을 상태 없이 쓴다. 요청마다 서버를 새로 만들고 응답은 JSON 하나로 준다. `GET`·`DELETE /mcp`는 405다. 도구 결과는 JSON 문자열 하나이며, 외부인이 쓴 글은 `untrustedContent: { "untrusted": true, … }` 안에만 넣는다.
 - `transition_ticket`은 처리 시작과 답변 대기만 받는다. 해결·종료·재오픈을 요청하면 `TOKEN_NOT_ALLOWED`다. 고객 역할의 계정은 화면의 고객과 같이 해결 확인·재오픈을 `reply_as_requester`와 같은 단계에서 따로 도구로 받는다(M4).
 - M2 이후 도구의 입력 세부는 그 단계의 API를 설계할 때 함께 확정한다.
 
@@ -910,8 +879,8 @@ API가 아니라 서버에서 실행하는 명령이다. 초대는 관리자만 
 
 | 명령 | 입력 | 하는 일 |
 |---|---|---|
-| `pnpm server:admin bootstrap` | 조직 이름, 관리자 이름·이메일을 묻고 비밀번호를 화면에 보이지 않게 두 번 입력받는다 | 조직이 없으면 만든다(티켓 순번 행과 기본 세부 유형 3종 포함). 관리자 계정을 활성으로 만든다. **그 조직에 관리자가 이미 있으면 아무것도 하지 않고 실패한다.** 처음 로그인하면 2단계 등록부터 해야 한다 |
-| `pnpm server:admin recover` | 관리자 이메일, 사유, 새 비밀번호(두 번) | 그 관리자의 비밀번호를 바꾸고, 2단계 등록과 복구 코드를 지우고, 세션을 끝내고, 개인 토큰을 폐기한다. 대상이 활성 admin이 아니면 실패한다 |
+| `pnpm server:admin bootstrap` | 조직 이름, 관리자 이름·이메일을 묻고 비밀번호를 화면에 보이지 않게 두 번 입력받는다 | 조직이 없으면 만든다(티켓 순번 행과 기본 세부 유형 3종 포함). 관리자 계정을 활성으로 만든다. **그 조직에 관리자가 이미 있으면 아무것도 하지 않고 실패한다.** 만든 계정으로 바로 로그인한다 |
+| `pnpm server:admin recover` | 관리자 이메일, 사유, 새 비밀번호(두 번) | 그 관리자의 비밀번호를 바꾸고, 세션을 끝내고, 개인 토큰을 폐기한다. 대상이 활성 admin이 아니면 실패한다 |
 
 - 비밀번호는 3.5의 규칙(10자 이상, 흔한 비밀번호 거절)을 그대로 적용한다. 명령 인자나 환경 값으로는 받지 않는다.
 - 두 명령 모두 변경 이력을 남긴다(`admin.bootstrapped`, `admin.recovered`, 경로 `system`). `recover`는 실행한 서버 계정 이름과 사유를 함께 남기고, 다른 활성 관리자 모두에게 알림 메일을 보낸다 **[가정]**.
@@ -926,7 +895,7 @@ API가 아니라 서버에서 실행하는 명령이다. 초대는 관리자만 
 | 로그인 실패 | 계정이 있든 없든 여기에 남긴다(이메일은 키 해시로). 변경 이력에는 **성공한 로그인과 차단**만 남긴다 |
 | 토큰 거절 | 폐기·만료·형식 오류, `SCOPE_REQUIRED`, `TOKEN_NOT_ALLOWED`(금지 동작 시도), 허용 주소 밖의 호출 |
 | 권한 밖 접근 | 범위 밖 자원을 식별값으로 직접 부른 요청(응답은 그대로 `RESOURCE_NOT_FOUND`) |
-| 다시 인증 실패, 2단계 실패 | 계정과 발신지 |
+| 다시 인증 실패 | 계정과 발신지 |
 
 - 토큰의 읽기 호출은 건별로 남기지 않고 `last_used_at`·`last_used_via`와 일별 호출 수만 둔다.
 - 서비스 토큰에는 허용 주소 목록(`allowed_cidrs`)을 둘 수 있다. 비어 있으면 제한하지 않는다. 고객사 시스템처럼 주소가 고정된 연동에 권한다.
@@ -937,6 +906,760 @@ API가 아니라 서버에서 실행하는 명령이다. 초대는 관리자만 
 | 값 | 저장 |
 |---|---|
 | 세션·API 토큰·초대·재설정·회신 토큰 | 160비트 이상의 무작위 값. DB에는 SHA-256 해시만 |
-| 2단계 복구 코드 | 인증 라이브러리가 암호화해 보관한다(직접 해시하지 않는다) |
 | 이메일·발신지로 만든 집계 키 | 서버 비밀키를 쓴 HMAC-SHA-256. 값의 종류가 적어 소금 없는 해시는 되돌릴 수 있기 때문이다 |
-| 2단계 비밀값 | 서버 비밀키로 암호화 |
+
+## 13. 티켓 운영과 프로젝트 (M2, 2026-12-10)
+
+M2(F-03~F-06, F-26)의 API다. 테이블은 [테이블 정의서](../DB설계서/02_테이블정의서.md) 9장, 코드와 전이 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 9장이다. "토큰" 열은 토큰으로 부를 수 있는 범위다(비어 있으면 세션 전용).
+
+### 13.1 티켓 목록 `GET /tickets` (M2에 더한 거르기)
+
+M1의 `scope`, `status`, `channel`, `query`, `limit`, `cursor`에 더한다. 아래 거르기는 `scope=all`(관리자·담당자)에서만 받는다.
+
+| 파라미터 | 값 |
+|---|---|
+| `open` | `true`면 해결·종료가 아닌 것 |
+| `type`, `priority` | 여러 번 줄 수 있다 |
+| `team` | 팀 ID 또는 `none` |
+| `assignee` | 사용자 ID, `me`, `none` |
+| `customer` | 고객사 ID 또는 `none`(범위 안만) |
+| `project` | 프로젝트 ID. `cycle`(주기 ID 또는 `backlog`)과 함께 쓸 수 있다 |
+| `age` | 접수 후 경과: `lt1d`, `1to3d`, `3to7d`, `7to30d`, `gte30d` |
+| `createdOn`, `resolvedOn` | 조직 시간대의 날짜(`YYYY-MM-DD`) |
+| `drafts` | `pending`이면 승인 대기 초안이 있는 것 |
+| `reopenRequested` | `true`면 재오픈 요청이 걸린 것 |
+| `sort` | `updated`(기본, 최근 바뀐 순), `oldest`(접수 오래된 순) |
+
+담당자 목록 항목에는 `priority`, `urgency`, `impact`, `team: { id, name }`, `assignee: { id, name }`, `project`, `waitingSince`, `reopenRequested`, `pendingDrafts`(건수)를 더 준다. 고객 쪽 항목에는 `customerStatus`(코드·상태 정의서 9.4)를 더 준다.
+
+### 13.2 티켓 상세 `GET /tickets/{ticketId}` (M2에 더한 칸)
+
+| 칸 | 고객 쪽 | 담당자 |
+|---|---|---|
+| `customerStatus` | ● | ● |
+| `messages`: `{ id, visibility, purpose, body, author: { name, isMe } \| null, attachments[], createdAt }` | 공개만. 직원이 쓴 글의 작성자 이름은 "지원팀" | 전부 |
+| `participants`: `{ id, name, role }` | ● (이름만) | ● (`email` 포함) |
+| `can`: 지금 할 수 있는 동작 목록(`reply`, `note`, `confirm`, `reopen`, `start`, …) | ● | ● |
+| `classification`: `{ urgency, impact, priority }`, `team`, `assignee` | | ● |
+| `times`: `{ firstAssignedAt, startedAt, firstResponseAt, resolvedAt, closedAt, waitingSeconds, waitingSince, timeSpentMinutes, firstResponseSeconds, resolutionSeconds }` | `resolvedAt`, `closedAt`만 | ● |
+| `closeReason`, `reopenCount`, `reopenRequestedAt` | `closeReason`(고객용 문구) | ● |
+| `project`, `cycle`, `task` | | ● |
+| `drafts`(대기 중), `timeEntries` | | ● |
+
+M1의 `timeline`은 이력(`ticket_events`)이고 고객 쪽에는 공개 이력만 준다.
+
+### 13.3 분류·배정·연결 `PATCH /tickets/{ticketId}`
+
+권한: 관리자, 범위 안의 담당자. 토큰: `tickets:write`(직원 계정만). 고객 쪽은 `ACTION_NOT_ALLOWED`.
+
+| 요청 필드 | 설명 |
+|---|---|
+| `expectedVersion` | 필수. 다르면 `VERSION_CONFLICT`(409) |
+| `type`, `subtype` | 유형을 바꾸면 유형에 맞지 않는 재현·완료 칸은 남겨 두되 화면에 보이지 않는다 |
+| `urgency`, `impact` | 우선순위는 서버가 다시 정한다 |
+| `teamId`, `assigneeId` | `null`로 비운다. 담당자는 그 티켓을 볼 수 있는 활성 관리자·담당자. 팀을 정했으면 그 팀 구성원 |
+| `projectId` | 활성 프로젝트이고 프로젝트 쓰기 권한이 있어야 한다. 바꾸면 주기·작업을 비운다 |
+| `cycleId` | 이 프로젝트의 진행 중 주기 또는 `null`(백로그) |
+| `taskId` | 이 프로젝트의 작업 또는 `null` |
+
+성공 200: 상세(13.2). 바뀐 항목마다 이력(`classified`, `assigned`, `project_linked`, `cycle_changed`, `task_linked`)을 남기고, 새 담당자에게 알린다.
+
+### 13.4 답변·메모 `POST /tickets/{ticketId}/messages`
+
+권한: 그 티켓을 볼 수 있는 사람. 머리글 `Idempotency-Key` 필수(2.6). 토큰: 내부 메모는 `notes:write`, 공개 답변은 고객 역할 계정의 `tickets:write`만. 직원 토큰의 공개 답변은 `TOKEN_NOT_ALLOWED`(초안을 쓴다).
+
+| 요청 필드 | 설명 |
+|---|---|
+| `visibility` | `public` 또는 `internal`. 고객 쪽은 `public`만 |
+| `body` | 1 ~ 20000자 |
+| `mentions` | 사용자 ID 목록(10명까지). 그 메시지를 볼 수 있는 사람만. 내부 메모면 직원만 |
+| `attachments` | `{ uploadId }` 목록(5개까지). `POST /uploads`로 올린 것 |
+
+규칙:
+- 답변 대기 중 요청자 쪽의 공개 답변은 처리 중으로 되돌린다(`resume`과 같은 이력).
+- 해결 상태에서 요청자 쪽이 답변하면 그대로 두고 담당자에게 알린다. 미해결이면 `reopen`을 쓴다.
+- 종료된 티켓: 요청자 쪽 답변은 종료 뒤 `reopen_request_days`(기본 14일) 안이면 재오픈 요청(`purpose = reopen_request`)으로 받는다. 지나면 `TICKET_CLOSED`(409). 직원은 종료된 티켓에 내부 메모만 남길 수 있다.
+- 직원의 첫 공개 답변 시각을 `first_response_at`에 남긴다.
+- 공개 답변은 요청자와 참여자에게, 멘션은 멘션된 사람에게 알린다.
+
+성공 201: `{ message, ticket }`(ticket은 13.2). 같은 키로 다시 보내면 200과 처음 결과.
+
+### 13.5 상태 전이 `POST /tickets/{ticketId}/transitions`
+
+| 요청 필드 | 설명 |
+|---|---|
+| `action` | `start`, `wait`, `resume`, `resolve`, `close`, `confirm`, `reopen`, `dismiss_reopen_request` |
+| `expectedVersion` | 필수 |
+| `message` | `wait`·`resolve`·`reopen`·`dismiss_reopen_request`에 필수(1 ~ 20000자) |
+
+전이 표와 권한은 코드·상태 정의서 9.3. 토큰: 직원 계정은 `start`, `wait`만(`tickets:write`), 고객 역할 계정은 `confirm`, `reopen`도. 나머지는 `TOKEN_NOT_ALLOWED`. 성공 200: 상세(13.2).
+
+### 13.6 참여자·초안·투입시간
+
+| 요청 | 권한 | 입력 | 성공 |
+|---|---|---|---|
+| `GET /tickets/{id}/participant-candidates?query=` | 관리자, 범위 안의 담당자, 요청자 쪽 | 2자 이상 | 200 · `{ items: [{ id, name, email }] }`. 그 티켓의 고객사 활성 계정(고객사 없는 티켓은 직원 요청자 계정), 20명까지 |
+| `POST /tickets/{id}/participants` | 같음 | `userId` | 200 · 상세. 이미 있으면 그대로 200 |
+| `DELETE /tickets/{id}/participants/{userId}` | 관리자, 범위 안의 담당자. 요청자 쪽은 자기가 추가한 사람만 | — | 200 · 상세. 요청자는 뺄 수 없다 |
+| `POST /tickets/{id}/drafts` | 직원 토큰 `notes:write`(MCP `draft_public_reply`), 직원 세션 | `body`, 머리글 `Idempotency-Key` | 201 · `{ id, body, status, createdAt }`. 담당자에게 알린다 |
+| `POST /drafts/{id}/approve` | 관리자, 범위 안의 담당자(세션만) | `body`(고칠 때만) | 200 · 상세. 공개 답변이 되고 초안을 승인으로 바꾼다 |
+| `POST /drafts/{id}/discard` | 같음 | — | 200 · 상세 |
+| `POST /tickets/{id}/time-entries` | 관리자, 범위 안의 담당자. 토큰 `tickets:write` | `workDate`, `minutes`, `note` | 201 · `{ id, workDate, minutes, note, user, createdAt }`, 합계를 다시 계산한다 |
+| `PATCH /time-entries/{id}` | 기록한 본인, 관리자 | `workDate`, `minutes`, `note` | 200 |
+| `POST /time-entries/{id}/void` | 기록한 본인, 관리자 | — | 200. 지우지 않고 취소한다 |
+
+### 13.7 프로젝트·주기·작업
+
+프로젝트는 같은 조직의 관리자·담당자가 모두 본다. 바꾸기(작업 등록·수정, 티켓 연결, 주기 동작)는 관리자와 프로젝트 구성원만 한다. 프로젝트 설정·구성원·주기 완료는 관리자와 프로젝트 담당자(`owner`)만 한다. 고객 쪽은 이 절의 어떤 경로도 쓸 수 없다(`RESOURCE_NOT_FOUND`).
+
+| 요청 | 토큰 | 입력 | 성공 |
+|---|---|---|---|
+| `GET /projects?active=` | projects:read | — | 200 · `{ items: [{ id, name, isActive, goal, targetDate, owner, openTickets, openTasks, currentCycle: { id, number, stage } }] }` |
+| `POST /projects` | — | `name`, `description`, `goal`, `targetDate` | 201. 만든 사람이 담당자, 첫 주기를 함께 만든다. 관리자·담당자만 |
+| `GET /projects/{id}` | projects:read | — | 200 · 개요: 프로젝트 칸, `members`, `cycle`(진행 중 주기와 단계 계산 결과 13.8), `counts`(작업 상태별, 미처리 티켓, 백로그 티켓·작업) |
+| `PATCH /projects/{id}` | — | `expectedVersion`, `name`, `description`, `goal`, `targetDate`, `isActive` | 200 |
+| `PUT /projects/{id}/members` | — | `members: [{ userId, role }]` 전체 목록. 담당자가 한 명 이상 | 200 |
+| `GET /projects/{id}/tasks?status=&cycle=` | projects:read | `cycle`은 주기 ID 또는 `backlog` | 200 · `{ items: [task] }` |
+| `POST /projects/{id}/tasks` | projects:write | `title`, `description`, `assigneeId`, `startDate`, `dueDate`, `status`, `progress`, `cycleId`. 머리글 `Idempotency-Key`(토큰이면 필수) | 201 · task |
+| `PATCH /tasks/{id}` | projects:write | `expectedVersion`와 위 칸 | 200 · task. 완료로 바꾸면 진척률 100 |
+| `GET /tasks/{id}` | projects:read | — | 200 · task와 연결된 티켓 목록(볼 수 있는 것만) |
+| `POST /cycles/{id}/scope` | — | `reason` | 200 · 개요. 개발 범위 확정 |
+| `POST /cycles/{id}/confirmations` | — | `stage`(`qa`, `release`, `notice`), `reason` | 200 · 개요. 그 단계에 자동 근거가 있을 수 없을 때만(13.8) |
+| `POST /cycles/{id}/complete` | — | — | 200 · 개요. 단계가 `done`일 때만. 다음 주기를 연다 |
+
+task: `{ id, projectId, cycleId, title, description, assignee: { id, name } \| null, startDate, dueDate, status, progress, version, ticketCount, createdAt, updatedAt }`.
+
+### 13.8 주기 단계 계산
+
+| 단계 | 넘어가는 조건 |
+|---|---|
+| `planning` → `development` | 범위 확정(`scope_confirmed_at`) |
+| `development` → `qa` | 주기의 작업이 1건 이상이고 모두 완료 |
+| `qa` → `release` | 주기에 코드 변경 티켓이 없으면 `qa` 근거 기록. 있으면 그 티켓 모두의 QA 통과(M4) |
+| `release` → `notice` | 코드 변경 티켓이 없으면 `release` 근거 기록. 있으면 모두의 운영 반영(M4) |
+| `notice` → `done` | 주기 티켓이 있으면 모두 종료. 없으면 `notice` 근거 기록 |
+
+단계는 매번 다시 계산하므로 재오픈·작업 되돌림이 생기면 가장 이른 미충족 단계로 돌아간다. 완료된 주기의 티켓이 재오픈되면 그 티켓을 백로그로 옮기고 이력을 남긴다.
+
+### 13.9 운영 현황 `GET /queue-summary`
+
+권한: 관리자, 담당자. 토큰: `tickets:read`(직원 계정만). 거르기: `team`, `customer`, `type`. 숫자는 모두 13.1의 목록 거르기 하나와 짝이며 같은 서버 함수로 센다.
+
+```json
+{
+  "computedAt": "2026-12-10T05:00:00Z",
+  "timezone": "Asia/Seoul",
+  "statusByTeam": [{ "team": { "id": "…", "name": "1차 지원" }, "counts": { "new": 3, "in_progress": 2, "waiting_for_requester": 1 } }],
+  "now": { "unassigned": 4, "waiting": 1 },
+  "age": { "lt1d": 2, "1to3d": 1, "3to7d": 1, "7to30d": 0, "gte30d": 0 },
+  "today": { "created": 3, "resolved": 1 },
+  "last7Days": [{ "date": "2026-12-04", "created": 2, "resolved": 1 }],
+  "blocked": { "pendingDrafts": 1, "reopenRequests": 0 },
+  "byAssignee": [{ "assignee": { "id": "…", "name": "이담당" }, "counts": { "in_progress": 2, "waiting_for_requester": 1 } }],
+  "links": { "unassigned": "/tickets?scope=all&open=true&assignee=none" }
+}
+```
+
+`links`는 각 숫자의 목록 조건이다(화면이 그대로 연다). SLA·이관·승인 카드는 해당 단계(M3·M7·M11)에서 더한다.
+
+### 13.10 알림
+
+| 요청 | 권한 | 입력 | 성공 |
+|---|---|---|---|
+| `GET /notifications?unread=true&limit=&cursor=` | 로그인(세션) | — | 200 · `{ items: [{ id, kind, ticket: { id, number } \| null, task, detail, createdAt, readAt }], unreadCount, nextCursor }` |
+| `POST /notifications/read` | 같음 | `ids` 또는 `all: true` | 204 |
+| `GET /notification-settings` | 관리자·담당자 | — | 200 · `{ items: [{ kind, email }] }` 직원 알림 종류 전부 |
+| `PUT /notification-settings` | 같음 | `items: [{ kind, email }]` | 200 |
+
+### 13.11 관리 (M2)
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /admin/teams`, `POST /admin/teams`, `PATCH /admin/teams/{teamId}`, `PUT /admin/teams/{teamId}/members` | 6.3과 같다 | 팀을 비활성으로 바꿔도 티켓의 팀은 그대로 둔다. 새 배정에는 고를 수 없다 |
+| `GET /admin/assignment-rules` | — | 200 · `{ items: [{ id, project, ticketType, team, assignee }] }` |
+| `PUT /admin/assignment-rules` | `items: [{ projectId, ticketType, teamId, assigneeId }]` 전체 목록 | 200. 같은 (프로젝트, 유형) 조합은 하나만 |
+| `PATCH /admin/organization` | M1 칸과 `timezone`, `waitingReminderDays`, `waitingCloseDays`, `reopenRequestDays` | 200. 다시 인증 필요 |
+| `PATCH /admin/customers/{id}` | M1 칸과 `waitingCloseDays`(`null`이면 조직 값) | 200 |
+
+### 13.12 MCP·CLI (M2)
+
+10.2와 10.4의 M2 도구·명령을 이 장의 API로 만든다. 입력 세부:
+
+| 도구 | 입력 |
+|---|---|
+| `add_internal_note` | `ticketId`(ID 또는 번호), `body`, `idempotencyKey` |
+| `draft_public_reply` | `ticketId`, `body`, `idempotencyKey` |
+| `reply_as_requester` | `ticketId`, `body`, `idempotencyKey`. 고객 역할 계정만 |
+| `update_ticket` | `ticketId`, `expectedVersion`, `type`, `subtype`, `urgency`, `impact`, `teamId`, `assigneeId` |
+| `transition_ticket` | `ticketId`, `expectedVersion`, `action`(`start`, `wait`), `message` |
+| `log_time` | `ticketId`, `workDate`, `minutes`, `note` |
+| `get_queue_summary` | `team`, `customer`, `type` |
+| `list_projects`, `get_project`, `list_tasks` | `projectId`, `status`, `cycle` |
+| `create_task`, `update_task` | 13.7과 같다. 등록은 `idempotencyKey` 필수, 수정은 `expectedVersion` 필수 |
+
+CLI는 `packages/cli`이고 Node 24의 `fetch`로 이 API를 부른다. 계약 문서에서 호출부를 자동으로 만드는 대신, CLI가 부르는 경로와 메서드가 `/openapi.json`에 모두 있는지 자동 시험이 확인한다(10.4의 "API가 바뀌면 CLI 빌드가 먼저 깨진다"를 이 시험으로 대신한다).
+
+## 14. GitHub 이관과 진행 확인 (M3, 2026-12-10)
+
+M3(F-07, F-08)의 API다. 계약의 원본은 [API·연동 명세서](../API-INTEGRATION.md) §4이고 이 장은 그 구현 세부다. 테이블은 [테이블 정의서](../DB설계서/02_테이블정의서.md) 10장, 상태·오류·해결 경로는 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 10장이다. 이 장의 경로는 모두 세션 전용이다(토큰으로 할 수 없는 동작: GitHub 이관과 복구, API 명세 10.3).
+
+### 14.1 GitHub 설정 값
+
+서버 환경 값 `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY`(PEM, 줄바꿈은 `\n`), `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_WEBHOOK_SECRET`. 하나라도 없으면 GitHub 기능은 "설정 없음"으로 보이고 설치 시작·이관은 `GITHUB_NOT_CONFIGURED`(409)다. GitHub App 설정: 설치 중 사용자 인증(OAuth) 요청 켜기, Setup URL `{APP_URL}/api/v1/integrations/github/setup`, Webhook URL `{APP_URL}/api/v1/webhooks/github`, 권한 Issues 읽기·쓰기, Pull requests 읽기, Metadata 읽기, 이벤트 Issues, Pull request, Installation, Installation repositories.
+
+### 14.2 설치 연결과 사용 저장소 (관리자)
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `POST /admin/github/installations/start` | — | 200 · `{ url }` GitHub 설치 주소(`state` 포함). state는 이 관리자 세션과 조직에 묶이고 10분 유효 |
+| `GET /integrations/github/setup?installation_id&setup_action&state&code` | GitHub가 붙인 값 | 302 → `/admin/settings?tab=github&github=connected`. state 확인 → `code`로 GitHub 사용자 인증 → 그 사용자가 접근할 수 있는 설치 목록에 `installation_id`가 있는지 확인 → 설치 계정·저장소 목록을 저장. 실패하면 기존 설정을 그대로 두고 `github=failed&reason=state\|auth\|installation\|config` |
+| `GET /admin/github/installation` | — | 200 · `{ configured, installation: { id, accountLogin, accountType, status } \| null, repositories: [{ id, fullName, isPrivate, accessible, allowed }], settingsVersion }` |
+| `PUT /admin/github/installation/repositories` | `settingsVersion`, `repositoryIds` 전체 목록(빈 목록 가능) | 200 · 위와 같다. 버전이 다르면 409, 접근할 수 없는 ID가 있으면 422(일부만 저장하지 않는다). 다시 인증 필요 |
+| `POST /admin/github/installation/sync` | — | 200 · GitHub에서 저장소 목록을 다시 읽는다 |
+| `POST /admin/github/installation/disconnect` | — | 200 · 설치를 `removed`로 바꾼다(GitHub의 설치는 지우지 않는다). 다시 인증 필요 |
+
+### 14.3 프로젝트 저장소
+
+| 요청 | 권한 | 입력 | 성공 |
+|---|---|---|---|
+| `GET /projects/repository-options` | 관리자·담당자 | — | 200 · `{ items: [{ id, fullName, isPrivate }] }` 활성 설치의 허용·접근 가능 저장소 |
+| `PUT /projects/{id}/repository` | 관리자, 프로젝트 담당자 | `repositoryId` 또는 `null` | 200 · 프로젝트 개요(13.7)에 `repository: { id, fullName, usable }` |
+
+### 14.4 이관
+
+| 요청 | 권한 | 입력 | 성공 |
+|---|---|---|---|
+| `POST /tickets/{id}/github-transfers/preview` | 관리자, 범위 안의 담당자(프로젝트 쓰기 권한) | `expectedVersion`, `title`(1~256), `summary`(개발용 요약 1~20000) | 200 · `{ previewId, repository: { id, fullName, isPrivate }, title, body, expiresAt }`. 티켓에 프로젝트와 사용 가능한 저장소가 있어야 한다 |
+| `POST /tickets/{id}/github-transfers` | 같음 | `previewId`. 머리글 `Idempotency-Key` | 202 · 이관(14.5). 같은 티켓·저장소에 진행 중이거나 연결된 이관이 있으면 200과 그 이관. 미리보기 뒤 티켓 버전·저장소가 바뀌었거나 미리보기가 만료됐으면 `PREVIEW_STALE`(409) |
+| `GET /tickets/{id}/github-transfers/{transferId}` | 범위 안의 직원 | — | 200 · 이관 |
+| `POST /tickets/{id}/github-transfers/{transferId}/retry` | 이관한 사람, 관리자 | — | 202 · `not_created`일 때만(이미 `linked`면 200과 그 이관) |
+| `POST /tickets/{id}/github-transfers/{transferId}/reconcile` | 이관한 사람, 관리자 | — | 200 · `needs_review`일 때만. 새 이슈를 만들지 않는다 |
+| `POST /tickets/{id}/github-transfers/{transferId}/confirm-not-created` | 관리자 | `reason` | 200 · `needs_review`가 아니면 409. 직전 대조 0건이 아니면 422(`reconcile`), 마지막 시도 뒤 10분이 안 지났으면 422(`lastAttemptAt`) |
+| `POST /tickets/{id}/github-transfers/{transferId}/manual-link` | 관리자 | `issueNumber`, `reason` | 200 · 같은 저장소의 이슈이고 다른 티켓에 연결되지 않았을 때만 |
+| `POST /tickets/{id}/github-transfers/{transferId}/unlink` | 관리자 | `reason` | 200 · 병합된 PR이 없을 때만. 이슈에 해제 댓글을 남기고 이슈는 닫지 않는다 |
+
+이관 본문(전송 허용 목록): 담당자가 확인한 제목과 개발용 요약, 버그면 재현 절차·기대 결과·환경, 개선이면 완료 기준, 원본 티켓 참조(공개 저장소면 번호만, 비공개 저장소면 unknot 링크), 식별표 주석 `<!-- unknot:transfer:{marker} -->`. 고객 연락처, 고객사 이름, 내부 메모, 첨부는 보내지 않는다.
+
+### 14.5 이관 응답과 티켓 상세
+
+이관: `{ id, status, repository: { id, fullName }, title, issue: { number, url, state, stateReason } | null, pullRequests: [{ number, title, url, state, draft, mergedAt }], errorKind, errorMessage, attempts, reconciledAt, reconcileCandidates, linkKind, can: [...], createdBy: { name }, createdAt, updatedAt }`. `can`은 `retry`, `reconcile`, `confirm_not_created`, `manual_link`, `unlink` 중 지금 할 수 있는 것.
+
+티켓 상세(13.2)의 직원 칸에 `development: { transfer: 이관 | null, history: [이전 이관 요약], resolutionPath: "normal" | "pending" | "code_change" }`를 더한다. `can`에 `transfer`(이관 가능)를 더한다. 해결 경로가 `pending`이면 `resolve`가 빠진다.
+
+### 14.6 웹훅 `POST /webhooks/github`
+
+인증 없음(서명으로 확인). 202 · 저장하고 워커에 넘김. 204 · 같은 전달 또는 처리 대상 아님. 401 · 서명 없음·틀림. 처리는 코드·상태 정의서 10.5.
+
+### 14.7 오류 코드 (M3)
+
+| 코드 | HTTP | 뜻 |
+|---|---|---|
+| `GITHUB_NOT_CONFIGURED` | 409 | 서버에 GitHub App 설정이 없다 |
+| `REPOSITORY_NOT_USABLE` | 409 | 프로젝트 저장소가 없거나 허용·접근이 풀렸거나 설치가 활성이 아니다 |
+| `PREVIEW_STALE` | 409 | 미리보기 뒤 대상이나 전송 근거가 바뀌었다 |
+| `TRANSFER_PENDING` | 409 | 이관이 끝나지 않아 해결할 수 없다 |
+
+## 15. QA·운영 반영 확인과 고객 해결 (M4, 2026-12-10)
+
+M4(F-09)의 API다. 테이블은 [테이블 정의서](../DB설계서/02_테이블정의서.md) 11장, 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 11장이다. 세션 전용이다.
+
+### 15.1 변경 집합
+
+| 요청 | 권한 | 입력 | 성공 |
+|---|---|---|---|
+| `GET /tickets/{id}/change-set` | 범위 안의 직원 | — | 200 · 변경 집합(아래) |
+| `POST /tickets/{id}/change-set/items` | 참조: 범위 안의 직원. PR 제외: 관리자 | `changeSetVersion`, `action`(`add_reference` \| `exclude_pull_request`), `kind`(`commit` \| `release`, 참조일 때), `reference`, `prNumber`(제외일 때), `reason` | 200 · 새 버전의 변경 집합 |
+
+변경 집합: `{ resolutionPath, version, pullRequests: [{ number, title, url, mergedAt, mergeCommitSha, excluded: { at, by: { name }, reason } | null }], refs: [{ id, kind, reference, reason, addedBy: { name }, createdAt }], items: number, qa: QA결과 | null, verification: 운영반영확인 | null, ready: { qa: boolean, deploy: boolean }, can: [...] }`. `pullRequests`는 병합된 PR만, `items`는 제외하지 않은 PR과 참조의 수. `can`은 `add_reference`, `exclude_pull_request`, `record_qa`, `verify_deploy`(수동 입력, QA 기록자가 아닐 때), `verify_deploy_record`(배포 기록 근거, M8) 가운데 지금 할 수 있는 것.
+
+### 15.2 QA 결과 `POST /tickets/{id}/qa-results`
+
+입력 `changeSetVersion`, `result`(`passed` \| `failed`), `note`(1~2000), `evidenceUrl`(선택, http/https). 201 · `{ id, result, changeSetVersion, changeSet, note, evidenceUrl, recordedBy: { name }, recordedAt, current }`. `current`는 지금 버전과 같은지.
+
+### 15.3 운영 반영 확인 `POST /tickets/{id}/deploy-verifications`
+
+입력 `qaResultId`, `verifiedAt`(ISO 시각), `versionRef`(1~100), `result`(`success` \| `failed`), `evidence`(1~500), `reason`(1~500). 201 · `{ id, qaResultId, source, versionRef, verifiedAt, result, evidence, reason, recordedBy: { name }, createdAt }`.
+
+### 15.4 해결과 티켓 상세
+
+- `POST /tickets/{id}/transitions`의 `resolve`에 `releasedVersion`(선택, 1~100)을 더한다. 코드 변경 경로에서 조건을 채우지 못하면 `VERIFICATION_REQUIRED`(409)이고 `error.missing`에 빠진 것(`qa`, `deploy`)을 준다.
+- 담당자용 티켓 상세의 `development`에 `changeSet: { version, items, ready: { qa, deploy } } | null`(코드 변경 경로일 때)을 더한다. 조건을 채우지 못한 코드 변경 티켓은 `can`에서 `resolve`가 빠진다.
+- 고객용 티켓 상세에 `releasedVersion`을 더한다. 해결 안내 메일에도 넣는다.
+
+### 15.5 주기 단계
+
+13.8의 `checks`에 `codeQaPassed`, `codeDeployed`를 더한다. 코드 변경 티켓이 있는 주기는 이 두 수가 `codeTickets`와 같아질 때 QA·운영 반영 단계를 넘는다(코드·상태 정의서 11.4).
+
+### 15.6 오류 코드 (M4)
+
+| 코드 | HTTP | 뜻 |
+|---|---|---|
+| `VERIFICATION_REQUIRED` | 409 | 코드 변경 티켓에 최신 QA 통과 또는 그 뒤 운영 반영 확인이 없다 |
+
+## 16. AI 분류 추천과 운영 점검 (M5, 2026-12-10)
+
+M5의 API다. 테이블은 [테이블 정의서](../DB설계서/02_테이블정의서.md) 12장, 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 12장, 계약은 [API·연동 명세서](../API-INTEGRATION.md) §9다. 모두 세션 전용이다.
+
+### 16.1 AI 분류 추천
+
+| 요청 | 권한 | 입력 | 성공 |
+|---|---|---|---|
+| `GET /tickets/{id}/triage` | 범위 안의 직원 | — | 200 · `{ enabled, current: { type, team }, runs: [실행], decisions: [결정] }`(최근 것부터 각 20건) |
+| `POST /tickets/{id}/triage/runs` | 범위 안의 직원 | 머리글 `Idempotency-Key` | 202 · 실행. 같은 키나 진행 중인 실행이 있으면 200과 그 실행. 꺼져 있으면 `AI_TRIAGE_DISABLED`(409) |
+| `POST /tickets/{id}/triage/decisions` | 범위 안의 직원 | `expectedVersion`, `action`, `runId`, `type`, `teamId`, `reason` | 200 · 티켓 상세(13.2). 버전 충돌 409, 범위 밖 팀·사유 누락·실패한 추천 422 |
+
+실행: `{ id, status, model, recommendation: { type, team: { id, name } | null, confidence, rationale } | null, redactions, error, requestedBy: { name } | null, createdAt, finishedAt }`.
+결정: `{ id, action, runId, before: { type, team }, after: { type, team }, reason, decidedBy: { name }, createdAt }`.
+
+### 16.2 운영 점검 (관리자)
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /admin/operations` | — | 200 · `{ worker: { lastSeenAt, healthy }, mail: { failed, items }, transfers: { attention, items }, webhooks: { failed, items }, triage: { failed24h }, permissions: { items } }`. 각 `items`는 최근 것부터 20건 |
+| `POST /admin/mail-deliveries/{id}/retry` | — | 200 · `failed`인 발송을 다시 큐에 넣는다. 다른 상태면 409 |
+
+- 메일 항목: `{ id, kind, toEmail, attempts, lastError, createdAt }`. 관리자 발송 이력(`GET /admin/mail-deliveries`)과 같은 값이다.
+- 워커는 마지막 생존 신호가 30초 안이면 정상이다(`/health`와 같은 기준).
+- 이관 항목: `{ ticket: { id, number, title }, transferId, status, errorKind, errorMessage, updatedAt }`.
+- 웹훅 항목: `{ deliveryId, event, action, attempts, error, receivedAt }`.
+- 권한 항목: `{ kind: "repository_unusable" | "installation_suspended", project: { id, name } | null, repository: string | null, reason }`.
+
+### 16.3 운영 현황과 목록
+
+- `GET /queue-summary`의 `blocked`에 `transfers`를, `links`에 `transfers`(`/ops/tickets?open=true&transfer=attention`)를 더한다.
+- `GET /tickets`(담당자)에 거르기 `transfer=attention`을 더한다.
+
+### 16.4 오류 코드 (M5)
+
+| 코드 | HTTP | 뜻 |
+|---|---|---|
+| `AI_TRIAGE_DISABLED` | 409 | 서버에 AI 설정이 없거나 고객사가 AI 추천을 껐다 |
+
+## 17. 이메일 접수·회신 (M6, 2026-12-10)
+
+테이블은 [테이블 정의서](../DB설계서/02_테이블정의서.md) 13장, 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 13장이다.
+
+### 17.1 수신 웹훅
+
+`POST /webhooks/email/{mailboxId}` — 인증 없음(서명). 메일 공급자 어댑터가 아래 JSON으로 바꿔 보낸다.
+
+```json
+{
+  "messageId": "<abc@mail.example>",
+  "from": { "email": "kim@example.com", "name": "김고객" },
+  "to": ["help@support.example", "reply+TOKEN@in.support.example"],
+  "subject": "결제가 안 됩니다",
+  "text": "본문",
+  "inReplyTo": "<prev@support.example>",
+  "headers": { "autoSubmitted": "no", "precedence": null, "contentType": "text/plain" },
+  "auth": { "spf": "pass", "dkim": "pass", "dmarc": "pass" },
+  "attachments": [{ "name": "log.txt", "contentType": "text/plain", "size": 120 }]
+}
+```
+
+| 결과 | 뜻 |
+|---|---|
+| 202 `{ id }` | 저장하고 처리 작업을 넣었다 |
+| 200 `{ id, duplicate: true }` | 이미 받은 메일 |
+| 401 | 서명 오류 |
+| 404 | 없는 메일함 또는 꺼진 메일함 |
+| 400 | 형식 오류(필수: messageId, from.email, to) |
+
+`auth.dmarc`가 `fail`이거나 SPF·DKIM이 모두 `fail`이면 인증 실패로 본다. 셋 다 없으면 `none`이다.
+
+### 17.2 메일함 관리 (관리자)
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /admin/mailboxes` | — | 200 · `[{ id, address, customer, acceptGuests, isActive, webhookUrl, createdAt }]` |
+| `POST /admin/mailboxes` (다시 인증) | `address`, `customerId`, `acceptGuests` | 201 · 메일함 + `secret`(한 번만) |
+| `PATCH /admin/mailboxes/{id}` | `customerId`, `acceptGuests`, `isActive` | 200 · 메일함 |
+| `POST /admin/mailboxes/{id}/rotate-secret` (다시 인증) | — | 200 · `{ secret }`. 이전 비밀값은 바로 무효 |
+
+같은 주소가 있으면 422 `address`/`DUPLICATE`.
+
+### 17.3 수신 기록과 재처리 (관리자)
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /admin/email-deliveries` | `status`, `mailbox`, `limit`, `cursor` | 200 · `{ items, nextCursor }` |
+| `GET /admin/email-deliveries/{id}` | — | 200 · 항목 + `body`, `attachments` |
+| `POST /admin/email-deliveries/{id}/reprocess` | `action`(`retry`·`attach`·`create`·`dismiss`), `ticketId`, `reason` | 200 · 항목. `held`가 아니면 409 |
+
+항목: `{ id, mailbox: { id, address }, messageId, from, subject, status, holdReason, authResult, autoKind, ticket: { id, number, title } | null, attempts, receivedAt, processedAt, review: { by, at, note } | null }`.
+
+### 17.4 다른 장과의 관계
+
+- 운영 점검(16.2)에 `inboundMail: { held, items }`를 더한다.
+- 담당자 티켓 상세의 메시지에 `via`(`web`·`api`·`mcp`·`system`·`email`)가 붙는다. 이메일 회신은 `email`이다. 고객 계정 응답에는 없다.
+
+## 18. SLA·에스컬레이션·간트 (M7, 2026-12-10)
+
+테이블은 [테이블 정의서](../DB설계서/02_테이블정의서.md) 14장, 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 14장이다.
+
+### 18.1 관리자 설정
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /admin/calendars` | — | 200 · `[{ id, name, timezone, hours, holidays: [{ date, name }], version }]` |
+| `POST /admin/calendars` | `name`, `timezone`, `hours`, `holidays` | 201 · 캘린더 |
+| `PATCH /admin/calendars/{id}` | `expectedVersion`, `name`, `timezone`, `hours`, `holidays`(주면 전체 교체) | 200 · 캘린더 |
+| `GET /admin/sla-policies` | — | 200 · `[{ id, name, customer, calendar, targets, warnPercent, pauseOnWaiting, escalationTeam, escalationUser, isActive, version }]` |
+| `POST /admin/sla-policies` | `name`, `customerId`, `calendarId`, `targets`, `warnPercent`, `pauseOnWaiting`, `escalationTeamId`, `escalationUserId` | 201 · 정책. 같은 범위에 활성 정책이 있으면 422 `customerId`/`DUPLICATE` |
+| `PATCH /admin/sla-policies/{id}` | `expectedVersion` 와 위 항목, `isActive` | 200 · 정책 |
+
+- `hours`는 7개 배열(월~일), 구간은 `HH:MM`, 시작 < 끝, 겹치지 않음. 하루 최대 4구간.
+- `targets`는 p1~p4 모두, 응답 ≤ 해결, 1~525600분.
+
+### 18.2 티켓 기한
+
+`GET /tickets/{id}/sla` — 범위 안의 직원. 고객은 403.
+
+```json
+{
+  "policy": { "id": "…", "name": "기본", "version": 1 } ,
+  "timezone": "Asia/Seoul",
+  "deadlines": [
+    { "kind": "response", "targetMinutes": 240, "dueAt": "…", "warnAt": "…", "metAt": null, "pausedAt": null, "state": "on_track", "remainingMinutes": 120, "pausedMinutes": 0 }
+  ]
+}
+```
+
+정책이 없으면 `{ policy: null, timezone, deadlines: [] }`. `state`는 `met|paused|breached|warning|on_track`. `remainingMinutes`는 지금(멈춰 있으면 멈춘 시각)부터 기한까지의 업무분(충족이면 null, 초과면 0). `pausedMinutes`는 지금 멈춘 구간까지 더한 값.
+
+담당자 티켓 상세(13.2)에 `sla: { state, dueAt } | null`(가장 급한 미충족 기한)을 더한다.
+
+### 18.3 목록·운영 현황
+
+- `GET /tickets`(담당자) 거르기 `sla=warning|breached`.
+- `GET /queue-summary`의 `now`에 `slaWarning`, `slaBreached`, `links`에 `slaWarning`, `slaBreached`.
+
+### 18.4 간트
+
+`GET /projects/{id}/schedule?from=YYYY-MM-DD&to=YYYY-MM-DD` — 프로젝트를 볼 수 있는 직원.
+
+```json
+{ "from": "2026-12-01", "to": "2026-12-31",
+  "tasks": [{ "id": "…", "title": "…", "status": "in_progress", "progress": 40, "startDate": "2026-12-03", "dueDate": "2026-12-10", "version": 2, "assignee": { "id": "…", "name": "…" } | null, "cycle": { "id": "…", "number": 1 } | null }],
+  "unscheduled": [{ "id": "…", "title": "…", "status": "todo", "progress": 0 }] }
+```
+
+기간이 거꾸로이거나 366일을 넘으면 422 `to`/`NOT_ALLOWED`.
+
+## 19. GitHub Projects·CI·릴리스·배포, 작업 이슈 (M8, 2026-12-10)
+
+테이블은 [테이블 정의서](../DB설계서/02_테이블정의서.md) 15장, 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 15장이다. 이 장의 경로는 모두 세션 전용이다. 배포를 실행하거나 승인하는 경로는 없다.
+
+### 19.1 프로젝트 설정
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `PUT /projects/{projectId}/github-project` | `githubProjectId`(문자 1~100 또는 null) | 200 · `{ githubProjectId, queued }` (`queued`는 등록 작업을 넣은 이관 수). 프로젝트 쓰기 권한 |
+| `PUT /projects/{projectId}/issue-import` | `mode`(`off`·`label`·`milestone`), `value`(off가 아니면 필수, 1~100) | 202 · `{ mode, value }`. 켜면 최초 가져오기를 큐에 넣는다. 저장소가 없거나 쓸 수 없으면 422 `mode`/`NOT_ALLOWED` |
+
+프로젝트 상세(13.x)에 `githubProjectId`, `issueImport: { mode, value }`를 더한다.
+
+### 19.2 티켓 개발 이벤트
+
+`GET /tickets/{ticketId}/development-events` — 범위 안의 직원.
+
+```json
+{
+  "projectItems": [{ "githubProjectId": "PVT_…", "status": "registered", "registeredAt": "…", "error": null }],
+  "checks": [{ "prNumber": 12, "name": "build", "status": "completed", "conclusion": "success", "url": "…", "eventAt": "…" }],
+  "records": [{ "id": "…", "kind": "deployment", "environment": "production", "isProduction": true, "result": "success",
+                "version": "v1.2.0", "commitSha": "…", "url": "…", "occurredAt": "…", "rolledBackAt": null }]
+}
+```
+
+`records`는 시각 내림차순. 테스트 배포·실패·롤백·승인은 `kind`·`isProduction`·`result`로 구분한다.
+
+### 19.3 운영 반영 확인(배포 근거)
+
+`POST /tickets/{ticketId}/deploy-verifications`가 두 형식을 받는다.
+
+- 수동(M4 그대로): `qaResultId`, `verifiedAt`, `versionRef`, `result`, `evidence`, `reason`
+- 배포 근거: `qaResultId`, `deploymentId`, `reason` → `source: "deployment"`. 조건은 코드·상태 정의서 15.5. 맞지 않으면 422 `deploymentId`/`NOT_ALLOWED`
+
+확인 기록 응답에 `source`, `deployment: { id } | null`, `rolledBack`(근거 배포가 롤백됐으면 참)을 더한다. 롤백된 근거의 확인은 해결 조건의 운영 반영을 채우지 않는다.
+
+### 19.4 프로젝트 배포 이력·주기 지정(F-24)
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /projects/{projectId}/deployments` | `environment`, `result`, `kind`, `limit`, `cursor` | 200 · `{ items: [19.2의 기록 + designatedCycles: [{ id, number }]], nextCursor }`. 저장소가 없으면 빈 목록 |
+| `PUT /projects/{projectId}/cycles/{cycleId}/release` | `deploymentId` | 200 · 프로젝트 상세(주기 단계 다시 계산). 조건은 코드·상태 정의서 15.5. 완료된 주기는 422 `cycleId`/`NOT_ALLOWED` |
+| `DELETE /projects/{projectId}/cycles/{cycleId}/release` | — | 200 · 프로젝트 상세. 지정 해제 |
+
+주기 응답에 `release: { deployment: 기록, setBy: { name }, setAt, valid } | null`을 더한다. `valid`는 기록이 롤백되지 않았을 때 참.
+
+### 19.5 작업 이슈(F-23)
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /tasks/{taskId}/github-issue/preview` | — | 200 · `{ repository: { fullName }, title, body }` 기본값(작업 제목, 작업 설명과 unknot 작업 주소). 저장소를 쓸 수 없으면 422 |
+| `POST /tasks/{taskId}/github-issue` | `title`(1~256), `body`(0~20000) | 202 · 연결. 진행 중 연결이 있으면 200 · 그 연결 |
+| `GET /tasks/{taskId}/github-issue` | — | 200 · 연결 또는 404 |
+| `POST /tasks/{taskId}/github-issue/retry` | — | 202. `not_created`·`needs_review`·실패한 대기만(그 밖 409) |
+| `POST /tasks/{taskId}/github-issue/reconcile` | — | 200 · 대조 결과(0건이면 그대로, 1건이면 연결, 여러 건이면 `needs_review`) |
+| `POST /tasks/{taskId}/github-issue/not-created` | `reason` | 200. 관리자. `needs_review`만 |
+| `POST /tasks/{taskId}/github-issue/manual-link` | `issueNumber`, `reason` | 200. 관리자. `needs_review`만. 이슈가 없거나 다른 연결이 있으면 422 |
+| `GET /admin/github-accounts` | — | 200 · `[{ login, user: { id, name } }]` |
+| `PUT /admin/github-accounts` | `items: [{ login, userId }]` (전체 교체, 최대 500) | 200 · 목록. 같은 login·user 중복은 422 |
+
+연결 응답: `{ id, status, origin, repository: { fullName }, issueNumber, url, issueState, assignee: { login, user: { id, name } | null } | null, syncPausedReason, error: { kind, message } | null, attempts, createdAt, updatedAt }`.
+
+가져오기가 만든 작업은 프로젝트 담당자(없으면 관리자)를 만든 사람으로 기록한다. 작업 응답(13.x)에 `github: { status, origin, issueNumber, url, issueState, syncPausedReason } | null`(`origin`은 `created`·`imported`)을 더한다. 연결된 작업의 `PATCH /tasks/{id}`에서 제목 변경과 `status: "done"`은 422(`title`·`status`/`NOT_ALLOWED`).
+
+## 20. 운영 장애·문제·지식 문서 (M9, 2026-12-10)
+
+테이블은 [테이블 정의서](../DB설계서/02_테이블정의서.md) 16장, 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 16장이다. 수신 웹훅 말고는 모두 세션 전용이다.
+
+API·연동 명세서의 `GET /public/faq`는 `GET /faq`로 바꾼다. unknot에는 로그인 없이 조직을 가려낼 공개 식별자가 없어서 FAQ는 로그인한 고객 포털에서 보여 준다(결정 048).
+
+### 20.1 모니터링 수신
+
+`POST /webhooks/monitoring/{sourceId}` — 공개. 헤더 `x-unknot-signature: sha256={hex}`.
+
+```json
+{ "eventId": "evt-1", "status": "firing", "alertKey": "api-5xx", "service": "결제", "environment": "production",
+  "occurredAt": "2026-12-10T01:00:00Z", "title": "5xx 비율 5% 초과", "summary": "…", "severity": "critical", "url": "https://…" }
+```
+
+`eventId`·`alertKey` 1~200, `service` 1~100, `environment` 1~50, `title` 1~200, `summary` ≤5000, `url` ≤2000. `severity`·`summary`·`url`은 선택이다.
+
+응답은 202(새 이벤트) 또는 200(재전송)이다.
+
+```json
+{ "eventId": "…", "outcome": "ticket_created", "ticket": "TKT-12", "duplicate": false }
+```
+
+`outcome`은 `ticket_created`·`grouped`·`resolved`·`ignored` 가운데 하나이고, 무시된 이벤트는 `ticket`이 null이다. 오류 응답은 코드·상태 정의서 16.1을 따른다.
+
+### 20.2 관리자 · 모니터링 소스
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /admin/monitoring-sources` | — | 200 · `[소스]` |
+| `POST /admin/monitoring-sources` (다시 인증) | `name`, `services`, `customerId?`, `projectId?` | 201 · `소스 + { secret, webhookUrl }` |
+| `PATCH /admin/monitoring-sources/{sourceId}` | `expectedVersion`, `name?`, `services?`, `customerId?`, `projectId?`, `isActive?` | 200 · 소스 |
+| `POST /admin/monitoring-sources/{sourceId}/rotate-secret` (다시 인증) | — | 200 · `{ secret }`. 이전 값은 즉시 무효 |
+| `GET /admin/monitoring-sources/{sourceId}/events` | `limit`, `cursor` | 200 · `{ items: [이벤트], nextCursor }`, 최근 수신순 |
+
+소스의 응답 모양은 다음과 같다.
+
+```
+{ id, name, services, customer: { id, name } | null, project: { id, name } | null, isActive, version,
+  webhookUrl, lastReceivedAt, lastResult, counts: { events, openTickets }, createdAt, updatedAt }
+```
+
+이벤트의 응답 모양은 다음과 같다.
+
+```
+{ id, eventId, status, alertKey, service, environment, severity, title, occurredAt, receivedAt, outcome,
+  ticket: { id, number } | null }
+```
+
+### 20.3 문제 기록
+
+관리자·담당자만 쓸 수 있다. 고객은 403이다.
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /problems` | `q`(번호·제목), `status`, `ownerId`, `service`, `limit`, `cursor` | 200 · `{ items, nextCursor }`, 최근 수정순 |
+| `POST /problems` | `title`, `service`, `symptom`, `ownerId?` | 201 · 문제 상세 |
+| `GET /problems/{problemId}` | — | 200 · 문제 상세 |
+| `PATCH /problems/{problemId}` | `expectedVersion`, `title?`, `service?`, `symptom?`, `cause?`(null 허용), `status?`, `ownerId?`(null 허용) | 200 · 문제 상세 |
+| `PUT` · `DELETE /problems/{problemId}/tickets/{ticketId}` | — | 200 · 문제 상세 |
+| `PUT` · `DELETE /problems/{problemId}/tasks/{taskId}` | — | 200 · 문제 상세 |
+
+목록 항목은 다음과 같다.
+
+```
+{ id, number: "PRB-1", title, service, status, owner: { id, name } | null, ticketCount, taskCount, updatedAt }
+```
+
+상세는 목록 항목에 다음을 더한다.
+
+```
+symptom, cause, version, resolvedAt, createdBy: { name }, createdAt,
+tickets: [{ id, number, title, status, channel, linkedAt }], hiddenTickets,
+tasks: [{ id, projectId, title, status, assignee, dueDate, linkedAt }], hiddenTasks
+```
+
+### 20.4 지식 문서
+
+관리자·담당자만 쓸 수 있다. 고객은 403이다.
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /knowledge-articles` | `q`, `audience`, `status`, `limit`, `cursor` | 200 · `{ items, nextCursor }`, 최근 수정순 |
+| `POST /knowledge-articles` | `title`, `body`, `audience`, `slug?`(없으면 `kb-{8자}`) | 201 · 문서 |
+| `GET /knowledge-articles/{articleId}` | — | 200 · 문서 |
+| `PATCH /knowledge-articles/{articleId}` | `expectedVersion`, `title?`, `body?`, `audience?`, `slug?` | 200 · 문서. 상태는 `draft`가 된다 |
+| `POST /knowledge-articles/{articleId}/transitions` | `action`(`submit`·`return`·`publish`·`unpublish`), `expectedVersion` | 200 · 문서 |
+
+문서의 응답 모양은 다음과 같다.
+
+```
+{ id, slug, title, body, audience, status, version, createdBy: { name }, updatedBy: { name }, submittedAt,
+  published: { by: { name }, at } | null, ticketCount, can: ["edit", "submit", "return", "publish", "unpublish"], createdAt, updatedAt }
+```
+
+목록 항목은 `body`가 없는 같은 모양이다.
+
+### 20.5 FAQ와 티켓 연결
+
+| 요청 | 접근 | 성공 |
+|---|---|---|
+| `GET /faq` | 로그인한 모든 역할 | 200 · `{ items: [{ slug, title, publishedAt }] }`. `q`로 제목·본문 검색 |
+| `GET /faq/{slug}` | 로그인한 모든 역할 | 200 · `{ slug, title, body, publishedAt }`. 게시된 공개 문서가 아니면 404 |
+| `GET /tickets/{ticketId}/knowledge-links` | 티켓을 볼 수 있는 사람 | 200 · 직원: `[{ id, slug, title, audience, status, linkedAt }]`, 고객: `[{ slug, title }]`(게시된 공개 FAQ만) |
+| `PUT` · `DELETE /tickets/{ticketId}/knowledge-links/{articleId}` | 관리자·담당자 | 200 · 직원용 목록 |
+
+## 21. 고객 포털·양식 설정, 저장 보기·일괄 배정 (M10, 2026-12-11)
+
+테이블은 [테이블 정의서](../DB설계서/02_테이블정의서.md) 17장, 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 17장이다. 모두 세션 전용이다. F-20 운영 요약은 13.9 `GET /queue-summary`가 그대로 맡는다. API·연동 명세서의 `GET /tickets/queue-summary`가 이 경로다.
+
+### 21.1 포털 카탈로그 `GET /portal/catalog`
+
+로그인한 모든 역할이 쓸 수 있다.
+
+```json
+{
+  "configVersion": 3,
+  "entries": [
+    { "key": "incident", "type": "incident", "subtype": null },
+    { "key": "improvement", "type": "improvement", "subtype": null },
+    { "key": "inquiry", "type": "service_request", "subtype": "inquiry" },
+    { "key": "faq" },
+    { "key": "my_tickets" }
+  ],
+  "types": [{ "type": "bug", "requiredFields": ["reproSteps"], "allowedFields": ["environment", "reproSteps", "expectedResult"] }],
+  "subtypes": [{ "code": "inquiry", "name": "일반 문의" }]
+}
+```
+
+`entries`와 `types`에는 요청자에게 보이고 켜진 유형만 담는다. `types`는 로그인 등록 양식에서 고를 수 있는 유형이다.
+
+`POST /tickets`(10.3)에 선택 입력 `configVersion`을 더한다. 공개 양식(`GET /public/forms/{slug}`)의 `types`는 `public`이고 켜진 유형만 담는다. 유형별 필수 항목 `requiredFields: { 유형: [항목] }`를 더한다.
+
+### 21.2 관리자 · 요청 양식 설정
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /admin/config/request-forms` | — | 200 · `{ version, types: [{ type, isActive, visibility, requiredFields, allowedFields, defaultTeam: { id, name } \| null }] }` (네 유형 모두) |
+| `PUT /admin/config/request-forms` | `version`, `types`(네 유형 모두: `type`, `isActive`, `visibility`, `requiredFields`, `defaultTeamId`(null 허용)) | 200 · 같은 모양, 새 버전. 버전이 다르면 409 `VERSION_CONFLICT` |
+
+- `defaultTeamId`는 같은 조직의 활성 팀이어야 한다(아니면 422 `defaultTeamId`/`NOT_ALLOWED`).
+- 저장하면 프로젝트 없이 유형만 지정한 배정 규칙을 만들거나 바꾸고, null이면 그 규칙을 지운다.
+- 변경 이력은 `request_config.updated`다.
+
+### 21.3 저장 보기
+
+관리자·담당자만 쓸 수 있다.
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /ticket-views` | — | 200 · `[보기]`. 내 개인 보기와 볼 수 있는 팀 보기 |
+| `POST /ticket-views` | `name`(1~60), `teamId?`, `filters` | 201 · 보기. 이름 중복은 422 `name`/`DUPLICATE` |
+| `PATCH /ticket-views/{viewId}` | `expectedVersion`, `name?`, `filters?` | 200 · 보기 |
+| `DELETE /ticket-views/{viewId}` | — | 204 |
+
+보기의 응답 모양은 다음과 같다.
+
+```
+{ id, name, scope: "personal" | "team", team: { id, name } | null, owner: { name }, filters, version, canEdit, updatedAt }
+```
+
+`filters`는 `GET /tickets`의 직원 조건 객체다(배열 조건은 배열). 실행은 화면이 `GET /tickets?scope=all&…`로 한다.
+
+직원 계정의 티켓 목록 항목(10.x)에 `version`을 더한다. 일괄 배정의 `expectedVersion`으로 쓴다.
+
+### 21.4 일괄 팀 배정 `POST /tickets/bulk-team-assignment`
+
+관리자·담당자만 쓸 수 있다.
+
+입력:
+
+```json
+{ "teamId": "…", "items": [{ "ticketId": "…", "expectedVersion": 4 }] }
+```
+
+응답(200):
+
+```json
+{
+  "results": [
+    { "ticketId": "…", "status": "assigned", "version": 5 },
+    { "ticketId": "…", "status": "failed", "error": { "code": "VERSION_CONFLICT" } }
+  ],
+  "summary": { "assigned": 1, "unchanged": 0, "failed": 1 }
+}
+```
+
+## 22. 관련·중복 티켓, 배포 없는 처분, 해결 확인, OLA, 사전 승인 (M11, 2026-12-11)
+
+테이블은 [테이블 정의서](../DB설계서/02_테이블정의서.md) 18장, 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 18장이다. 모두 세션 전용이다. 새 오류 코드는 `USE_PRIMARY_TICKET`(409)와 `APPROVAL_REQUIRED`(409)다.
+
+### 22.1 관계
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /tickets/{ticketId}/relations` | — | 200 · `{ primary, duplicates, related, hidden }` |
+| `POST /tickets/{ticketId}/relations` | `kind`(`related`·`duplicate`), `targetId` | 201 · 같은 모양 |
+| `DELETE /tickets/{ticketId}/relations/{relationId}` | — | 204 |
+
+`primary`는 이 티켓의 대표 `{ relationId, ticket }`이거나 null이다. `duplicates`는 이 티켓을 대표로 둔 중복들, `related`는 단순 관련이다. 각 항목은 `{ relationId, ticket: { id, number, title, status, customer: { name } | null }, createdAt }`이다.
+
+### 22.2 배포 없는 처분 `POST /tickets/{ticketId}/no-deploy-dispositions`
+
+입력은 `expectedVersion`, `reason`, `evidence`(1~2000), `customerMessage`(`invalid`가 아니면 필수, `invalid`면 받지 않음)다.
+
+응답(200):
+
+```json
+{ "disposition": { "id": "…", "reason": "cannot_reproduce", "category": "closing", "decidedBy": { "name": "…" }, "decidedAt": "…" }, "ticket": "티켓 상세" }
+```
+
+`category`는 `resolving` 또는 `closing`이다. 담당자 티켓 상세에 `disposition`(최근 처분, 같은 모양) 또는 null을 더한다.
+
+### 22.3 해결 확인
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `POST /tickets/{ticketId}/resolution-feedback` | `expectedVersion`, `accepted`, `reason`(거절이면 필수) | 200 · 티켓 상세(종료 또는 처리 중) |
+| `GET /admin/config/resolution-policies` | — | 200 · `{ items: [{ customer: { id, name } \| null, enabled, days }] }` |
+| `PUT /admin/config/resolution-policies` | `items: [{ customerId(null=조직 기본), enabled, days }]` (통째로 바꾼다) | 200 · 같은 모양 |
+
+### 22.4 OLA
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /tickets/{ticketId}/ola` | — | 200 · `{ spans: [{ team: { id, name }, startedAt, endedAt, endReason, targetMinutes, dueAt, state }] }` (직원만) |
+| `GET /admin/config/ola-policies` | — | 200 · `{ items: [{ team: { id, name }, targetMinutes, calendar: { id, name } \| null, isActive }] }` |
+| `PUT /admin/config/ola-policies` | `items: [{ teamId, targetMinutes, calendarId?, isActive }]` (통째로 바꾼다) | 200 · 같은 모양 |
+
+`state`는 `running`, `met`, `breached`, `no_target` 가운데 하나다.
+
+### 22.5 사전 승인
+
+| 요청 | 접근 | 입력 | 성공 |
+|---|---|---|---|
+| `GET /tickets/{ticketId}/approval` | 직원·승인자 | — | 200 · 승인 상태 |
+| `POST /tickets/{ticketId}/approval-decisions` | 지정 승인자(비활성·기한 초과면 관리자) | `requestId`, `decision`(`approve`·`reject`), `reason`(거절이면 필수) | 200 · 승인 상태 |
+| `POST /tickets/{ticketId}/approval-requests` | 관리자·담당자 | `summary`(1~5000) | 201 · 승인 상태 |
+| `GET /admin/config/approval-policies` | 관리자 | — | 200 · `{ items: [{ subtype: { code, name }, approver: { id, name }, isActive }] }` |
+| `PUT /admin/config/approval-policies` | 관리자 | `items: [{ subtype, approverId, isActive }]` (통째로 바꾼다) | 200 · 같은 모양 |
+
+승인 상태의 응답 모양은 다음과 같다.
+
+```
+{ required, state: "none" | "pending" | "approved" | "rejected",
+  ticket: { id, number, title, subtype },
+  requests: [{ id, status, summary, approver: { name }, requestedBy: { name } | null, requestedAt, dueAt,
+               decidedBy: { name } | null, decidedAt, reason }],
+  canDecide, canRequest }
+```
+
+`requests`는 최근 것부터다.

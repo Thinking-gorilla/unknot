@@ -9,5 +9,6 @@ export default async function setup() {
     throw new Error("TEST_DATABASE_URL 의 데이터베이스 이름은 _test 로 끝나야 합니다.");
   }
   process.env.DATABASE_URL = url;
+  process.env.AUTH_SECRET ??= "test-secret-0123456789abcdef0123456789abcdef";
   await runMigrations(url);
 }

@@ -1,18 +1,17 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase } from "@/server/db/client";
-import { customers, organizations, workerHeartbeats } from "@/server/db/schema";
-import { runSeed, SEED_CUSTOMERS } from "@/server/db/seed";
+import { customers, organizations, requestForms, ticketCounters, users } from "@/server/db/schema";
+import { runSeed, SEED_CUSTOMERS, SEED_USERS } from "@/server/db/seed";
 import { canSeeHealthDetail, checkHealth, summarizeHealth, WORKER_STALE_MS } from "@/server/health";
 import { readEnv } from "@/server/env";
 import { PING_QUEUE, startWorker } from "@/worker/runtime";
+import { resetDb } from "../helpers/db";
 
 const url = process.env.TEST_DATABASE_URL!;
 const { db, close } = createDatabase(url);
 
 beforeAll(async () => {
-  await db.delete(workerHeartbeats);
-  await db.delete(customers);
-  await db.delete(organizations);
+  await resetDb(db);
 });
 afterAll(close);
 
@@ -23,12 +22,25 @@ describe("환경 값", () => {
 });
 
 describe("마이그레이션과 시드", () => {
-  it("시드를 두 번 실행해도 조직 1개, 고객사 2개다", async () => {
-    await runSeed(url);
-    await runSeed(url);
+  it("시드를 두 번 실행해도 조직 1개, 고객사 2개, 역할별 계정이 한 벌이다", async () => {
+    expect(await runSeed(url)).toBe(true);
+    expect(await runSeed(url)).toBe(false);
     expect(await db.select().from(organizations)).toHaveLength(1);
+    expect(await db.select().from(ticketCounters)).toHaveLength(1);
     const rows = await db.select().from(customers);
     expect(rows.map((row) => row.name).sort()).toEqual([...SEED_CUSTOMERS].sort());
+    expect(await db.select().from(users)).toHaveLength(SEED_USERS.length);
+    expect(await db.select().from(requestForms)).toHaveLength(2);
+  });
+
+  it("운영 환경에서는 시드를 거절한다", async () => {
+    const before = process.env.NODE_ENV;
+    try {
+      (process.env as Record<string, string>).NODE_ENV = "production";
+      await expect(runSeed(url)).rejects.toThrow(/운영/);
+    } finally {
+      (process.env as Record<string, string>).NODE_ENV = before ?? "test";
+    }
   });
 });
 

@@ -1,0 +1,13 @@
+{
+  "name": "@unknot/cli",
+  "version": "0.2.0",
+  "description": "unknot 연동 API를 터미널에서 쓰는 명령(API 명세 10.4)",
+  "type": "module",
+  "bin": { "unknot": "dist/main.js" },
+  "files": ["dist"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "license": "UNLICENSED"
+}

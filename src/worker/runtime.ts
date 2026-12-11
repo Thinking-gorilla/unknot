@@ -2,24 +2,69 @@ import { PgBoss } from "pg-boss";
 import { sql } from "drizzle-orm";
 import { createDatabase } from "@/server/db/client";
 import { workerHeartbeats } from "@/server/db/schema";
+import {
+  CLEANUP_THROTTLES_QUEUE,
+  CLEANUP_UPLOADS_QUEUE,
+  GITHUB_RETRY,
+  sendOptionsOf,
+  type Queue,
+  type SendOptions,
+  TRIAGE_QUEUE,
+  MAIL_INBOUND_QUEUE,
+  SLA_SWEEP_QUEUE,
+  TRIAGE_RETRY,
+  GITHUB_TRANSFER_QUEUE,
+  GITHUB_WEBHOOK_QUEUE,
+  GITHUB_PROJECT_ITEM_QUEUE,
+  GITHUB_TASK_ISSUE_QUEUE,
+  GITHUB_ISSUE_IMPORT_QUEUE,
+  MAIL_QUEUE,
+  MAIL_RETRY,
+  WAITING_SWEEP_QUEUE,
+  executorOf,
+} from "@/server/integrations/queue";
+import type { GitHub } from "@/server/integrations/github";
+import { cleanupGitHub, markWebhookFailed, processTransfer, processWebhook } from "@/server/services/github";
+import type { App } from "@/server/app";
+import type { Env } from "@/server/env";
+import type { Db } from "@/server/services/accounts";
+import { sweepResolved, sweepWaiting } from "@/server/services/ticket-ops";
+import { processTriage } from "@/server/services/ai-triage";
+import { processInbound } from "@/server/services/inbound-mail";
+import { sweepSla } from "@/server/services/sla";
+import { processProjectItem } from "@/server/services/deployments";
+import { processIssueImport, processTaskIssue } from "@/server/services/task-issues";
+import type { TriageModel } from "@/server/integrations/ai";
+import type { Storage } from "@/server/integrations/storage";
+import { cleanupExpired, cleanupUploads, deliverMail, type MailMessage } from "@/server/services/mail";
 
 export const PING_QUEUE = "system.ping";
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 
 export type WorkerOptions = {
   connectionString: string;
+  /** 업무 함수가 읽는 환경 값(회신 토큰 비밀값, 앱 주소). 없으면 mail 설정에서 만든다. */
+  env?: Pick<Env, "AUTH_SECRET" | "APP_URL">;
   buildId: string;
   workerId: string;
   heartbeatIntervalMs?: number;
+  /** 메일 발송. 없으면 메일 큐를 처리하지 않는다. */
+  mail?: { secret: string; appUrl: string; replyDomain?: string | null; send(message: MailMessage): Promise<void> };
+  /** 임시 업로드를 지울 저장소. 없으면 표시만 바꾼다. */
+  storage?: Storage | null;
+  /** GitHub App 연동. 없으면 이관 작업은 설정 오류로 끝나고 웹훅은 무시한다. */
+  github?: GitHub | null;
+  ai?: TriageModel | null;
 };
 
 /**
- * 워커를 시작한다. 외부 연동 작업(GitHub·메일·AI)은 이후 단계에서 큐를 더한다.
- * 지금은 생존 신호와, 큐가 끝까지 동작하는지 확인하는 ping 큐만 있다.
+ * 워커를 시작한다. 생존 신호, 큐가 끝까지 동작하는지 확인하는 ping 큐,
+ * 메일 발송 큐, 정리 작업(임시 업로드, 수명이 끝난 집계)을 돌린다.
  */
 export async function startWorker(options: WorkerOptions) {
   const { db, close } = createDatabase(options.connectionString);
-  const boss = new PgBoss(options.connectionString);
+  // 스키마는 마이그레이션(운영에서는 dbinit)이 만든다. 앱 계정에는 스키마를 만들 권한이 없다.
+  const boss = new PgBoss({ connectionString: options.connectionString, createSchema: false });
   boss.on("error", (error) => console.error("[worker] 큐 오류", error));
 
   const beat = () =>
@@ -37,6 +82,75 @@ export async function startWorker(options: WorkerOptions) {
     await beat();
     return { buildId: options.buildId };
   });
+
+  await boss.createQueue(MAIL_QUEUE);
+  const mail = options.mail;
+  if (mail) {
+    await boss.work<{ deliveryId: string }>(MAIL_QUEUE, async ([job]) => {
+      await deliverMail({ db, secret: mail.secret, appUrl: mail.appUrl, send: mail.send }, job.data.deliveryId, job.retryCount);
+    });
+  }
+  await boss.createQueue(CLEANUP_UPLOADS_QUEUE);
+  await boss.createQueue(CLEANUP_THROTTLES_QUEUE);
+  await boss.work(CLEANUP_UPLOADS_QUEUE, async () => void (await cleanupUploads(db, options.storage ?? null)));
+  await boss.work(CLEANUP_THROTTLES_QUEUE, async () => {
+    await cleanupExpired(db);
+    await cleanupGitHub(db);
+  });
+  await boss.schedule(CLEANUP_UPLOADS_QUEUE, "7 * * * *");
+  await boss.schedule(CLEANUP_THROTTLES_QUEUE, "23 3 * * *");
+
+  // 답변 대기 무응답 처리(코드·상태 정의서 9.6). 알림 메일은 같은 트랜잭션에서 메일 큐에 넣는다.
+  // 워커 업무 함수가 쓰는 최소한의 App. 큐 작업은 업무 행과 같은 트랜잭션에서 넣는다.
+  const sweepApp = {
+    db,
+    now: () => new Date(),
+    github: options.github ?? null,
+    ai: options.ai ?? null,
+    env: options.env ?? { AUTH_SECRET: options.mail?.secret ?? "", APP_URL: options.mail?.appUrl ?? "" },
+    queue: {
+      sendMail: async (tx: Db, deliveryId: string) => void (await boss.send(MAIL_QUEUE, { deliveryId }, { ...MAIL_RETRY, db: executorOf(tx) })),
+      send: async (tx: Db, queue: string, data: Record<string, unknown>, extra: SendOptions = {}) =>
+        void (await boss.send(queue, data, { ...sendOptionsOf(extra), db: executorOf(tx) })),
+      stop: async () => undefined,
+    } satisfies Queue,
+  } as unknown as App;
+  await boss.createQueue(WAITING_SWEEP_QUEUE);
+  // 답변 대기 정리와 해결 뒤 무응답 종료(코드·상태 정의서 18.3)를 함께 돈다.
+  await boss.work(WAITING_SWEEP_QUEUE, async () => ({ waiting: await sweepWaiting(sweepApp), resolved: await sweepResolved(sweepApp) }));
+  await boss.schedule(WAITING_SWEEP_QUEUE, "*/15 * * * *");
+
+  // GitHub 이관과 웹훅(API 명세 14.4, 14.6). 일시 오류는 던져서 큐가 다시 시도하게 한다.
+  await boss.createQueue(GITHUB_TRANSFER_QUEUE);
+  await boss.createQueue(GITHUB_WEBHOOK_QUEUE);
+  await boss.work<{ transferId: string }>(GITHUB_TRANSFER_QUEUE, async ([job]) => void (await processTransfer(sweepApp, job.data.transferId)));
+  await boss.work<{ deliveryId: string }>(GITHUB_WEBHOOK_QUEUE, async ([job]) => {
+    try {
+      await processWebhook(sweepApp, job.data.deliveryId);
+    } catch (error) {
+      if (job.retryCount >= GITHUB_RETRY.retryLimit) await markWebhookFailed(sweepApp, job.data.deliveryId);
+      throw error;
+    }
+  });
+
+  // AI 분류 추천(코드·상태 정의서 12.1). 일시 오류는 마지막 시도 전까지 던져서 다시 시도한다.
+  await boss.createQueue(TRIAGE_QUEUE);
+  await boss.work<{ runId: string }>(TRIAGE_QUEUE, async ([job]) => void (await processTriage(sweepApp, job.data.runId, job.retryCount >= TRIAGE_RETRY.retryLimit)));
+
+  // GitHub Project 등록, 작업 이슈, 이슈 가져오기(코드·상태 정의서 15.5·15.6).
+  for (const queue of [GITHUB_PROJECT_ITEM_QUEUE, GITHUB_TASK_ISSUE_QUEUE, GITHUB_ISSUE_IMPORT_QUEUE]) await boss.createQueue(queue);
+  await boss.work<{ itemId: number }>(GITHUB_PROJECT_ITEM_QUEUE, async ([job]) => void (await processProjectItem(sweepApp, job.data.itemId)));
+  await boss.work<{ linkId: string }>(GITHUB_TASK_ISSUE_QUEUE, async ([job]) => void (await processTaskIssue(sweepApp, job.data.linkId)));
+  await boss.work<{ projectId: string }>(GITHUB_ISSUE_IMPORT_QUEUE, async ([job]) => void (await processIssueImport(sweepApp, job.data.projectId)));
+
+  // SLA 경고·초과(코드·상태 정의서 14.4).
+  await boss.createQueue(SLA_SWEEP_QUEUE);
+  await boss.work(SLA_SWEEP_QUEUE, async () => void (await sweepSla(sweepApp)));
+  await boss.schedule(SLA_SWEEP_QUEUE, "*/5 * * * *");
+
+  // 메일 수신(코드·상태 정의서 13.2).
+  await boss.createQueue(MAIL_INBOUND_QUEUE);
+  await boss.work<{ inboundId: string }>(MAIL_INBOUND_QUEUE, async ([job]) => void (await processInbound(sweepApp, job.data.inboundId)));
 
   await beat();
   const timer = setInterval(() => {
