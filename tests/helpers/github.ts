@@ -1,4 +1,5 @@
 import { GitHubError, verifyWebhookSignature, type CompareStatus, type GitHub, type GitHubIssue, type GitHubPull, type GitHubRepo } from "@/server/integrations/github";
+import { sql } from "drizzle-orm";
 
 export const WEBHOOK_SECRET = "test-webhook-secret-0123456789";
 
@@ -122,4 +123,23 @@ export function fakeGitHub() {
       pulls.set(`${fullName}#${pull.number}`, { mergeCommitSha: null, ...pull });
     },
   };
+}
+
+/**
+ * 프로젝트에 저장소를 기본 저장소로 연결한다(v0.26 project_repositories). 이미 연결돼 있으면 기본으로만 바꾼다.
+ * 시험 준비용이라 화면·API를 거치지 않는다.
+ */
+export async function linkRepo(db: { execute: (q: ReturnType<typeof sql>) => Promise<unknown> }, projectPublicId: string, repositoryId: number, label?: string) {
+  await db.execute(sql`
+    update project_repositories set is_default = false
+    where project_id = (select id from projects where public_id = ${projectPublicId}) and removed_at is null and repository_id <> ${repositoryId}`);
+  await db.execute(sql`
+    insert into project_repositories (organization_id, project_id, repository_id, label, is_default)
+    select p.organization_id, p.id, r.id, coalesce(${label ?? null}, left(r.full_name, 30)), true
+    from projects p, github_repositories r
+    where p.public_id = ${projectPublicId} and r.id = ${repositoryId}
+      and not exists (select 1 from project_repositories x where x.project_id = p.id and x.repository_id = r.id and x.removed_at is null)`);
+  await db.execute(sql`
+    update project_repositories set is_default = true
+    where project_id = (select id from projects where public_id = ${projectPublicId}) and repository_id = ${repositoryId} and removed_at is null`);
 }

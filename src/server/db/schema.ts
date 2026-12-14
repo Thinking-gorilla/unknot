@@ -33,7 +33,8 @@ const ROLES = sql.raw("('admin', 'agent', 'member', 'customer_admin', 'customer'
 const NOTIFICATION_KINDS = sql.raw(
   "('ticket_created', 'ticket_assigned', 'mentioned', 'requester_replied', 'reopen_requested', 'draft_created', " +
     "'task_assigned', 'participant_added', 'public_reply', 'resolved', 'waiting_reminder', 'closed_no_response', 'transfer_failed', " +
-    "'mail_held', 'ticket_received', 'sla_warning', 'sla_breached', 'approval_requested', 'approval_decided')",
+    "'mail_held', 'ticket_received', 'sla_warning', 'sla_breached', 'approval_requested', 'approval_decided', " +
+    "'repository_assigned', 'repository_deployment')",
 );
 
 // ── A. 계정·권한 ────────────────────────────────────────────────
@@ -832,7 +833,7 @@ export const auditLogs = pgTable(
                                                         'request_form', 'ticket', 'organization', 'api_token', 'project', 'widget',
                                                         'task', 'cycle', 'assignment_rule', 'time_entry', 'reply_draft',
                                                         'github_installation', 'github_transfer', 'mailbox', 'inbound_mail', 'business_calendar', 'sla_policy', 'github_account', 'task_issue_link',
-                                                        'monitoring_source', 'problem', 'knowledge_article')`,
+                                                        'monitoring_source', 'problem', 'knowledge_article', 'project_repository')`,
     ),
     check("audit_logs_reason_ck", sql`char_length(reason) BETWEEN 1 AND 500`),
     check("audit_logs_via_ck", sql`(via IN ('api', 'mcp')) = (api_token_id IS NOT NULL)`),
@@ -1237,6 +1238,7 @@ export const githubRepositories = pgTable(
   (t) => [
     check("github_repositories_name_ck", sql`char_length(full_name) BETWEEN 3 AND 200`),
     unique("github_repositories_installation_repo_key").on(t.installationRef, t.repoId),
+    unique("github_repositories_org_id_key").on(t.organizationId, t.id),
   ],
 );
 
@@ -1386,6 +1388,9 @@ export const changeSetRefs = pgTable(
     kind: text("kind").$type<"commit" | "release">().notNull(),
     reference: text("reference").notNull(),
     reason: text("reason").notNull(),
+    repositoryId: ref("repository_id")
+      .notNull()
+      .references((): AnyPgColumn => githubRepositories.id),
     addedBy: ref("added_by")
       .notNull()
       .references(() => users.id),
@@ -1399,7 +1404,12 @@ export const changeSetRefs = pgTable(
   ],
 );
 
-export type ChangeSetSnapshot = { pullRequests: { number: number; mergeCommitSha: string | null }[]; refs: { kind: string; reference: string }[] };
+type SnapshotRepo = { id: string; fullName: string };
+/** QA 시점 변경 집합. v0.26 부터 항목마다 저장소가 있다(그 전 기록에는 없다). */
+export type ChangeSetSnapshot = {
+  pullRequests: { number: number; mergeCommitSha: string | null; repository?: SnapshotRepo }[];
+  refs: { kind: string; reference: string; repository?: SnapshotRepo }[];
+};
 
 export const qaResults = pgTable(
   "qa_results",
@@ -1448,9 +1458,13 @@ export const deployVerifications = pgTable(
       .notNull()
       .references(() => users.id),
     deploymentRecordId: ref("deployment_record_id").references((): AnyPgColumn => deploymentRecords.id),
+    repositoryId: ref("repository_id")
+      .notNull()
+      .references((): AnyPgColumn => githubRepositories.id),
     createdAt: now("created_at"),
   },
   (t) => [
+    foreignKey({ columns: [t.deploymentRecordId, t.repositoryId], foreignColumns: [deploymentRecords.id, deploymentRecords.repositoryId] }),
     check("deploy_verifications_source_ck", sql`source IN ('manual', 'deployment')`),
     check("deploy_verifications_record_ck", sql`(source = 'deployment') = (deployment_record_id IS NOT NULL)`),
     check("deploy_verifications_result_ck", sql`result IN ('success', 'failed')`),
@@ -1785,6 +1799,7 @@ export const deploymentRecords = pgTable(
   },
   (t) => [
     unique("deployment_records_repo_external_key").on(t.repositoryId, t.externalId),
+    unique("deployment_records_id_repo_key").on(t.id, t.repositoryId),
     check("deployment_records_kind_ck", sql`kind IN ('release', 'deployment', 'rollback', 'approval')`),
     check(
       "deployment_records_result_ck",
@@ -2414,6 +2429,8 @@ export const NOTIFICATION_KIND_LIST = [
   "sla_breached",
   "approval_requested",
   "approval_decided",
+  "repository_assigned",
+  "repository_deployment",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KIND_LIST)[number];
 export type TokenScope = "tickets:read" | "tickets:write" | "notes:write" | "projects:read" | "projects:write";
@@ -2446,7 +2463,8 @@ export type AuditTarget =
   | "task_issue_link"
   | "monitoring_source"
   | "problem"
-  | "knowledge_article";
+  | "knowledge_article"
+  | "project_repository";
 export type SecurityEventKind =
   | "login_failed"
   | "reauth_failed"
@@ -2466,3 +2484,81 @@ export type RateScope =
   | "public_upload_source"
   | "public_upload_form"
   | "public_read_source";
+
+// ── v0.26 프로젝트 다중 저장소(테이블 정의서 19장) ───────────────
+
+export const projectRepositories = pgTable(
+  "project_repositories",
+  {
+    id: id(),
+    organizationId: ref("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    projectId: ref("project_id").notNull(),
+    repositoryId: ref("repository_id").notNull(),
+    label: text("label").notNull(),
+    isDefault: boolean("is_default").notNull().default(false),
+    issueImportMode: text("issue_import_mode").$type<"off" | "label" | "milestone">().notNull().default("off"),
+    issueImportValue: text("issue_import_value"),
+    version: integer("version").notNull().default(1),
+    createdBy: ref("created_by").references(() => users.id),
+    createdAt: now("created_at"),
+    updatedAt: now("updated_at"),
+    removedAt: at("removed_at"),
+    removedBy: ref("removed_by").references(() => users.id),
+  },
+  (t) => [
+    unique("project_repositories_org_id_key").on(t.organizationId, t.id),
+    foreignKey({ columns: [t.organizationId, t.projectId], foreignColumns: [projects.organizationId, projects.id] }),
+    foreignKey({ columns: [t.organizationId, t.repositoryId], foreignColumns: [githubRepositories.organizationId, githubRepositories.id] }),
+    check("project_repositories_label_ck", sql`char_length(label) BETWEEN 1 AND 30`),
+    check(
+      "project_repositories_import_ck",
+      sql`issue_import_mode IN ('off', 'label', 'milestone') AND (issue_import_mode = 'off' OR (issue_import_value IS NOT NULL AND char_length(issue_import_value) BETWEEN 1 AND 100))`,
+    ),
+    check("project_repositories_version_ck", sql`version >= 1`),
+    check("project_repositories_removed_ck", sql`removed_at IS NULL OR (NOT is_default AND issue_import_mode = 'off')`),
+    uniqueIndex("project_repositories_active_key").on(t.projectId, t.repositoryId).where(sql`removed_at IS NULL`),
+    uniqueIndex("project_repositories_label_key").on(t.projectId, sql`lower(label)`).where(sql`removed_at IS NULL`),
+    uniqueIndex("project_repositories_default_key").on(t.projectId).where(sql`is_default AND removed_at IS NULL`),
+    index("project_repositories_repo_idx").on(t.repositoryId).where(sql`removed_at IS NULL`),
+  ],
+);
+
+export const projectRepositoryOwners = pgTable(
+  "project_repository_owners",
+  {
+    organizationId: ref("organization_id").notNull(),
+    projectRepositoryId: ref("project_repository_id").notNull(),
+    userId: ref("user_id").notNull(),
+    addedAt: now("added_at"),
+    addedBy: ref("added_by").references(() => users.id),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectRepositoryId, t.userId] }),
+    foreignKey({ columns: [t.organizationId, t.projectRepositoryId], foreignColumns: [projectRepositories.organizationId, projectRepositories.id] }),
+    foreignKey({ columns: [t.organizationId, t.userId], foreignColumns: [users.organizationId, users.id] }),
+    index("project_repository_owners_user_idx").on(t.userId),
+  ],
+);
+
+export const cycleReleases = pgTable(
+  "cycle_releases",
+  {
+    cycleId: ref("cycle_id")
+      .notNull()
+      .references(() => cycles.id),
+    repositoryId: ref("repository_id").notNull(),
+    deploymentRecordId: ref("deployment_record_id").notNull(),
+    setBy: ref("set_by")
+      .notNull()
+      .references(() => users.id),
+    setAt: now("set_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.cycleId, t.repositoryId] }),
+    foreignKey({ columns: [t.deploymentRecordId, t.repositoryId], foreignColumns: [deploymentRecords.id, deploymentRecords.repositoryId] }),
+    index("cycle_releases_record_idx").on(t.deploymentRecordId),
+  ],
+);
+

@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { App } from "../app";
 import type { Actor } from "../auth/actor";
 import {
@@ -9,6 +9,8 @@ import {
   githubRepositories,
   githubTransfers,
   projectMembers,
+  projectRepositories,
+  projectRepositoryOwners,
   projects,
   pullRequestLinks,
   qaResults,
@@ -63,6 +65,75 @@ export async function projectRepositoryView(db: Db, repositoryId: number | null)
   return { id: repo.publicId, fullName: repo.fullName, usable: !!(await usableRepo(db, repositoryId)) };
 }
 
+// ── 프로젝트 저장소 연결(코드·상태 정의서 19장) ─────────────────
+
+export type RepoLink = typeof projectRepositories.$inferSelect;
+export type Repo = typeof githubRepositories.$inferSelect;
+
+/** 프로젝트의 빠지지 않은 저장소 연결. 기본 먼저, 그다음 이름표 순. */
+export async function activeLinks(db: Db, projectId: number) {
+  return db
+    .select({ link: projectRepositories, repo: githubRepositories })
+    .from(projectRepositories)
+    .innerJoin(githubRepositories, eq(githubRepositories.id, projectRepositories.repositoryId))
+    .where(and(eq(projectRepositories.projectId, projectId), isNull(projectRepositories.removedAt)))
+    .orderBy(desc(projectRepositories.isDefault), asc(sql`lower(${projectRepositories.label})`));
+}
+
+export async function defaultLink(db: Db, projectId: number) {
+  return (await activeLinks(db, projectId)).find((r) => r.link.isDefault) ?? null;
+}
+
+/** 저장소 이름표: 프로젝트의 연결(뺀 것 포함, 최근 것)의 이름표. 연결이 없으면 저장소 이름. */
+export async function labelsOf(db: Db, projectId: number | null, repositoryIds: number[]) {
+  const ids = [...new Set(repositoryIds)];
+  const out = new Map<number, { id: string; label: string; fullName: string; removed: boolean }>();
+  if (!ids.length) return out;
+  const repos = await db.select().from(githubRepositories).where(inArray(githubRepositories.id, ids));
+  const links = projectId
+    ? await db
+        .select()
+        .from(projectRepositories)
+        .where(and(eq(projectRepositories.projectId, projectId), inArray(projectRepositories.repositoryId, ids)))
+        .orderBy(sql`${projectRepositories.removedAt} desc nulls first`, desc(projectRepositories.id))
+    : [];
+  for (const repo of repos) {
+    const link = links.find((l) => l.repositoryId === repo.id);
+    out.set(repo.id, { id: repo.publicId, label: link?.label ?? repo.fullName.split("/").pop()!, fullName: repo.fullName, removed: !link || !!link.removedAt });
+  }
+  return out;
+}
+
+/**
+ * 새 이관·작업 이슈의 대상 저장소(코드·상태 정의서 19.3). 입력이 없으면 기본 저장소.
+ * 프로젝트의 빠지지 않은 연결이고 지금 쓸 수 있어야 한다.
+ */
+export async function targetLink(db: Db, projectId: number, repositoryPublicId?: string | null, internalId?: number) {
+  const links = await activeLinks(db, projectId);
+  const found = internalId
+    ? links.find((r) => r.repo.id === internalId)
+    : repositoryPublicId
+      ? links.find((r) => r.repo.publicId === repositoryPublicId)
+      : links.find((r) => r.link.isDefault);
+  if (!found) return null;
+  const usable = await usableRepo(db, found.repo.id);
+  return usable ? { link: found.link, ...usable } : null;
+}
+
+/** 저장소 담당자(모든 프로젝트의 빠지지 않은 연결). 사람마다 처음 찾은 연결의 프로젝트·이름표를 쓴다. */
+export async function repoOwners(db: Db, repositoryId: number) {
+  const rows = await db
+    .select({ userId: projectRepositoryOwners.userId, label: projectRepositories.label, project: { id: projects.publicId, name: projects.name } })
+    .from(projectRepositoryOwners)
+    .innerJoin(projectRepositories, eq(projectRepositories.id, projectRepositoryOwners.projectRepositoryId))
+    .innerJoin(projects, eq(projects.id, projectRepositories.projectId))
+    .where(and(eq(projectRepositories.repositoryId, repositoryId), isNull(projectRepositories.removedAt)))
+    .orderBy(asc(projectRepositories.id));
+  const seen = new Map<number, (typeof rows)[number]>();
+  for (const row of rows) if (!seen.has(row.userId)) seen.set(row.userId, row);
+  return [...seen.values()];
+}
+
 export async function transferView(app: App, actor: Actor, transfer: Transfer) {
   const db = app.db;
   const [repo] = await db.select().from(githubRepositories).where(eq(githubRepositories.id, transfer.repositoryId));
@@ -100,25 +171,43 @@ export async function transferView(app: App, actor: Actor, transfer: Transfer) {
   };
 }
 
-/** 티켓 상세의 개발 정보(API 명세 14.5). */
+const isActive = (status: string) => (ACTIVE as readonly string[]).includes(status);
+
+/** 이관할 수 있는 저장소: 사용 가능한 연결 가운데 이 티켓의 진행 중 이관이 없는 것(코드·상태 정의서 19.3). */
+export async function transferTargetsOf(app: App, actor: Actor, ticket: typeof tickets.$inferSelect, rows?: Transfer[]) {
+  if (!app.github || !ticket.projectId || ticket.status === "closed" || ticket.status === "resolved") return [];
+  if (!(await canWriteProject(app.db, actor, ticket.projectId))) return [];
+  const transfers = rows ?? (await app.db.select().from(githubTransfers).where(eq(githubTransfers.ticketId, ticket.id)));
+  const busy = new Set(transfers.filter((r) => isActive(r.status)).map((r) => r.repositoryId));
+  const out = [];
+  for (const { link, repo } of await activeLinks(app.db, ticket.projectId)) {
+    if (busy.has(repo.id) || !(await usableRepo(app.db, repo.id))) continue;
+    out.push({ id: repo.publicId, label: link.label, fullName: repo.fullName, isDefault: link.isDefault });
+  }
+  return out;
+}
+
+/** 티켓 상세의 개발 정보(API 명세 14.5, 23.3). */
 export async function developmentOf(app: App, actor: Actor, ticket: typeof tickets.$inferSelect) {
   const rows = await app.db.select().from(githubTransfers).where(eq(githubTransfers.ticketId, ticket.id)).orderBy(desc(githubTransfers.createdAt), desc(githubTransfers.id));
-  const current = rows.find((r) => (ACTIVE as readonly string[]).includes(r.status)) ?? rows[0] ?? null;
+  const active = rows.filter((r) => isActive(r.status));
+  const current = active[0] ?? rows[0] ?? null;
   const path = resolutionPathOf(rows);
-  let canTransfer = false;
-  if (app.github && !rows.some((r) => (ACTIVE as readonly string[]).includes(r.status)) && ticket.projectId && ticket.status !== "closed" && ticket.status !== "resolved") {
-    const [project] = await app.db.select().from(projects).where(eq(projects.id, ticket.projectId));
-    canTransfer = !!(await usableRepo(app.db, project.repositoryId)) && (await canWriteProject(app.db, actor, ticket.projectId));
-  }
+  const transferTargets = await transferTargetsOf(app, actor, ticket, rows);
   const changeSet = path === "code_change" ? await readinessOf(app.db, ticket) : null;
+  const labels = await labelsOf(app.db, ticket.projectId, rows.map((r) => r.repositoryId));
+  const transfers = [];
+  for (const row of active) transfers.push({ ...(await transferView(app, actor, row)), label: labels.get(row.repositoryId)?.label ?? null });
   return {
     development: {
       transfer: current ? await transferView(app, actor, current) : null,
-      history: rows.filter((r) => r !== current).map((r) => ({ id: r.publicId, status: r.status, issueNumber: r.issueNumber, createdAt: iso(r.createdAt) })),
+      transfers,
+      transferTargets,
+      history: rows.filter((r) => !isActive(r.status)).map((r) => ({ id: r.publicId, status: r.status, issueNumber: r.issueNumber, repository: labels.get(r.repositoryId)?.fullName ?? null, createdAt: iso(r.createdAt) })),
       resolutionPath: path,
       changeSet: changeSet ? { version: ticket.changeSetVersion, items: changeSet.items, ready: { qa: changeSet.qa, deploy: changeSet.deploy } } : null,
     },
-    canTransfer,
+    canTransfer: transferTargets.length > 0,
   };
 }
 
@@ -138,15 +227,15 @@ export async function resolutionPath(db: Db, ticketId: number) {
 
 type Ticket = typeof tickets.$inferSelect;
 
-/** 변경 집합: 연결된 이관의 병합 PR(제외 포함, 표시용)과 참조. */
+/** 변경 집합: 모든 연결 이관의 병합 PR(제외 포함, 표시용)과 참조. 항목마다 저장소가 있다(코드·상태 정의서 19.4). */
 export async function changeSetOf(db: Db, ticketId: number) {
   const pulls = await db
-    .select({ pull: pullRequestLinks, excludedByName: users.name })
+    .select({ pull: pullRequestLinks, repositoryId: githubTransfers.repositoryId, excludedByName: users.name })
     .from(pullRequestLinks)
     .innerJoin(githubTransfers, eq(githubTransfers.id, pullRequestLinks.transferId))
     .leftJoin(users, eq(users.id, pullRequestLinks.excludedBy))
     .where(and(eq(githubTransfers.ticketId, ticketId), eq(githubTransfers.status, "linked"), eq(pullRequestLinks.state, "merged")))
-    .orderBy(pullRequestLinks.prNumber);
+    .orderBy(githubTransfers.repositoryId, pullRequestLinks.prNumber);
   const refs = await db
     .select({ ref: changeSetRefs, addedByName: users.name })
     .from(changeSetRefs)
@@ -154,11 +243,18 @@ export async function changeSetOf(db: Db, ticketId: number) {
     .where(eq(changeSetRefs.ticketId, ticketId))
     .orderBy(changeSetRefs.createdAt, changeSetRefs.id);
   const included = pulls.filter((p) => !p.pull.excludedAt);
-  const snapshot: ChangeSetSnapshot = {
-    pullRequests: included.map((p) => ({ number: p.pull.prNumber, mergeCommitSha: p.pull.mergeCommitSha })),
-    refs: refs.map((r) => ({ kind: r.ref.kind, reference: r.ref.reference })),
+  /** 변경 저장소: 제외되지 않은 병합 PR이나 참조가 있는 저장소. */
+  const repositoryIds = [...new Set([...included.map((p) => p.repositoryId), ...refs.map((r) => r.ref.repositoryId)])];
+  const repos = repositoryIds.length ? await db.select().from(githubRepositories).where(inArray(githubRepositories.id, repositoryIds)) : [];
+  const repoOf = (id: number) => {
+    const r = repos.find((x) => x.id === id);
+    return r ? { id: r.publicId, fullName: r.fullName } : undefined;
   };
-  return { pulls, refs, snapshot, items: included.length + refs.length };
+  const snapshot: ChangeSetSnapshot = {
+    pullRequests: included.map((p) => ({ number: p.pull.prNumber, mergeCommitSha: p.pull.mergeCommitSha, repository: repoOf(p.repositoryId) })),
+    refs: refs.map((r) => ({ kind: r.ref.kind, reference: r.ref.reference, repository: repoOf(r.ref.repositoryId) })),
+  };
+  return { pulls, refs, snapshot, items: included.length + refs.length, repositoryIds };
 }
 
 export async function latestQaOf(db: Db, ticketId: number) {
@@ -166,28 +262,48 @@ export async function latestQaOf(db: Db, ticketId: number) {
   return row ?? null;
 }
 
-export async function latestVerificationOf(db: Db, qaResultId: number) {
+export async function latestVerificationOf(db: Db, qaResultId: number, repositoryId: number) {
   const [row] = await db
     .select()
     .from(deployVerifications)
-    .where(eq(deployVerifications.qaResultId, qaResultId))
+    .where(and(eq(deployVerifications.qaResultId, qaResultId), eq(deployVerifications.repositoryId, repositoryId)))
     .orderBy(desc(deployVerifications.createdAt), desc(deployVerifications.id))
     .limit(1);
   return row ?? null;
 }
 
-/** 코드 변경 티켓의 해결 조건: 지금 버전의 최신 QA 통과, 그 QA를 가리키는 마지막 운영 반영 확인이 성공. */
-export async function readinessOf(db: Db, ticket: Pick<Ticket, "id" | "changeSetVersion">) {
-  const { items } = await changeSetOf(db, ticket.id);
+/**
+ * 코드 변경 티켓의 해결 조건(코드·상태 정의서 19.4): 지금 버전의 최신 QA 통과, 변경 저장소 모두에서
+ * 그 QA를 가리키는 마지막 운영 반영 확인이 성공이고 근거 배포가 롤백되지 않았다.
+ */
+export async function readinessOf(db: Db, ticket: Pick<Ticket, "id" | "changeSetVersion" | "projectId">) {
+  const { items, repositoryIds } = await changeSetOf(db, ticket.id);
   const qa = await latestQaOf(db, ticket.id);
   const qaReady = !!qa && qa.result === "passed" && qa.changeSetVersion === ticket.changeSetVersion;
-  const verification = qa ? await latestVerificationOf(db, qa.id) : null;
-  // 근거 배포가 롤백되면 그 확인은 "반영 취소됨"이다(코드·상태 정의서 15.4).
-  const [record] = verification?.deploymentRecordId
-    ? await db.select({ rolledBackAt: deploymentRecords.rolledBackAt }).from(deploymentRecords).where(eq(deploymentRecords.id, verification.deploymentRecordId))
-    : [];
-  const rolledBack = !!record?.rolledBackAt;
-  return { items, latestQa: qa, verification, rolledBack, qa: qaReady, deploy: qaReady && verification?.result === "success" && !rolledBack };
+  const labels = await labelsOf(db, ticket.projectId, repositoryIds);
+  const repositories = [];
+  for (const repositoryId of repositoryIds) {
+    const verification = qa ? await latestVerificationOf(db, qa.id, repositoryId) : null;
+    // 근거 배포가 롤백되면 그 확인은 "반영 취소됨"이다(코드·상태 정의서 15.4).
+    const [record] = verification?.deploymentRecordId
+      ? await db.select({ rolledBackAt: deploymentRecords.rolledBackAt }).from(deploymentRecords).where(eq(deploymentRecords.id, verification.deploymentRecordId))
+      : [];
+    const rolledBack = !!record?.rolledBackAt;
+    const meta = labels.get(repositoryId)!;
+    repositories.push({ repositoryId, ...meta, verification, rolledBack, deployed: qaReady && verification?.result === "success" && !rolledBack });
+  }
+  const single = repositories.length === 1 ? repositories[0] : null;
+  return {
+    items,
+    latestQa: qa,
+    repositories,
+    /** 변경 저장소가 하나일 때만(호환용). */
+    verification: single?.verification ?? null,
+    rolledBack: single?.rolledBack ?? false,
+    missing: repositories.filter((r) => !r.deployed),
+    qa: qaReady,
+    deploy: qaReady && repositories.length > 0 && repositories.every((r) => r.deployed),
+  };
 }
 
 /** 변경 집합이 바뀌었다: 버전을 올리고 이력을 남긴다. 그 전 QA는 최신이 아니게 된다. */
@@ -204,7 +320,7 @@ export async function bumpChangeSet(tx: Db, ticketId: number, actorUserId: numbe
 /** 주기 단계 계산용: 주기 안 코드 변경 티켓과 각 조건. */
 export async function codeTicketsOf(db: Db, cycleId: number) {
   const rows = await db
-    .selectDistinct({ id: tickets.id, changeSetVersion: tickets.changeSetVersion })
+    .selectDistinct({ id: tickets.id, changeSetVersion: tickets.changeSetVersion, projectId: tickets.projectId })
     .from(tickets)
     .innerJoin(githubTransfers, and(eq(githubTransfers.ticketId, tickets.id), eq(githubTransfers.status, "linked")))
     .where(eq(tickets.cycleId, cycleId));

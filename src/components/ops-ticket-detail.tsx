@@ -95,7 +95,9 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
   const [disposing, setDisposing] = useState(false);
   const [me, setMe] = useState<Session["user"] | null>(null);
   const { relations, setRelations, reload: reloadRelations } = useRelations(ticketId, ticket?.version ?? 0);
-  const transferStatus = ticket?.development?.transfer?.status;
+  // 저장소별 이관 가운데 하나라도 만드는 중이면 다시 읽는다.
+  const devState = ticket?.development;
+  const transferStatus = (devState?.transfers ?? (devState?.transfer ? [devState.transfer] : [])).some((t) => transferMoving(t.status)) ? "queued" : devState?.transfer?.status;
   useEffect(() => {
     api<Session>("GET", "/auth/session").then((session) => setMe(session.user), () => undefined);
   }, []);
@@ -686,6 +688,7 @@ function ResolveModal({
   const [message, setMessage] = useState("");
   const [version, setVersion] = useState("");
   const [missing, setMissing] = useState<string[]>([]);
+  const [missingRepos, setMissingRepos] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const code = ticket.development.resolutionPath === "code_change";
   return (
@@ -700,7 +703,10 @@ function ResolveModal({
         setBusy(true);
         setMissing([]);
         await onSubmit(message.trim(), version.trim(), (failure) => {
-          if (failure.code === "VERIFICATION_REQUIRED") setMissing(failure.missing.length ? failure.missing : ["qa", "deploy"]);
+          if (failure.code === "VERIFICATION_REQUIRED") {
+            setMissing(failure.missing.length ? failure.missing : ["qa", "deploy"]);
+            setMissingRepos(failure.repositories);
+          }
         });
         setBusy(false);
       }}
@@ -713,7 +719,7 @@ function ResolveModal({
             hideCloseButton
             role="alert"
             title="해결 조건을 채우지 못했습니다."
-            subtitle={`빠진 것: ${missingText(missing)}. QA·운영 배포 확인에서 기록한 뒤 다시 해결하세요.`}
+            subtitle={`빠진 것: ${missingText(missing)}${missing.includes("deploy") && missingRepos.length ? ` (운영 반영 확인이 필요한 저장소: ${missingRepos.join(", ")})` : ""}. QA·운영 배포 확인에서 기록한 뒤 다시 해결하세요.`}
           />
         ) : null}
         <TextArea id="resolve-message" labelText={spec.field} helperText={spec.helper} rows={5} maxCount={20000} enableCounter value={message} onChange={(e) => setMessage(e.target.value)} />

@@ -9,7 +9,7 @@ import { POST as confirmScope } from "@/app/api/v1/cycles/[cycleId]/scope/route"
 import { PUT as putRelease, DELETE as deleteRelease } from "@/app/api/v1/projects/[projectId]/cycles/[cycleId]/release/route";
 import { GET as deployments } from "@/app/api/v1/projects/[projectId]/deployments/route";
 import { PUT as putGithubProject } from "@/app/api/v1/projects/[projectId]/github-project/route";
-import { PUT as putImport } from "@/app/api/v1/projects/[projectId]/issue-import/route";
+import { PUT as putImport } from "@/app/api/v1/projects/[projectId]/repositories/[repositoryId]/issue-import/route";
 import { GET as getProject } from "@/app/api/v1/projects/[projectId]/route";
 import { POST as createTask } from "@/app/api/v1/projects/[projectId]/tasks/route";
 import { POST as createProject } from "@/app/api/v1/projects/route";
@@ -33,7 +33,6 @@ import {
   githubInstallations,
   githubRepositories,
   projectItems,
-  projects,
   taskIssueLinks,
   tasks,
   ticketEvents,
@@ -46,7 +45,7 @@ import { processTransfer, processWebhook } from "@/server/services/github";
 import { processIssueImport, processTaskIssue } from "@/server/services/task-issues";
 import { client, createTestApp } from "../helpers/app";
 import { APP_URL, resetDb } from "../helpers/db";
-import { fakeGitHub, WEBHOOK_SECRET } from "../helpers/github";
+import { fakeGitHub, WEBHOOK_SECRET, linkRepo } from "../helpers/github";
 
 const t = createTestApp();
 const gh = fakeGitHub();
@@ -155,11 +154,11 @@ beforeAll(async () => {
   repoId = repo.id;
   const created = await agent.call(createProject, "POST", "/x", { body: { name: "쇼핑몰" } });
   projectId = created.body.id;
-  await t.db.update(projects).set({ repositoryId: repo.id }).where(eq(projects.publicId, projectId));
+  await linkRepo(t.db, projectId, repo.id);
   cycleId = (await project()).body.cycle.id;
   const second = await agent.call(createProject, "POST", "/x", { body: { name: "다른 서비스" } });
   otherProjectId = second.body.id;
-  await t.db.update(projects).set({ repositoryId: other.id }).where(eq(projects.publicId, otherProjectId));
+  await linkRepo(t.db, otherProjectId, other.id);
 });
 afterAll(t.close);
 
@@ -372,8 +371,9 @@ describe("AC-24 작업과 GitHub 이슈", () => {
     // 이관으로 만든 이슈에 같은 라벨을 붙인다.
     const transferIssue = gh.issues(REPO).find((i) => i.byApp && i.body?.includes("unknot:transfer"))!;
     transferIssue.labels = ["unknot"];
-    expect((await agent.call(putImport, "PUT", "/x", { params: { projectId }, body: { mode: "label", value: "unknot" } })).status).toBe(202);
-    expect((await agent.call(putImport, "PUT", "/x", { params: { projectId }, body: { mode: "label" } })).status).toBe(422);
+    const repositoryId = (await t.db.select().from(githubRepositories).where(eq(githubRepositories.id, repoId)))[0].publicId;
+    expect((await agent.call(putImport, "PUT", "/x", { params: { projectId, repositoryId }, body: { mode: "label", value: "unknot" } })).status).toBe(202);
+    expect((await agent.call(putImport, "PUT", "/x", { params: { projectId, repositoryId }, body: { mode: "label" } })).status).toBe(422);
     expect(await processIssueImport(t.app, projectId)).toBe(1);
     expect(await processIssueImport(t.app, projectId)).toBe(0);
     const [imported] = await t.db.select().from(taskIssueLinks).where(and(eq(taskIssueLinks.origin, "imported"), eq(taskIssueLinks.issueNumber, inScope.number)));

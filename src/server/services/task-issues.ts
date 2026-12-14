@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { App } from "../app";
 import { isStaff, type Actor } from "../auth/actor";
@@ -8,6 +8,7 @@ import {
   githubInstallations,
   githubRepositories,
   projectMembers,
+  projectRepositories,
   projects,
   taskIssueLinks,
   tasks,
@@ -18,10 +19,10 @@ import {
 import { fail, invalid } from "../http/errors";
 import { text, uuid } from "../http/input";
 import { GitHubError, type GitHubIssue } from "../integrations/github";
-import { GITHUB_ISSUE_IMPORT_QUEUE, GITHUB_TASK_ISSUE_QUEUE } from "../integrations/queue";
+import { GITHUB_TASK_ISSUE_QUEUE } from "../integrations/queue";
 import type { Db, Tx } from "./accounts";
 import { audit } from "./audit";
-import { canWriteProject, usableRepo } from "./development";
+import { canWriteProject, targetLink, usableRepo } from "./development";
 import { iso } from "./paging";
 
 /** 작업과 GitHub 이슈(F-23, 코드·상태 정의서 15.6). 이관과 같은 상태·복구를 쓴다. */
@@ -37,8 +38,7 @@ const markerLine = (marker: string) => `<!-- unknot:task:${marker} -->`;
 /** unknot 이 만든 이슈(이관·작업 식별표). 가져오기에서 뺀다. */
 const madeByUnknot = (issue: GitHubIssue) => issue.byApp || /<!-- unknot:(transfer|task):/.test(issue.body ?? "");
 
-export const issueInput = z.strictObject({ title: text(256), body: z.string().max(19_000).default("") });
-export const importInput = z.strictObject({ mode: z.enum(["off", "label", "milestone"]), value: text(100).nullable().optional() });
+export const issueInput = z.strictObject({ title: text(256), body: z.string().max(19_000).default(""), repositoryId: uuid.optional() });
 export const manualLinkInput = z.strictObject({ issueNumber: z.number().int().min(1), reason: text(500) });
 export const accountsInput = z.strictObject({
   items: z.array(z.strictObject({ login: z.string().trim().min(1).max(100).regex(/^[A-Za-z0-9-]+$/), userId: uuid })).max(500),
@@ -118,13 +118,19 @@ export async function assertTaskEditable(db: Db, task: Task, change: { title?: s
 
 // ── 만들기 ─────────────────────────────────────────────────────
 
-export async function previewTaskIssue(app: App, actor: Actor, taskPublicId: string) {
+/** 작업 이슈 대상 저장소(코드·상태 정의서 19.3). 비우면 기본 저장소. */
+async function issueTarget(app: App, db: Db, projectId: number, repositoryPublicId?: string | null) {
+  const target = await targetLink(db, projectId, repositoryPublicId ?? null);
+  if (!app.github || !target) throw invalid(repositoryPublicId ? "repositoryId" : "repository", "NOT_ALLOWED");
+  return target;
+}
+
+export async function previewTaskIssue(app: App, actor: Actor, taskPublicId: string, repositoryPublicId: string | null = null) {
   const { task, project } = await findTask(app.db, actor, taskPublicId);
   await assertWriter(app.db, actor, project.id);
-  const usable = await usableRepo(app.db, project.repositoryId);
-  if (!app.github || !usable) throw invalid("repository", "NOT_ALLOWED");
+  const usable = await issueTarget(app, app.db, project.id, repositoryPublicId);
   const body = [task.description ?? "", "", `unknot 작업: ${app.env.APP_URL}/ops/projects/${project.publicId}?task=${task.publicId}`].join("\n").trim();
-  return { repository: { fullName: usable.repo.fullName }, title: task.title, body };
+  return { repository: { id: usable.repo.publicId, label: usable.link.label, fullName: usable.repo.fullName }, title: task.title, body };
 }
 
 export async function requestTaskIssue(app: App, actor: Actor, taskPublicId: string, input: z.infer<typeof issueInput>, requestId: string) {
@@ -133,8 +139,7 @@ export async function requestTaskIssue(app: App, actor: Actor, taskPublicId: str
     await assertWriter(tx, actor, project.id);
     const current = await activeLink(tx, task.id);
     if (current) return { link: current, created: false };
-    const usable = await usableRepo(tx, project.repositoryId);
-    if (!app.github || !usable) throw invalid("repository", "NOT_ALLOWED");
+    const usable = await issueTarget(app, tx, project.id, input.repositoryId);
     const marker = randomUUID();
     const [link] = await tx
       .insert(taskIssueLinks)
@@ -231,14 +236,13 @@ async function importer(db: Db, project: Project) {
   return admin?.id ?? null;
 }
 
-const inScope = (project: Project, issue: GitHubIssue) =>
-  issue.state === "open" &&
-  ((project.issueImportMode === "label" && issue.labels.includes(project.issueImportValue!)) ||
-    (project.issueImportMode === "milestone" && issue.milestone === project.issueImportValue));
+type Scope = { mode: "off" | "label" | "milestone"; value: string | null };
+const inScope = (scope: Scope, issue: GitHubIssue) =>
+  issue.state === "open" && ((scope.mode === "label" && issue.labels.includes(scope.value!)) || (scope.mode === "milestone" && issue.milestone === scope.value));
 
-/** 범위 안의 이슈 하나를 할 일 작업으로 가져온다. 이미 연결된 이슈·unknot 이 만든 이슈는 뺀다. */
-async function importIssue(app: App, project: Project, repositoryId: number, issue: GitHubIssue) {
-  if (madeByUnknot(issue) || !inScope(project, issue)) return false;
+/** 범위 안의 이슈 하나를 할 일 작업으로 가져온다. 이미 연결된 이슈·unknot 이 만든 이슈는 뺀다. 범위는 저장소 연결마다다(19.3). */
+async function importIssue(app: App, project: Project, scope: Scope, repositoryId: number, issue: GitHubIssue) {
+  if (madeByUnknot(issue) || !inScope(scope, issue)) return false;
   const creator = await importer(app.db, project);
   if (!creator) return false;
   return app.db.transaction(async (tx) => {
@@ -281,13 +285,19 @@ export async function syncIssueEvent(app: App, repositoryId: number, issueNumber
   const links = await app.db.select().from(taskIssueLinks).where(and(eq(taskIssueLinks.repositoryId, repositoryId), eq(taskIssueLinks.issueNumber, issueNumber), eq(taskIssueLinks.status, "linked")));
   for (const link of links) await refreshLink(app, link);
   if (links.length || !app.github) return links.length > 0;
-  const importing = await app.db.select().from(projects).where(and(eq(projects.repositoryId, repositoryId), ne(projects.issueImportMode, "off"), eq(projects.isActive, true)));
+  const importing = await app.db
+    .select({ project: projects, link: projectRepositories })
+    .from(projectRepositories)
+    .innerJoin(projects, eq(projects.id, projectRepositories.projectId))
+    .where(and(eq(projectRepositories.repositoryId, repositoryId), isNull(projectRepositories.removedAt), ne(projectRepositories.issueImportMode, "off"), eq(projects.isActive, true)));
   if (!importing.length || !(await usableRepo(app.db, repositoryId))) return false;
   const context = await repoContext(app.db, repositoryId);
   const issue = await app.github.getIssue(context.installation.installationId, context.repo.fullName, issueNumber);
   if (!issue) return false;
   let any = false;
-  for (const project of importing) any = (await importIssue(app, project, repositoryId, issue)) || any;
+  for (const { project, link } of importing) {
+    any = (await importIssue(app, project, { mode: link.issueImportMode, value: link.issueImportValue }, repositoryId, issue)) || any;
+  }
   return any;
 }
 
@@ -298,44 +308,30 @@ export async function resyncRepository(app: App, repositoryId: number) {
   return links.length;
 }
 
-// ── 가져오기 설정 ───────────────────────────────────────────────
+// ── 가져오기(워커) ──────────────────────────────────────────────
 
-export async function setIssueImport(app: App, actor: Actor, projectPublicId: string, input: z.infer<typeof importInput>, requestId: string) {
-  if (!isStaff(actor.role)) throw fail("RESOURCE_NOT_FOUND");
-  const value = input.mode === "off" ? null : (input.value ?? null);
-  if (input.mode !== "off" && !value) throw invalid("value", "REQUIRED");
-  return app.db.transaction(async (tx) => {
-    const [project] = await tx
-      .select()
-      .from(projects)
-      .where(and(eq(projects.publicId, uuid.safeParse(projectPublicId).data ?? NO_ID), eq(projects.organizationId, actor.organizationId)))
-      .for("update");
-    if (!project) throw fail("RESOURCE_NOT_FOUND");
-    await assertWriter(tx, actor, project.id);
-    if (input.mode !== "off" && (!app.github || !(await usableRepo(tx, project.repositoryId)))) throw invalid("mode", "NOT_ALLOWED");
-    await tx.update(projects).set({ issueImportMode: input.mode, issueImportValue: value, version: project.version + 1, updatedAt: app.now() }).where(eq(projects.id, project.id));
-    if (input.mode !== "off") await app.queue.send(tx, GITHUB_ISSUE_IMPORT_QUEUE, { projectId: project.publicId });
-    await audit(tx, { actor, requestId }, {
-      action: "project.issue_import_set",
-      targetType: "project",
-      targetId: project.publicId,
-      before: { mode: project.issueImportMode, value: project.issueImportValue },
-      after: { mode: input.mode, value },
-    });
-    return { mode: input.mode, value };
-  });
-}
-
-/** 워커: 켤 때 범위 안 열린 이슈를 한 번 가져온다. */
-export async function processIssueImport(app: App, projectPublicId: string) {
-  const [project] = await app.db.select().from(projects).where(eq(projects.publicId, projectPublicId));
-  if (!project || project.issueImportMode === "off" || !app.github) return 0;
-  const usable = await usableRepo(app.db, project.repositoryId);
+/** 워커: 저장소 연결의 범위를 켤 때 범위 안 열린 이슈를 한 번 가져온다(API 명세 23.1). */
+export async function processIssueImport(app: App, projectPublicId: string, repositoryPublicId?: string) {
+  if (!app.github) return 0;
+  const [row] = await app.db
+    .select({ project: projects, link: projectRepositories, repo: githubRepositories })
+    .from(projectRepositories)
+    .innerJoin(projects, eq(projects.id, projectRepositories.projectId))
+    .innerJoin(githubRepositories, eq(githubRepositories.id, projectRepositories.repositoryId))
+    .where(
+      and(
+        eq(projects.publicId, projectPublicId),
+        isNull(projectRepositories.removedAt),
+        repositoryPublicId ? eq(githubRepositories.publicId, repositoryPublicId) : eq(projectRepositories.isDefault, true),
+      ),
+    );
+  if (!row || row.link.issueImportMode === "off") return 0;
+  const usable = await usableRepo(app.db, row.repo.id);
   if (!usable) return 0;
-  const scope = project.issueImportMode === "label" ? { label: project.issueImportValue! } : { milestone: project.issueImportValue! };
-  const list = await app.github.listIssues(usable.installation.installationId, usable.repo.fullName, scope);
+  const scope = { mode: row.link.issueImportMode, value: row.link.issueImportValue };
+  const list = await app.github.listIssues(usable.installation.installationId, usable.repo.fullName, scope.mode === "label" ? { label: scope.value! } : { milestone: scope.value! });
   let count = 0;
-  for (const issue of list) if (await importIssue(app, project, usable.repo.id, issue)) count++;
+  for (const issue of list) if (await importIssue(app, row.project, scope, usable.repo.id, issue)) count++;
   return count;
 }
 

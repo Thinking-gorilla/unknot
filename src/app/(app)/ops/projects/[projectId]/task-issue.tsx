@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, InlineNotification, Modal, SkeletonText, Stack, Tag, TextArea, TextInput } from "@carbon/react";
+import { Button, InlineNotification, Modal, Select, SelectItem, SkeletonText, Stack, Tag, TextArea, TextInput } from "@carbon/react";
 import { useEffect, useRef, useState } from "react";
 import { ReasonModal } from "@/components/ticket-detail";
 import {
@@ -25,7 +25,9 @@ type IssueLink = {
   createdAt: string;
   updatedAt: string;
 };
-type Preview = { repository: { fullName: string }; title: string; body: string };
+type Preview = { repository: { id: string; label: string; fullName: string }; title: string; body: string };
+/** 이슈를 만들 수 있는 저장소(사용 가능한 연결). */
+export type IssueTarget = { id: string; label: string; fullName: string; isDefault: boolean };
 type Note = { kind: "success" | "error" | "warning" | "info"; text: string };
 
 /** 이슈가 생기는 중이라 자주 다시 읽어야 하는지. */
@@ -68,14 +70,14 @@ export function IssueBadge({ github }: { github: TaskGithub }) {
 export function TaskIssue({
   taskId,
   summary,
-  repository,
+  repositories,
   canWrite,
   isAdmin,
   onChanged,
 }: {
   taskId: string;
   summary: TaskGithub;
-  repository: { fullName: string; usable: boolean } | null;
+  repositories: IssueTarget[];
   canWrite: boolean;
   isAdmin: boolean;
   onChanged(): void;
@@ -137,7 +139,7 @@ export function TaskIssue({
     }
   };
 
-  const canCreate = canWrite && !!repository?.usable && (link === null || link?.status === "disconnected");
+  const canCreate = canWrite && repositories.length > 0 && (link === null || link?.status === "disconnected");
   const status = link?.status;
 
   return (
@@ -155,11 +157,7 @@ export function TaskIssue({
         <SkeletonText />
       ) : link === null ? (
         <p className="text-sm text-[#525252]">
-          {!repository
-            ? "프로젝트에 GitHub 저장소를 연결하면 이 작업을 이슈로 만들 수 있습니다."
-            : !repository.usable
-              ? "프로젝트 저장소를 지금 쓸 수 없어 이슈를 만들 수 없습니다."
-              : "연결된 이슈가 없습니다."}
+          {repositories.length ? "연결된 이슈가 없습니다." : "쓸 수 있는 프로젝트 저장소가 없습니다. 저장소를 연결하면 이 작업을 이슈로 만들 수 있습니다."}
         </p>
       ) : (
         <div className="text-sm">
@@ -244,6 +242,7 @@ export function TaskIssue({
 
       {dialog === "create" ? (
         <CreateIssueModal
+          repositories={repositories}
           taskId={taskId}
           onClose={() => setDialog(null)}
           onDone={(text) => {
@@ -287,7 +286,8 @@ export function TaskIssue({
 
 function issueFailure(failure: unknown) {
   if (failure instanceof ApiFailure) {
-    if (failure.fieldCode("repository") === "NOT_ALLOWED") return "프로젝트 저장소를 지금 쓸 수 없습니다. 관리자가 GitHub 설정을 확인해야 합니다.";
+    if (failure.fieldCode("repository") === "NOT_ALLOWED") return "기본 저장소가 없거나 지금 쓸 수 없습니다. 저장소를 골라 주세요.";
+    if (failure.fieldCode("repositoryId") === "NOT_ALLOWED") return "고른 저장소가 프로젝트에 연결돼 있지 않거나 지금 쓸 수 없습니다.";
     if (failure.fieldCode("issueNumber") === "DUPLICATE") return "그 이슈는 이미 다른 작업에 연결돼 있습니다.";
     if (failure.fieldCode("issueNumber") === "NOT_ALLOWED") return "저장소에서 그 번호의 이슈를 찾지 못했습니다.";
     if (failure.code === "INVALID_TRANSITION") return "지금 상태에서는 할 수 없습니다. 최신 상태를 다시 읽었습니다.";
@@ -295,7 +295,8 @@ function issueFailure(failure: unknown) {
   return failureText(failure);
 }
 
-function CreateIssueModal({ taskId, onClose, onDone }: { taskId: string; onClose(): void; onDone(text: string): void }) {
+function CreateIssueModal({ taskId, repositories, onClose, onDone }: { taskId: string; repositories: IssueTarget[]; onClose(): void; onDone(text: string): void }) {
+  const [target, setTarget] = useState((repositories.find((r) => r.isDefault) ?? repositories[0])?.id ?? "");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [loadError, setLoadError] = useState("");
   const [title, setTitle] = useState("");
@@ -303,15 +304,18 @@ function CreateIssueModal({ taskId, onClose, onDone }: { taskId: string; onClose
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    api<Preview>("GET", `/tasks/${taskId}/github-issue/preview`).then(
+    if (!target) return;
+    api<Preview>("GET", `/tasks/${taskId}/github-issue/preview?repositoryId=${encodeURIComponent(target)}`).then(
       (next) => {
         setPreview(next);
-        setTitle(next.title);
-        setBody(next.body);
+        setLoadError("");
+        // 저장소를 바꿔도 이미 고친 제목·본문은 그대로 둔다.
+        setTitle((current) => current || next.title);
+        setBody((current) => current || next.body);
       },
       (failure) => setLoadError(issueFailure(failure)),
     );
-  }, [taskId]);
+  }, [taskId, target]);
   return (
     <Modal
       open
@@ -325,7 +329,7 @@ function CreateIssueModal({ taskId, onClose, onDone }: { taskId: string; onClose
         setBusy(true);
         setError("");
         try {
-          const existing = await api<IssueLink | undefined>("POST", `/tasks/${taskId}/github-issue`, { body: { title: title.trim(), body } });
+          const existing = await api<IssueLink | undefined>("POST", `/tasks/${taskId}/github-issue`, { body: { title: title.trim(), body, repositoryId: target } });
           onDone(existing ? "이미 진행 중인 연결이 있어 그 연결을 보여 줍니다." : "이슈 생성을 요청했습니다. 잠시 뒤 연결됩니다.");
           onClose();
         } catch (failure) {
@@ -336,6 +340,13 @@ function CreateIssueModal({ taskId, onClose, onDone }: { taskId: string; onClose
       }}
     >
       <Stack gap={5}>
+        {repositories.length > 1 ? (
+          <Select id="issue-repo" labelText="저장소" value={target} onChange={(e) => setTarget(e.target.value)}>
+            {repositories.map((repo) => (
+              <SelectItem key={repo.id} value={repo.id} text={`${repo.label} · ${repo.fullName}${repo.isDefault ? " (기본)" : ""}`} />
+            ))}
+          </Select>
+        ) : null}
         {loadError ? <InlineNotification kind="error" lowContrast hideCloseButton title={loadError} /> : null}
         {error ? <InlineNotification kind="error" lowContrast hideCloseButton title={error} role="alert" /> : null}
         {preview ? (

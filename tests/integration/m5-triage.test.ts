@@ -18,7 +18,6 @@ import {
   githubInstallations,
   githubRepositories,
   mailDeliveries,
-  projects,
   teams,
   ticketEvents,
   tickets,
@@ -32,7 +31,7 @@ import { processTriage } from "@/server/services/ai-triage";
 import { processTransfer } from "@/server/services/github";
 import { client, createTestApp } from "../helpers/app";
 import { resetDb } from "../helpers/db";
-import { fakeGitHub } from "../helpers/github";
+import { fakeGitHub, linkRepo } from "../helpers/github";
 
 const t = createTestApp();
 const gh = fakeGitHub();
@@ -257,7 +256,7 @@ describe("운영 점검", () => {
     const [installation] = await t.db.insert(githubInstallations).values({ organizationId: orgId, installationId: INSTALLATION, accountLogin: "acme", accountType: "Organization", connectedBy: u.admin.id }).returning();
     const [repo] = await t.db.insert(githubRepositories).values({ organizationId: orgId, installationRef: installation.id, repoId: 50, fullName: "acme/pay", isPrivate: true, allowed: true }).returning();
     const project = await agent.call(createProject, "POST", "/x", { body: { name: "결제" } });
-    await t.db.update(projects).set({ repositoryId: repo.id }).where(eq(projects.publicId, project.body.id));
+    await linkRepo(t.db, project.body.id, repo.id);
     const ticket = await submit(offCustomer, "이관 거절");
     const patched = await agent.call(patchTicket, "PATCH", "/x", { params: { ticketId: ticket.id }, body: { expectedVersion: ticket.version, projectId: project.body.id } });
     const p = await agent.call(preview, "POST", "/x", { params: { ticketId: ticket.id }, body: { expectedVersion: patched.body.version, title: "이관 거절", summary: "확인" } });

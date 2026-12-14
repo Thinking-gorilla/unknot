@@ -718,6 +718,11 @@ M1에서 상세에 `queue: { "oldestWaitingSeconds": 12, "failed": 0 }`을 더�
 | 22 | M1에서 발급하는 토큰의 허용 범위는 `tickets:read`, `tickets:write`뿐이다. `notes:write`, `projects:*`는 M2에서 그 기능과 함께 발급을 연다. M1에 만든 토큰이 M2에 권한을 저절로 얻지 않는다 | 10.1 | — |
 | 23 | CLI와 팀 관리 API는 M2로, 고객사별 AI 설정은 분류 워커와 함께 M2로 옮긴다. Swagger UI의 시험 호출은 운영에서 기본으로 끄고 조직 설정으로 켠다 | 10.4, 10.5, 6.3 | 검토 D-22 |
 | 21 | Swagger UI의 시험 호출을 운영 서버에서도 켠다 | 10.5 | 실수로 운영 데이터를 바꾸는 것이 걱정되면 운영에서는 읽기 전용으로 둔다 |
+| 24 | 저장소 담당자는 연결마다 10명까지(사용자 결정: 여러 명)이고 프로젝트 구성원이어야 한다. 권한은 자기 저장소의 가져오기 범위만 더한다 (v0.26) | 23.1, 코드·상태 정의서 19.2 | 저장소 담당자만 이관·근거 지정을 하게 하려면 권한 검사를 저장소 단위로 바꾼다 |
+| 25 | 프로젝트당 저장소 20개, 이름표 1~30자 (v0.26) | 23.1 | 값만 바꾼다 |
+| 26 | 한 티켓을 저장소마다 이관하고 운영 반영은 저장소마다 확인한다. QA는 티켓 전체에 하나다 (v0.26, 사용자 결정: 2단계까지) | 코드·상태 정의서 19.3·19.4 | QA도 저장소마다 받으려면 `qa_results`에 저장소를 더한다 |
+| 27 | 저장소 담당자에게 운영 배포·롤백의 성공과 실패를 모두 알린다(사용자 결정). 테스트 환경 배포는 알리지 않는다 (v0.26) | 코드·상태 정의서 19.6 | 테스트 환경도 보내려면 조건만 넓힌다 |
+| 28 | **[가정]** `repository_assigned`·`repository_deployment`는 티켓이 없는 알림이라 앱 안 알림으로만 보내고 메일은 보내지 않는다(`task_assigned`와 같다). 한 사람이 같은 저장소의 담당을 여러 프로젝트에서 맡아도 사건마다 한 번만 받는다 (v0.26) | 코드·상태 정의서 19.6 | 메일도 보내려면 알림 메일 서식에 저장소 알림을 더한다 |
 
 ### 9.2 구현 전에 확인할 것
 
@@ -738,6 +743,7 @@ M1에서 상세에 `queue: { "oldestWaitingSeconds": 12, "failed": 0 }`을 더�
 | 초대 취소 없음 | `POST /admin/invitations/{id}/revoke` | 잘못 보낸 초대를 거둘 방법이 필요하다 |
 | 오류 코드 7종 | 인증·토큰·봇 방지·업로드·차단 코드를 더함 | 화면이 경우를 구분해 안내해야 한다 |
 | 공개 제출에 양식 버전 없음 | `formVersion` 필수 | 제출 전에 양식이 바뀐 경우를 알린다(기술 설계서 §7 F-18) |
+| 프로젝트당 저장소 하나(`projects.repository_id`, v0.11~v0.25) | 프로젝트 저장소 여러 개와 저장소 담당자(23장) | 한 프로젝트에 FE·BE·앱 저장소가 함께 있다(2026-12-14 사용자 요청) |
 
 ## 10. 외부 API·MCP·CLI (F-25)
 
@@ -1663,3 +1669,97 @@ tasks: [{ id, projectId, title, status, assignee, dueDate, linkedAt }], hiddenTa
 ```
 
 `requests`는 최근 것부터다.
+
+## 23. 프로젝트 다중 저장소와 저장소 담당자 (v0.26, 2026-12-14)
+
+테이블은 [테이블 정의서](../DB설계서/02_테이블정의서.md) 19장, 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 19장이다. 14.3·14.4·14.5·15.x·19.1·19.3·19.4·19.5를 이 장이 바꾼다. 경로의 `{repositoryId}`는 저장소의 공개 ID(`github_repositories.public_id`)이고, 프로젝트 안에서 빠지지 않은 연결을 가리킨다. 빠진 연결만 있으면 가장 최근에 뺀 연결을 읽기 전용으로 보여 준다.
+
+### 23.1 저장소 연결
+
+| 요청 | 토큰 | 권한 | 입력 | 성공 |
+|---|---|---|---|---|
+| `GET /projects/{projectId}/repositories?includeRemoved=` | projects:read | 같은 조직의 관리자·담당자 | `includeRemoved`(기본 false) | 200 · `{ items: [저장소 연결] }` 기본 저장소 먼저, 그다음 이름표 순 |
+| `POST /projects/{projectId}/repositories` | — | 관리자, 프로젝트 담당자 | `repositoryId`, `label`(선택, 1~30), `ownerIds`(선택, 0~10), `isDefault`(선택) | 201 · 저장소 연결 |
+| `PATCH /projects/{projectId}/repositories/{repositoryId}` | — | 같음 | `expectedVersion`, `label`, `ownerIds`(전체 목록), `isDefault`(true만. 기본을 옮긴다) | 200 · 저장소 연결 |
+| `PUT /projects/{projectId}/repositories/{repositoryId}/issue-import` | — | 같음 + 그 저장소 담당자 | `mode`, `value` | 202 · 저장소 연결. 켜면 최초 가져오기를 큐에 넣는다(19.1의 옛 경로와 같음) |
+| `POST /projects/{projectId}/repositories/{repositoryId}/remove` | — | 관리자, 프로젝트 담당자 | `reason`(선택, 0~500) | 200 · 저장소 연결(`removedAt` 채움) |
+
+저장소 연결:
+
+```json
+{
+  "repository": { "id": "…", "fullName": "acme/api", "isPrivate": true },
+  "label": "BE",
+  "isDefault": false,
+  "owners": [{ "id": "…", "name": "김담당" }, { "id": "…", "name": "이담당" }],
+  "usable": true,
+  "issueImport": { "mode": "label", "value": "unknot" },
+  "counts": { "pendingTransfers": 1, "linkedTransfers": 4, "openTaskIssues": 3, "checkFailures": 0 },
+  "lastProduction": { "id": "…", "kind": "deployment", "version": "v1.4.0", "environment": "production", "result": "success", "occurredAt": "…", "rolledBackAt": null },
+  "version": 3,
+  "removedAt": null,
+  "can": ["edit", "import", "remove"]
+}
+```
+
+- `counts.pendingTransfers`는 판정 보류 이관, `linkedTransfers`는 연결된 이관, `openTaskIssues`는 열린 이슈에 연결된 작업, `checkFailures`는 연결 PR의 최신 CI 검사 가운데 실패한 수다. 이 프로젝트의 티켓·작업만 세고, 티켓은 부른 사람이 볼 수 있는 것만 센다.
+- `lastProduction`은 그 저장소의 가장 최근 운영 배포·롤백 기록이다. 없으면 null.
+- `can`은 부른 사람이 지금 할 수 있는 것이다(`edit`, `import`, `remove`).
+- 오류: 코드·상태 정의서 19.1. 빼기가 막히면 `REPOSITORY_BUSY`(409)와 `error.blocking: { transfers, taskIssues }`(막는 건수).
+
+### 23.2 저장소 하나 보기
+
+저장소별 화면(SCR-48)이 쓰는 경로다. 모두 토큰 `projects:read`로도 부를 수 있고, 같은 조직의 관리자·담당자가 본다. 티켓은 부른 사람이 볼 수 있는 것만 나온다.
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /projects/{projectId}/repositories/{repositoryId}` | — | 200 · 저장소 연결 |
+| `GET /projects/{projectId}/repositories/{repositoryId}/transfers` | `status`(쉼표로 여러 값), `limit`, `cursor` | 200 · `{ items: [{ ticket: { id, number, title, status, assignee: { id, name } \| null }, transfer: { id, status, issue, pullRequests, updatedAt }, deploy: { verified, rolledBack } \| null }], nextCursor }` 이관 갱신 내림차순. `deploy`는 코드 변경 티켓일 때 이 저장소의 운영 반영 상태 |
+| `GET /projects/{projectId}/repositories/{repositoryId}/task-issues` | `limit`, `cursor` | 200 · `{ items: [{ task: { id, title, status, assignee, cycleId }, issue: 19.5의 연결 응답 }], nextCursor }` |
+| `GET /projects/{projectId}/deployments?repository={repositoryId}` | 19.4의 거르기 + `repository` | 200 · 19.4와 같고 기록마다 `repository: { id, label, fullName, removed }` |
+
+### 23.3 여러 저장소 이관과 저장소별 운영 반영
+
+| 경로 | 바뀌는 것 |
+|---|---|
+| 티켓 상세 `development` | `transfers: [이관 + label]`(진행 중·연결 먼저, 그다음 최근)과 `transferTargets: [{ id, label, fullName, isDefault }]`(지금 이관할 수 있는 저장소, 기본 먼저)를 더한다. `transfer`는 가장 최근의 진행 중 이관을 계속 준다(호환용, 다음 판에서 뺀다). `history`는 진행 중이 아닌 이관 요약이다 |
+| 티켓 상세 `can` | `transfer`는 `development.transferTargets`가 하나라도 있을 때 참 |
+| `POST /tickets/{id}/github-transfers/preview` | `repositoryId`(선택). 비우면 기본 저장소. 그 저장소에 진행 중 이관이 있으면 422 `repositoryId`/`DUPLICATE` |
+| `GET /tickets/{id}/change-set` | `pullRequests`·`refs`의 항목마다 `repository: { id, label, fullName }`. `repositories: [{ id, label, fullName, verification: 확인 \| null, deployed }]`(변경 저장소마다 최신 QA를 가리키는 마지막 확인과 충족 여부)를 더한다. 최상위 `verification`은 변경 저장소가 하나일 때만 그 확인(호환용) |
+| `POST /tickets/{id}/change-set` | `add_reference`·`exclude_pull_request`에 `repositoryId`(선택, 19.4) |
+| `POST /tickets/{id}/deploy-verifications` | 수동 입력에 `repositoryId`(선택, 19.4). 응답에 `repository: { id, label, fullName }` |
+| 해결 거절 | `VERIFICATION_REQUIRED`(409)의 `error.missing`에 `deploy`가 있으면 `error.repositories: [이름표 또는 저장소 이름]`을 함께 준다 |
+
+### 23.4 바뀌는 프로젝트 경로
+
+| 경로 | 바뀌는 것 |
+|---|---|
+| `GET /projects/{id}` | `repositories: [저장소 연결]`(빠지지 않은 것)을 더한다. `repository`는 **기본 저장소**를 같은 모양(`{ id, fullName, usable }`)으로 계속 준다(호환용). `issueImport`는 빼고 연결마다 둔다 |
+| `GET /projects` | 항목에 `repositoryCount`를 더한다 |
+| 주기 응답 | `releases: [{ repository: { id, label, fullName }, deployment, setBy, setAt, valid }]`와 `releaseTargets: [{ id, label, fullName }]`(대상 저장소)를 더한다. `release`는 기본 저장소의 지정을 계속 준다(호환용) |
+| `PUT /projects/{id}/cycles/{cycleId}/release` | 입력 그대로(`deploymentId`). 기록의 저장소 칸을 바꾼다. 기록의 저장소가 프로젝트의 빠지지 않은 연결이 아니면 422 `deploymentId`/`NOT_ALLOWED` |
+| `DELETE /projects/{id}/cycles/{cycleId}/release` | `?repository={repositoryId}`. 빠지면 기본 저장소의 지정을 푼다 |
+| `GET /tasks/{taskId}/github-issue/preview` | `?repositoryId=`(선택) |
+| `POST /tasks/{taskId}/github-issue` | `repositoryId`(선택). 비우면 기본 저장소 |
+| `PUT /projects/{id}/members` | 빠진 구성원의 그 프로젝트 저장소 담당을 지운다(19.2) |
+
+### 23.5 없어지는 경로
+
+| 경로 | 대신 | 처리 |
+|---|---|---|
+| `PUT /projects/{id}/repository` | 23.1의 연결·빼기·기본 지정 | 경로를 지운다(404). 세션 전용 경로라 외부 사용자가 없고, 화면은 같은 배포에서 새 경로로 바뀐다 |
+| `PUT /projects/{id}/issue-import` | `PUT /projects/{id}/repositories/{repositoryId}/issue-import` | 같음 |
+
+### 23.6 MCP·CLI
+
+- MCP `get_project`의 결과에 `repositories`가 들어간다(같은 서버 함수). 새 읽기 도구 `list_project_repositories(projectId)`를 더한다.
+- CLI: `unknot projects repos <projectId>`(기존 `unknot projects` 명령 묶음에 맞춘다)(표: 이름표, 저장소, 담당자, 기본, 진행 중 이관, 마지막 운영 배포). `--json`.
+- 연결·빼기·담당자 지정은 토큰으로 할 수 없다(10.3과 같은 이유: GitHub 연동 설정).
+
+### 23.7 오류 코드 (v0.26)
+
+| 코드 | HTTP | 뜻 |
+|---|---|---|
+| `REPOSITORY_BUSY` | 409 | 그 저장소에 판정 보류 이관이나 진행 중 작업 이슈가 있어 뺄 수 없다. `error.blocking`에 건수 |
+
+`REPOSITORY_NOT_USABLE`(14.7)은 "고른(또는 기본) 저장소가 프로젝트에 연결돼 있지 않거나 쓸 수 없다"로 뜻을 넓힌다.

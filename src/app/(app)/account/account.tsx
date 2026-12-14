@@ -204,7 +204,9 @@ const NOTIFICATION_HELP: Record<string, string> = {
   draft_created: "내가 담당하는 티켓에 승인할 답변 초안이 생겼을 때",
   task_assigned: "다른 사람이 나를 작업 담당자로 정했을 때",
   participant_added: "티켓의 참여자로 추가됐을 때",
-  transfer_failed: "내가 맡은 티켓의 GitHub 개발 이관이 실패했을 때",
+  transfer_failed: "내가 맡은 티켓이나 담당 저장소의 GitHub 개발 이관이 실패했을 때",
+  repository_assigned: "다른 사람이 나를 프로젝트 저장소의 담당자로 정했을 때",
+  repository_deployment: "담당 저장소의 운영 배포·롤백이 성공하거나 실패했을 때",
 };
 
 /** 알림 메일 설정. 화면 알림은 늘 남고, 메일만 끄고 켤 수 있다. */

@@ -33,6 +33,7 @@ const HELP = `unknot — unknot 연동 API 명령
   unknot attachments download <첨부ID> [-o 경로]
   unknot queue [--team ID] [--customer ID]
   unknot projects list
+  unknot projects repos <프로젝트ID>
   unknot tasks list --project ID [--status S] [--cycle ID|backlog]
   unknot tasks create --project ID --title 제목 [--assignee ID] [--due YYYY-MM-DD] [--cycle ID]
   unknot tasks update <작업ID> [--status S] [--progress N] [--title] [--assignee ID|none] [--due]
@@ -230,6 +231,32 @@ export async function run(argv: string[], io: Io): Promise<number> {
           table(
             ["프로젝트", "주기", "단계", "미처리 티켓", "남은 작업", "담당", "ID"],
             r.body.items.map((p) => [p.name, p.currentCycle?.number, p.currentCycle?.stage, p.openTickets, p.openTasks, p.owner?.name, p.id]),
+          ),
+        );
+        return EXIT.ok;
+      }
+      case "projects repos": {
+        type Link = {
+          label: string;
+          repository: { fullName: string };
+          owners: { name: string }[];
+          isDefault: boolean;
+          usable: boolean;
+          counts: { pendingTransfers: number };
+          lastProduction: { version: string | null; result: string; occurredAt: string } | null;
+        };
+        const r = await api.call<{ items: Link[] }>("GET", "/projects/{projectId}/repositories", { params: { projectId: need(rest[0], "프로젝트ID") } });
+        print(r.body, () =>
+          table(
+            ["이름표", "저장소", "담당자", "기본", "진행 중 이관", "마지막 운영 배포"],
+            r.body.items.map((l) => [
+              l.usable ? l.label : `${l.label} (사용 불가)`,
+              l.repository.fullName,
+              l.owners.map((o) => o.name).join(", "),
+              l.isDefault ? "기본" : "",
+              l.counts.pendingTransfers,
+              l.lastProduction ? `${l.lastProduction.version ?? "-"} ${l.lastProduction.result} ${l.lastProduction.occurredAt.slice(0, 10)}` : "",
+            ]),
           ),
         );
         return EXIT.ok;

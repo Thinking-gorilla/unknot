@@ -23,7 +23,8 @@ const TABLE = {
   INVALID_TRANSITION: [409, "지금 상태에서는 할 수 없는 동작입니다."],
   TICKET_CLOSED: [409, "종료된 요청입니다. 새 요청을 접수해 주세요."],
   GITHUB_NOT_CONFIGURED: [409, "GitHub 연동이 설정되지 않았습니다."],
-  REPOSITORY_NOT_USABLE: [409, "프로젝트 저장소를 쓸 수 없습니다. 운영 설정의 GitHub 저장소를 확인해 주세요."],
+  REPOSITORY_NOT_USABLE: [409, "고른 저장소가 프로젝트에 연결돼 있지 않거나 쓸 수 없습니다. 프로젝트 저장소와 운영 설정을 확인해 주세요."],
+  REPOSITORY_BUSY: [409, "이 저장소에 진행 중인 이관이나 작업 이슈가 있어 뺄 수 없습니다."],
   PREVIEW_STALE: [409, "미리보기 뒤 내용이 바뀌었습니다. 다시 확인해 주세요."],
   TRANSFER_PENDING: [409, "GitHub 이관이 끝나지 않아 해결할 수 없습니다."],
   VERIFICATION_REQUIRED: [409, "최신 QA 통과와 그 뒤 운영 반영 확인이 있어야 해결할 수 있습니다."],
@@ -47,7 +48,14 @@ export class ApiError extends Error {
   readonly status: number;
   constructor(
     readonly code: ErrorCode,
-    readonly extra: { fields?: FieldError[]; retryAt?: Date; scope?: string; missing?: string[] } = {},
+    readonly extra: {
+      fields?: FieldError[];
+      retryAt?: Date;
+      scope?: string;
+      missing?: string[];
+      repositories?: string[];
+      blocking?: { transfers: number; taskIssues: number };
+    } = {},
   ) {
     super(TABLE[code][1]);
     this.status = TABLE[code][0];
@@ -66,6 +74,8 @@ export function errorBody(error: ApiError, requestId: string) {
       retryAt: error.extra.retryAt?.toISOString() ?? null,
       ...(error.extra.scope ? { scope: error.extra.scope } : {}),
       ...(error.extra.missing ? { missing: error.extra.missing } : {}),
+      ...(error.extra.repositories ? { repositories: error.extra.repositories } : {}),
+      ...(error.extra.blocking ? { blocking: error.extra.blocking } : {}),
     },
     requestId,
   };

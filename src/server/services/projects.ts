@@ -2,7 +2,23 @@ import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { App } from "../app";
 import { isStaff, type Actor } from "../auth/actor";
-import { cycles, deploymentRecords, githubTransfers, projectMembers, projects, requestKeys, stageConfirmations, tasks, tickets, users, type TaskStatus } from "../db/schema";
+import {
+  cycleReleases,
+  cycles,
+  deploymentRecords,
+  githubRepositories,
+  githubTransfers,
+  projectMembers,
+  projectRepositories,
+  projects,
+  requestKeys,
+  stageConfirmations,
+  taskIssueLinks,
+  tasks,
+  tickets,
+  users,
+  type TaskStatus,
+} from "../db/schema";
 import { fail, invalid } from "../http/errors";
 import { optionalText, text, uuid } from "../http/input";
 import type { Db, Tx } from "./accounts";
@@ -12,7 +28,8 @@ import { iso } from "./paging";
 import { ticketScope } from "./scope";
 import { canWriteProject } from "./ticket-ops";
 import { requestHashOf, ticketNumber } from "./tickets";
-import { codeTicketsOf, projectRepositoryView } from "./development";
+import { activeLinks, codeTicketsOf, labelsOf, projectRepositoryView } from "./development";
+import { clearOwners, linkViews } from "./project-repositories";
 import { enqueueProjectItem, recordView } from "./deployments";
 import { afterCursor, cursorTime, pageOf } from "./paging";
 import { assertTaskEditable, taskIssueSummary } from "./task-issues";
@@ -124,11 +141,21 @@ export async function stageOf(db: Db, cycle: Cycle) {
   // 코드 변경 티켓: GitHub 이슈가 연결된 티켓. QA·운영 반영은 티켓마다의 확인 기록이 근거다(코드·상태 정의서 11.4).
   const code = await codeTicketsOf(db, cycle.id);
   const codeTickets = code.total;
-  // 운영 반영 근거(F-24, 코드·상태 정의서 15.5). 저장소가 있는 프로젝트는 지정한 배포가 근거다.
-  const [project] = await db.select({ repositoryId: projects.repositoryId }).from(projects).where(eq(projects.id, cycle.projectId));
-  const [designated] = cycle.releaseRecordId ? await db.select().from(deploymentRecords).where(eq(deploymentRecords.id, cycle.releaseRecordId)) : [];
-  const releaseValid = !!designated && !designated.rolledBackAt;
-  const releaseMet = project.repositoryId ? releaseValid : !!confirmed("release");
+  // 운영 반영 근거(F-24, 코드·상태 정의서 19.5). 저장소가 연결된 프로젝트는 저장소마다 지정한 배포가 근거다.
+  const links = await activeLinks(db, cycle.projectId);
+  const hasRepos = links.length > 0;
+  const designations = await db
+    .select({ release: cycleReleases, record: deploymentRecords, setter: users.name })
+    .from(cycleReleases)
+    .innerJoin(deploymentRecords, eq(deploymentRecords.id, cycleReleases.deploymentRecordId))
+    .innerJoin(users, eq(users.id, cycleReleases.setBy))
+    .where(eq(cycleReleases.cycleId, cycle.id));
+  const targetIds = await releaseTargetsOf(db, cycle.id);
+  const labels = await labelsOf(db, cycle.projectId, [...targetIds, ...designations.map((d) => d.release.repositoryId)]);
+  const valid = (repositoryId: number) => designations.some((d) => d.release.repositoryId === repositoryId && !d.record.rolledBackAt);
+  const anyInvalid = designations.some((d) => !!d.record.rolledBackAt);
+  const releaseValid = !anyInvalid && (targetIds.length ? targetIds.every(valid) : designations.length > 0);
+  const releaseMet = hasRepos ? releaseValid : !!confirmed("release");
   const checks = {
     scopeConfirmed: !!cycle.scopeConfirmedAt,
     tasks: { total: taskCount.total, done: taskCount.done },
@@ -148,12 +175,38 @@ export async function stageOf(db: Db, cycle: Cycle) {
   // 근거 기록으로 넘길 수 있는 단계인지(자동 근거가 있을 수 없을 때만).
   const confirmable =
     cycle.status === "open" &&
-    ((stage === "qa" && codeTickets === 0) || (stage === "release" && codeTickets === 0 && !project.repositoryId) || (stage === "notice" && ticketCount.total === 0))
+    ((stage === "qa" && codeTickets === 0) || (stage === "release" && codeTickets === 0 && !hasRepos) || (stage === "notice" && ticketCount.total === 0))
       ? stage
       : null;
-  const [setter] = cycle.releaseSetBy ? await db.select({ name: users.name }).from(users).where(eq(users.id, cycle.releaseSetBy)) : [];
-  const release = designated ? { deployment: recordView(designated), setBy: { name: setter?.name ?? "" }, setAt: iso(cycle.releaseSetAt), valid: releaseValid } : null;
-  return { stage, confirmable, checks, release };
+  const repoOf = (id: number) => {
+    const r = labels.get(id)!;
+    return { id: r.id, label: r.label, fullName: r.fullName };
+  };
+  const releases = designations.map((d) => ({
+    repository: repoOf(d.release.repositoryId),
+    deployment: recordView(d.record),
+    setBy: { name: d.setter },
+    setAt: iso(d.release.setAt),
+    valid: !d.record.rolledBackAt,
+  }));
+  const defaultRepo = links.find((l) => l.link.isDefault)?.repo.id;
+  const release = releases.find((_, i) => designations[i].release.repositoryId === defaultRepo) ?? null;
+  return { stage, confirmable, checks, release, releases, releaseTargets: targetIds.map(repoOf) };
+}
+
+/** 주기의 대상 저장소: 주기 작업의 연결 이슈 저장소와 주기 티켓의 연결 이관 저장소(코드·상태 정의서 19.5). */
+async function releaseTargetsOf(db: Db, cycleId: number) {
+  const fromTasks = await db
+    .selectDistinct({ id: taskIssueLinks.repositoryId })
+    .from(taskIssueLinks)
+    .innerJoin(tasks, eq(tasks.id, taskIssueLinks.taskId))
+    .where(and(eq(tasks.cycleId, cycleId), eq(taskIssueLinks.status, "linked")));
+  const fromTickets = await db
+    .selectDistinct({ id: githubTransfers.repositoryId })
+    .from(githubTransfers)
+    .innerJoin(tickets, eq(tickets.id, githubTransfers.ticketId))
+    .where(and(eq(tickets.cycleId, cycleId), eq(githubTransfers.status, "linked")));
+  return [...new Set([...fromTasks, ...fromTickets].map((r) => r.id))];
 }
 
 async function cycleView(db: Db, cycle: Cycle | null) {
@@ -181,13 +234,14 @@ export async function listProjects(app: App, actor: Actor, active: string | null
       owner: sql<string | null>`(select u.name from ${projectMembers} pm join ${users} u on u.id = pm.user_id where pm.project_id = ${projects.id} and pm.role = 'owner' order by pm.added_at limit 1)`,
       openTickets: sql<number>`(select count(*)::int from ${tickets} t where t.project_id = ${projects.id} and t.status not in ('resolved', 'closed'))`,
       openTasks: sql<number>`(select count(*)::int from ${tasks} k where k.project_id = ${projects.id} and k.status <> 'done')`,
+      repositoryCount: sql<number>`(select count(*)::int from ${projectRepositories} r where r.project_id = ${projects.id} and r.removed_at is null)`,
     })
     .from(projects)
     .where(and(eq(projects.organizationId, actor.organizationId), active === null ? undefined : eq(projects.isActive, active === "true")))
     .orderBy(desc(projects.isActive), asc(projects.name))
     .limit(500);
   const items = [];
-  for (const { project, owner, openTickets, openTasks } of rows) {
+  for (const { project, owner, openTickets, openTasks, repositoryCount } of rows) {
     const cycle = await openCycle(app.db, project.id);
     items.push({
       id: project.publicId,
@@ -198,6 +252,7 @@ export async function listProjects(app: App, actor: Actor, active: string | null
       owner: owner ? { name: owner } : null,
       openTickets,
       openTasks,
+      repositoryCount,
       currentCycle: cycle ? { id: cycle.publicId, number: cycle.number, stage: (await stageOf(app.db, cycle)).stage } : null,
     });
   }
@@ -263,9 +318,10 @@ export async function getProject(app: App, actor: Actor, publicId: string) {
     isActive: project.isActive,
     version: project.version,
     members,
-    repository: await projectRepositoryView(app.db, project.repositoryId),
+    repositories: await linkViews(app, actor, project),
+    /** 기본 저장소(호환용, API 명세 23.4). */
+    repository: await projectRepositoryView(app.db, (await activeLinks(app.db, project.id)).find((l) => l.link.isDefault)?.repo.id ?? null),
     githubProjectId: project.githubProjectId,
-    issueImport: { mode: project.issueImportMode, value: project.issueImportValue },
     canWrite: await canWriteProject(app.db, actor, project.id),
     canManage: await isProjectOwner(app.db, actor, project.id),
     cycle: await cycleView(app.db, cycle),
@@ -328,6 +384,8 @@ export async function setMembers(app: App, actor: Actor, publicId: string, input
         return { projectId: project.id, userId: user.id, role: m.role, addedAt: kept?.addedAt ?? app.now(), addedBy: kept?.addedBy ?? actor.userId };
       }),
     );
+    // 빠진 구성원의 이 프로젝트 저장소 담당을 지운다(코드·상태 정의서 19.2).
+    await clearOwners(tx, actor, requestId, before.filter((b) => !rows.some((r) => r.id === b.userId)).map((b) => b.userId), project.id);
     await audit(tx, { actor, requestId }, { action: "project.members_set", targetType: "project", targetId: project.publicId, after: input.members });
   });
   return getProject(app, actor, publicId);
@@ -626,20 +684,28 @@ export async function projectDeployments(
   app: App,
   actor: Actor,
   publicId: string,
-  query: { environment: string | null; result: string | null; kind: string | null; limit: number; cursor: string | null },
+  query: { environment: string | null; result: string | null; kind: string | null; repository: string | null; limit: number; cursor: string | null },
 ) {
   const project = await findProject(app.db, actor, publicId);
-  if (!project.repositoryId) return { items: [], nextCursor: null };
+  // 프로젝트의 모든 연결(뺀 연결 포함) 저장소의 기록을 합친다(코드·상태 정의서 19.5).
+  const linked = await app.db
+    .selectDistinct({ id: githubRepositories.id, publicId: githubRepositories.publicId })
+    .from(projectRepositories)
+    .innerJoin(githubRepositories, eq(githubRepositories.id, projectRepositories.repositoryId))
+    .where(eq(projectRepositories.projectId, project.id));
   const kinds = ["release", "deployment", "rollback", "approval"];
   const results = ["published", "success", "failure", "approved", "rejected"];
   if (query.kind && !kinds.includes(query.kind)) throw invalid("kind", "NOT_ALLOWED");
   if (query.result && !results.includes(query.result)) throw invalid("result", "NOT_ALLOWED");
+  const repoIds = query.repository ? linked.filter((r) => r.publicId === query.repository).map((r) => r.id) : linked.map((r) => r.id);
+  if (query.repository && !repoIds.length) throw invalid("repository", "NOT_ALLOWED");
+  if (!repoIds.length) return { items: [], nextCursor: null };
   const rows = await app.db
     .select({ row: deploymentRecords, cursorTime: cursorTime(deploymentRecords.occurredAt), cursorId: deploymentRecords.id })
     .from(deploymentRecords)
     .where(
       and(
-        eq(deploymentRecords.repositoryId, project.repositoryId),
+        inArray(deploymentRecords.repositoryId, repoIds),
         query.environment ? eq(deploymentRecords.environment, query.environment) : undefined,
         query.result ? eq(deploymentRecords.result, query.result as "success") : undefined,
         query.kind ? eq(deploymentRecords.kind, query.kind as "deployment") : undefined,
@@ -649,13 +715,16 @@ export async function projectDeployments(
     .orderBy(desc(deploymentRecords.occurredAt), desc(deploymentRecords.id))
     .limit(query.limit + 1);
   const page = pageOf(app.env.AUTH_SECRET, rows, query.limit);
+  const labels = await labelsOf(app.db, project.id, page.items.map((r) => r.row.repositoryId));
   const items = [];
   for (const { row } of page.items) {
     const designated = await app.db
       .select({ id: cycles.publicId, number: cycles.number })
-      .from(cycles)
-      .where(and(eq(cycles.projectId, project.id), eq(cycles.releaseRecordId, row.id)));
-    items.push({ ...recordView(row), designatedCycles: designated });
+      .from(cycleReleases)
+      .innerJoin(cycles, eq(cycles.id, cycleReleases.cycleId))
+      .where(and(eq(cycles.projectId, project.id), eq(cycleReleases.deploymentRecordId, row.id)));
+    const repo = labels.get(row.repositoryId)!;
+    items.push({ ...recordView(row), repository: { id: repo.id, label: repo.label, fullName: repo.fullName, removed: repo.removed }, designatedCycles: designated });
   }
   return { items, nextCursor: page.nextCursor };
 }
@@ -676,22 +745,43 @@ async function projectCycle(tx: Db, actor: Actor, projectPublicId: string, cycle
 export async function setCycleRelease(app: App, actor: Actor, projectPublicId: string, cyclePublicId: string, deploymentPublicId: string, requestId: string) {
   await app.db.transaction(async (tx) => {
     const { project, cycle } = await projectCycle(tx, actor, projectPublicId, cyclePublicId);
-    const [record] = await tx.select().from(deploymentRecords).where(eq(deploymentRecords.publicId, deploymentPublicId));
-    // 같은 프로젝트 저장소의 운영·성공·롤백되지 않은 배포만(코드·상태 정의서 15.5).
-    if (!record || !project.repositoryId || record.repositoryId !== project.repositoryId || record.kind !== "deployment" || record.result !== "success" || !record.isProduction || record.rolledBackAt) {
+    const [record] = await tx.select().from(deploymentRecords).where(eq(deploymentRecords.publicId, uuid.safeParse(deploymentPublicId).data ?? NO_ID));
+    // 프로젝트의 빠지지 않은 연결 저장소의 운영·성공·롤백되지 않은 배포만. 저장소마다 하나(코드·상태 정의서 19.5).
+    const links = await activeLinks(tx, project.id);
+    const link = record && links.find((l) => l.repo.id === record.repositoryId);
+    if (!record || !link || record.kind !== "deployment" || record.result !== "success" || !record.isProduction || record.rolledBackAt) {
       throw invalid("deploymentId", "NOT_ALLOWED");
     }
-    await tx.update(cycles).set({ releaseRecordId: record.id, releaseSetBy: actor.userId, releaseSetAt: app.now() }).where(eq(cycles.id, cycle.id));
-    await audit(tx, { actor, requestId }, { action: "cycle.release_set", targetType: "cycle", targetId: cycle.publicId, after: { deploymentId: record.publicId, version: record.releaseVersion } });
+    await tx
+      .insert(cycleReleases)
+      .values({ cycleId: cycle.id, repositoryId: record.repositoryId, deploymentRecordId: record.id, setBy: actor.userId, setAt: app.now() })
+      .onConflictDoUpdate({ target: [cycleReleases.cycleId, cycleReleases.repositoryId], set: { deploymentRecordId: record.id, setBy: actor.userId, setAt: app.now() } });
+    await audit(tx, { actor, requestId }, {
+      action: "cycle.release_set",
+      targetType: "cycle",
+      targetId: cycle.publicId,
+      after: { deploymentId: record.publicId, version: record.releaseVersion, repository: link.repo.fullName },
+    });
   });
   return getProject(app, actor, projectPublicId);
 }
 
-export async function clearCycleRelease(app: App, actor: Actor, projectPublicId: string, cyclePublicId: string, requestId: string) {
+/** 저장소의 지정을 푼다. 저장소를 비우면 기본 저장소의 지정(API 명세 23.4). */
+export async function clearCycleRelease(app: App, actor: Actor, projectPublicId: string, cyclePublicId: string, repositoryPublicId: string | null, requestId: string) {
   await app.db.transaction(async (tx) => {
-    const { cycle } = await projectCycle(tx, actor, projectPublicId, cyclePublicId);
-    await tx.update(cycles).set({ releaseRecordId: null, releaseSetBy: null, releaseSetAt: null }).where(eq(cycles.id, cycle.id));
-    await audit(tx, { actor, requestId }, { action: "cycle.release_cleared", targetType: "cycle", targetId: cycle.publicId });
+    const { project, cycle } = await projectCycle(tx, actor, projectPublicId, cyclePublicId);
+    let repo: { id: number; fullName: string } | undefined;
+    if (repositoryPublicId) {
+      [repo] = await tx
+        .select({ id: githubRepositories.id, fullName: githubRepositories.fullName })
+        .from(githubRepositories)
+        .where(and(eq(githubRepositories.publicId, uuid.safeParse(repositoryPublicId).data ?? NO_ID), eq(githubRepositories.organizationId, actor.organizationId)));
+    } else {
+      repo = (await activeLinks(tx, project.id)).find((l) => l.link.isDefault)?.repo;
+    }
+    if (!repo) throw invalid("repository", "NOT_ALLOWED");
+    await tx.delete(cycleReleases).where(and(eq(cycleReleases.cycleId, cycle.id), eq(cycleReleases.repositoryId, repo.id)));
+    await audit(tx, { actor, requestId }, { action: "cycle.release_cleared", targetType: "cycle", targetId: cycle.publicId, after: { repository: repo.fullName } });
   });
   return getProject(app, actor, projectPublicId);
 }

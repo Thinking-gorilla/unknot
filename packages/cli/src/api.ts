@@ -18,6 +18,7 @@ export const CALLS = [
   ["POST", "/tickets/{ticketId}/time-entries"],
   ["GET", "/queue-summary"],
   ["GET", "/projects"],
+  ["GET", "/projects/{projectId}/repositories"],
   ["GET", "/projects/{projectId}/tasks"],
   ["POST", "/projects/{projectId}/tasks"],
   ["GET", "/tasks/{taskId}"],

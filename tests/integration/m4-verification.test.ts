@@ -17,14 +17,14 @@ import { GET as getTicket, PATCH as patchTicket } from "@/app/api/v1/tickets/[ti
 import { POST as transition } from "@/app/api/v1/tickets/[ticketId]/transitions/route";
 import { POST as createTicket } from "@/app/api/v1/tickets/route";
 import { POST as webhook } from "@/app/api/v1/webhooks/github/route";
-import { apiTokens, customers, githubInstallations, githubRepositories, mailDeliveries, projects, type users } from "@/server/db/schema";
+import { apiTokens, customers, githubInstallations, githubRepositories, mailDeliveries, type users } from "@/server/db/schema";
 import { randomToken, sha256 } from "@/server/security/keys";
 import { createHumanUser, createOrganization } from "@/server/services/accounts";
 import { processTransfer, processWebhook } from "@/server/services/github";
 import { renderMail } from "@/server/services/mail";
 import { client, createTestApp } from "../helpers/app";
 import { APP_URL, resetDb, TEST_SECRET } from "../helpers/db";
-import { fakeGitHub, WEBHOOK_SECRET } from "../helpers/github";
+import { fakeGitHub, WEBHOOK_SECRET, linkRepo } from "../helpers/github";
 
 const t = createTestApp();
 const gh = fakeGitHub();
@@ -119,7 +119,7 @@ beforeAll(async () => {
   const [repo] = await t.db.insert(githubRepositories).values({ organizationId: org.id, installationRef: installation.id, repoId: 10, fullName: REPO, isPrivate: true, allowed: true }).returning();
   const created = await qaAgent.call(createProject, "POST", "/x", { body: { name: "쇼핑몰" } });
   projectId = created.body.id;
-  await t.db.update(projects).set({ repositoryId: repo.id }).where(eq(projects.publicId, projectId));
+  await linkRepo(t.db, projectId, repo.id);
   const project = await qaAgent.call(getProject, "GET", "/x", { params: { projectId } });
   cycleId = project.body.cycle.id;
 });
@@ -260,7 +260,7 @@ describe("주기 단계", () => {
     // 새 프로젝트·주기에서 본다.
     const created = await qaAgent.call(createProject, "POST", "/x", { body: { name: "결제" } });
     const pid = created.body.id;
-    await t.db.update(projects).set({ repositoryId: (await t.db.select().from(githubRepositories).where(eq(githubRepositories.repoId, 10)))[0].id }).where(eq(projects.publicId, pid));
+    await linkRepo(t.db, pid, (await t.db.select().from(githubRepositories).where(eq(githubRepositories.repoId, 10)))[0].id);
     const project = await qaAgent.call(getProject, "GET", "/x", { params: { projectId: pid } });
     const cid = project.body.cycle.id;
     [projectId, cycleId] = [pid, cid];

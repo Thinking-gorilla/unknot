@@ -526,7 +526,7 @@ export async function transitionTicket(app: App, actor: Actor, publicId: string,
     // 코드 변경 티켓은 최신 QA 통과와 그 뒤 운영 반영 확인이 있어야 해결한다(코드·상태 정의서 11.1).
     if (action === "resolve" && path === "code_change") {
       const ready = await readinessOf(tx, ticket);
-      if (!ready.deploy) throw fail("VERIFICATION_REQUIRED", { missing: ready.qa ? ["deploy"] : ["qa", "deploy"] });
+      if (!ready.deploy) throw fail("VERIFICATION_REQUIRED", { missing: ready.qa ? ["deploy"] : ["qa", "deploy"], repositories: ready.missing.map((r) => r.label) });
     }
     if (input.releasedVersion && action !== "resolve") throw invalid("releasedVersion", "NOT_ALLOWED");
     // 사전 승인 대기·거절 중에는 처리를 시작하지 않는다(코드·상태 정의서 18.5).

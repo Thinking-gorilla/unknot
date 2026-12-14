@@ -141,7 +141,7 @@ export async function startWorker(options: WorkerOptions) {
   for (const queue of [GITHUB_PROJECT_ITEM_QUEUE, GITHUB_TASK_ISSUE_QUEUE, GITHUB_ISSUE_IMPORT_QUEUE]) await boss.createQueue(queue);
   await boss.work<{ itemId: number }>(GITHUB_PROJECT_ITEM_QUEUE, async ([job]) => void (await processProjectItem(sweepApp, job.data.itemId)));
   await boss.work<{ linkId: string }>(GITHUB_TASK_ISSUE_QUEUE, async ([job]) => void (await processTaskIssue(sweepApp, job.data.linkId)));
-  await boss.work<{ projectId: string }>(GITHUB_ISSUE_IMPORT_QUEUE, async ([job]) => void (await processIssueImport(sweepApp, job.data.projectId)));
+  await boss.work<{ projectId: string; repositoryId?: string }>(GITHUB_ISSUE_IMPORT_QUEUE, async ([job]) => void (await processIssueImport(sweepApp, job.data.projectId, job.data.repositoryId)));
 
   // SLA 경고·초과(코드·상태 정의서 14.4).
   await boss.createQueue(SLA_SWEEP_QUEUE);

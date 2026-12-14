@@ -10,7 +10,8 @@ import {
   api, ApiFailure, CONFLICT_TEXT, dateTime, failureText, fieldText, isConflict, newKey, STAGE_NAMES, STATUS_NAMES, STATUS_TAGS, TASK_STATUS_NAMES,
 } from "@/lib/api";
 import { useTicketOptions } from "@/lib/options";
-import { ClearReleaseModal, DeploymentHistory, GithubSettings, ReleaseModal, ReleaseText, type CycleRelease } from "./deployments";
+import { ClearReleaseModal, DeploymentHistory, GithubSettings, ReleaseModal, ReleaseText, type CycleRelease, type DeploymentRecord, type RepoRef } from "./deployments";
+import { RepositorySection, type RepoLink } from "./repositories";
 import { Gantt } from "./gantt";
 import { IssueBadge, issueLocked, TaskIssue, type TaskGithub } from "./task-issue";
 
@@ -34,6 +35,8 @@ type Cycle = {
     confirmations: { stage: string; reason: string; confirmedAt: string }[];
   };
   release: CycleRelease;
+  releases: { repository: RepoRef; deployment: DeploymentRecord; setBy: { name: string }; setAt: string | null; valid: boolean }[];
+  releaseTargets: RepoRef[];
 };
 type ProjectView = {
   id: string;
@@ -44,9 +47,9 @@ type ProjectView = {
   isActive: boolean;
   version: number;
   members: { id: string; name: string; role: "owner" | "member" }[];
+  repositories: RepoLink[];
   repository: { id: string; fullName: string; usable: boolean } | null;
   githubProjectId: string | null;
-  issueImport: { mode: string; value: string | null };
   canWrite: boolean;
   canManage: boolean;
   cycle: Cycle | null;
@@ -86,7 +89,8 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
   const [tasks, setTasks] = useState<Task[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [note, setNote] = useState<Note | null>(null);
-  const [dialog, setDialog] = useState<null | "scope" | "confirm" | "complete" | "edit" | "members" | "repository" | "release" | "clear_release">(null);
+  const [dialog, setDialog] = useState<null | "scope" | "confirm" | "complete" | "edit" | "members">(null);
+  const [releaseFor, setReleaseFor] = useState<null | { mode: "set" | "clear"; repository: RepoRef }>(null);
   const [taskEdit, setTaskEdit] = useState<Task | "new" | null>(null);
   const [view, setView] = useState<"board" | "gantt" | "deployments">("board");
   // 주소의 ?task= 로 들어오면(문제 상세의 재발 방지 작업 등) 처음 읽은 뒤 그 작업을 연다.
@@ -147,6 +151,7 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
   const backlog = tasks.filter((task) => !task.cycleId);
   const owners = project.members.filter((m) => m.role === "owner");
   const canAddTask = project.canWrite && project.isActive;
+  const repos: RepoRef[] = project.repositories.map((l) => ({ id: l.repository.id, label: l.label, fullName: l.repository.fullName }));
 
   return (
     <article>
@@ -169,9 +174,6 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
             <Button kind="ghost" size="md" onClick={() => setDialog("members")}>
               구성원 편집
             </Button>
-            <Button kind="ghost" size="md" onClick={() => setDialog("repository")}>
-              저장소 설정
-            </Button>
           </div>
         ) : null}
       </div>
@@ -183,11 +185,8 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
             <Fact label="목표일" value={project.targetDate ?? "—"} />
             <Fact label="담당자" value={owners.map((m) => m.name).join(", ") || "—"} />
             <Fact label="구성원" value={project.members.filter((m) => m.role === "member").map((m) => m.name).join(", ") || "—"} />
-            <Fact label="GitHub 저장소" value={project.repository ? <span className="break-all font-mono">{project.repository.fullName}</span> : "연결 안 함"} />
+            <Fact label="GitHub 저장소" value={repos.length ? repos.map((r) => r.label).join(", ") : "연결 안 함"} />
           </dl>
-          {project.repository && !project.repository.usable ? (
-            <p className="mt-1 text-xs text-[#a2191f]">이 저장소는 지금 쓸 수 없습니다(사용 허용 해제, 접근 끊김, 설치 중지). 이관하려면 관리자가 GitHub 설정을 확인하거나 다른 저장소를 고르세요.</p>
-          ) : null}
           {project.description ? <p className="mt-2 whitespace-pre-wrap break-words text-sm text-[#393939]">{project.description}</p> : null}
         </Box>
         <Box title="작업">
@@ -207,9 +206,11 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
         </Box>
       </div>
 
+      <RepositorySection projectId={project.id} links={project.repositories} members={project.members} canManage={project.canManage} run={run} />
+
       <GithubSettings key={project.version} project={project} run={run} />
 
-      {cycle ? <CycleSection project={project} cycle={cycle} onAction={setDialog} /> : null}
+      {cycle ? <CycleSection project={project} cycle={cycle} onAction={setDialog} onRelease={(mode, repository) => setReleaseFor({ mode, repository })} /> : null}
 
       <div className="mt-10 flex flex-wrap items-center justify-between gap-3">
         <ContentSwitcher
@@ -240,7 +241,7 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
       {view === "deployments" ? (
         <section className="mt-6">
           <h2 className="mb-1 text-lg font-semibold">배포 이력</h2>
-          <DeploymentHistory projectId={project.id} repository={project.repository} />
+          <DeploymentHistory projectId={project.id} repositories={repos} />
         </section>
       ) : null}
 
@@ -351,26 +352,34 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
           }}
         />
       ) : null}
-      {cycle && dialog === "release" ? (
+      {cycle && releaseFor?.mode === "set" ? (
         <ReleaseModal
           projectId={project.id}
+          repository={releaseFor.repository}
           cycleNumber={cycle.number}
-          current={cycle.release?.deployment.id ?? null}
+          current={cycle.releases.find((r) => r.repository.id === releaseFor.repository.id)?.deployment.id ?? null}
           referenceOnly={cycle.checks.codeTickets > 0}
-          onClose={() => setDialog(null)}
-          onSubmit={(deploymentId) => run(() => api("PUT", `/projects/${project.id}/cycles/${cycle.id}/release`, { body: { deploymentId } }), `주기 ${cycle.number}의 운영 반영 근거를 지정했습니다.`)}
+          onClose={() => setReleaseFor(null)}
+          onSubmit={(deploymentId) =>
+            run(() => api("PUT", `/projects/${project.id}/cycles/${cycle.id}/release`, { body: { deploymentId } }), `주기 ${cycle.number}의 ${releaseFor.repository.label} 운영 반영 근거를 지정했습니다.`)
+          }
         />
       ) : null}
-      {cycle && dialog === "clear_release" ? (
+      {cycle && releaseFor?.mode === "clear" ? (
         <ClearReleaseModal
           cycleNumber={cycle.number}
-          onClose={() => setDialog(null)}
-          onSubmit={() => run(() => api("DELETE", `/projects/${project.id}/cycles/${cycle.id}/release`), `주기 ${cycle.number}의 운영 반영 근거 지정을 풀었습니다.`)}
+          label={releaseFor.repository.label}
+          onClose={() => setReleaseFor(null)}
+          onSubmit={() =>
+            run(
+              () => api("DELETE", `/projects/${project.id}/cycles/${cycle.id}/release?repository=${encodeURIComponent(releaseFor.repository.id)}`),
+              `주기 ${cycle.number}의 ${releaseFor.repository.label} 운영 반영 근거 지정을 풀었습니다.`,
+            )
+          }
         />
       ) : null}
       {dialog === "edit" ? <ProjectEdit project={project} onClose={() => setDialog(null)} run={run} /> : null}
       {dialog === "members" ? <MembersEdit project={project} onClose={() => setDialog(null)} run={run} /> : null}
-      {dialog === "repository" ? <RepositoryEdit project={project} onClose={() => setDialog(null)} run={run} /> : null}
       {taskEdit ? <TaskModal project={project} isAdmin={isAdmin} task={taskEdit === "new" ? null : taskEdit} onClose={() => setTaskEdit(null)} onSaved={reload} /> : null}
     </article>
   );
@@ -396,7 +405,18 @@ function Fact({ label, value }: { label: string; value: ReactNode }) {
 
 // ── 주기 단계 ───────────────────────────────────────────────────
 
-function CycleSection({ project, cycle, onAction }: { project: ProjectView; cycle: Cycle; onAction(dialog: "scope" | "confirm" | "complete" | "release" | "clear_release"): void }) {
+function CycleSection({
+  project,
+  cycle,
+  onAction,
+  onRelease,
+}: {
+  project: ProjectView;
+  cycle: Cycle;
+  onAction(dialog: "scope" | "confirm" | "complete"): void;
+  onRelease(mode: "set" | "clear", repository: RepoRef): void;
+}) {
+  const hasRepos = project.repositories.length > 0;
   const index = STAGES.indexOf(cycle.stage);
   const confirmed = (stage: string) => cycle.checks.confirmations.find((c) => c.stage === stage);
   const { tasks, tickets } = cycle.checks;
@@ -426,12 +446,12 @@ function CycleSection({ project, cycle, onAction }: { project: ProjectView; cycl
       stage: "release",
       text: cycle.checks.codeTickets
         ? `코드 변경 티켓 운영 반영 ${cycle.checks.codeDeployed ?? 0}/${cycle.checks.codeTickets}`
-        : project.repository
-          ? cycle.release
-            ? ""
-            : "코드 변경 티켓이 없어 저장소의 운영 배포 하나를 근거로 지정해야 넘어갑니다."
+        : hasRepos
+          ? cycle.releaseTargets.length
+            ? `코드 변경 티켓이 없어 대상 저장소 ${cycle.releaseTargets.length}개 모두에 운영 배포를 지정해야 넘어갑니다.`
+            : "코드 변경 티켓이 없어 저장소의 운영 배포 하나 이상을 근거로 지정해야 넘어갑니다."
           : (evidence("release") ?? "코드 변경이 없어 근거 기록으로 확인합니다."),
-      extra: project.repository ? <ReleaseRow project={project} cycle={cycle} onAction={onAction} /> : undefined,
+      extra: hasRepos ? <ReleaseRows project={project} cycle={cycle} onRelease={onRelease} /> : undefined,
     },
     { stage: "notice", text: tickets.total ? `연결된 티켓 ${tickets.closed}/${tickets.total} 종료` : (evidence("notice") ?? "연결된 티켓이 없어 근거 기록으로 확인합니다.") },
   ];
@@ -487,34 +507,52 @@ function CycleSection({ project, cycle, onAction }: { project: ProjectView; cycl
 }
 
 /**
- * 저장소가 있는 프로젝트의 운영 반영 근거(F-24, 코드·상태 정의서 15.5). 수동 근거 기록 대신 운영 배포 하나를 지정한다.
- * 코드 변경 티켓이 있는 주기에서는 참고 기록이다.
+ * 저장소가 연결된 프로젝트의 운영 반영 근거(F-24, 코드·상태 정의서 19.5). 대상 저장소마다 운영 배포 하나를 지정한다.
+ * 대상 저장소가 없으면 연결한 저장소 모두를 보여 주고, 하나 이상 지정하면 된다. 코드 변경 티켓이 있는 주기에서는 참고 기록이다.
  */
-function ReleaseRow({ project, cycle, onAction }: { project: ProjectView; cycle: Cycle; onAction(dialog: "release" | "clear_release"): void }) {
-  const release = cycle.release;
+function ReleaseRows({ project, cycle, onRelease }: { project: ProjectView; cycle: Cycle; onRelease(mode: "set" | "clear", repository: RepoRef): void }) {
   const editable = project.canWrite && cycle.status === "open";
   const referenceOnly = cycle.checks.codeTickets > 0;
+  const linked = project.repositories.map((l) => ({ id: l.repository.id, label: l.label, fullName: l.repository.fullName }));
+  const rows = cycle.releaseTargets.length ? cycle.releaseTargets : linked;
+  // 대상이 아니어도 지정한 저장소는 함께 보여 준다(빼기 전 지정 등).
+  for (const release of cycle.releases) if (!rows.some((r) => r.id === release.repository.id)) rows.push(release.repository);
+  const canSet = (id: string) => linked.some((l) => l.id === id);
   return (
-    <div className="mt-1 flex flex-col gap-1">
-      {release ? <ReleaseText release={release} /> : referenceOnly ? <span className="text-xs text-[#6f6f6f]">근거로 지정한 운영 배포 없음</span> : null}
-      {release && !release.valid ? (
-        <span className="text-xs text-[#a2191f]">
-          {referenceOnly ? "지정한 배포가 롤백되어 참고 기록도 무효입니다." : "지정한 배포가 롤백되어 근거가 무효입니다. 운영 반영 단계를 채우지 않으니 다시 배포한 기록을 지정하세요."}
-        </span>
-      ) : null}
+    <div className="mt-1 flex flex-col gap-2">
       {referenceOnly ? <span className="text-xs text-[#6f6f6f]">코드 변경 티켓이 있는 주기라 배포 지정은 참고 기록입니다. 단계는 티켓마다의 운영 반영 확인으로 판단합니다.</span> : null}
-      {editable ? (
-        <span className="flex flex-wrap gap-2">
-          <Button size="sm" kind="tertiary" onClick={() => onAction("release")}>
-            {release ? "다른 배포 지정" : "운영 배포 지정"}
-          </Button>
-          {release ? (
-            <Button size="sm" kind="ghost" onClick={() => onAction("clear_release")}>
-              지정 해제
-            </Button>
-          ) : null}
-        </span>
-      ) : null}
+      <ul className="flex flex-col gap-1">
+        {rows.map((repo) => {
+          const release = cycle.releases.find((r) => r.repository.id === repo.id) ?? null;
+          return (
+            <li key={repo.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="w-16 shrink-0 font-semibold" title={repo.fullName}>
+                {repo.label}
+              </span>
+              <span className="min-w-0 flex-1 text-xs">
+                {release ? (
+                  <ReleaseText release={release} />
+                ) : (
+                  <span className={referenceOnly || !cycle.releaseTargets.length ? "text-[#6f6f6f]" : "text-[#a2191f]"}>{cycle.releaseTargets.length && !referenceOnly ? "지정 필요" : "지정 안 함"}</span>
+                )}
+                {release && !release.valid ? <span className="ml-2 text-[#a2191f]">다시 배포한 기록을 지정하세요.</span> : null}
+              </span>
+              {editable && canSet(repo.id) ? (
+                <span className="flex gap-1">
+                  <Button size="sm" kind="tertiary" onClick={() => onRelease("set", repo)}>
+                    {release ? "다른 배포" : "운영 배포 지정"}
+                  </Button>
+                  {release ? (
+                    <Button size="sm" kind="ghost" onClick={() => onRelease("clear", repo)}>
+                      해제
+                    </Button>
+                  ) : null}
+                </span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -703,7 +741,7 @@ function TaskModal({ project, isAdmin, task, onClose, onSaved }: { project: Proj
           <TaskIssue
             taskId={task.id}
             summary={github}
-            repository={project.repository}
+            repositories={project.repositories.filter((l) => l.usable).map((l) => ({ id: l.repository.id, label: l.label, fullName: l.repository.fullName, isDefault: l.isDefault }))}
             canWrite={editable}
             isAdmin={isAdmin}
             onChanged={() => {
@@ -827,61 +865,6 @@ function MembersEdit({ project, onClose, run }: { project: ProjectView; onClose(
             );
           })}
         </ul>
-      </Stack>
-    </Modal>
-  );
-}
-
-// ── GitHub 저장소 (API 명세 14.3) ───────────────────────────────
-
-type RepositoryOption = { id: string; fullName: string; isPrivate: boolean };
-
-function RepositoryEdit({ project, onClose, run }: { project: ProjectView; onClose(): void; run(action: () => Promise<unknown>, done: string): Promise<boolean> }) {
-  const [options, setOptions] = useState<RepositoryOption[] | null>(null);
-  const [loadError, setLoadError] = useState("");
-  const [choice, setChoice] = useState(project.repository?.id ?? "");
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    api<{ items: RepositoryOption[] }>("GET", "/projects/repository-options").then(
-      (page) => setOptions(page.items),
-      (failure) => setLoadError(failureText(failure)),
-    );
-  }, []);
-  // 지금 저장소가 선택지에 없으면(허용 해제 등) 그대로 보여 준다. 다시 고를 수는 없다.
-  const current = project.repository && !options?.some((o) => o.id === project.repository!.id) ? project.repository : null;
-  const changed = choice !== (project.repository?.id ?? "");
-  return (
-    <Modal
-      open
-      modalHeading="GitHub 저장소"
-      primaryButtonText="저장"
-      secondaryButtonText="취소"
-      primaryButtonDisabled={busy || !changed || !options || (!!current && choice === current.id)}
-      onRequestClose={onClose}
-      onRequestSubmit={async () => {
-        setBusy(true);
-        const ok = await run(() => api("PUT", `/projects/${project.id}/repository`, { body: { repositoryId: choice || null } }), choice ? "저장소를 연결했습니다." : "저장소 연결을 뺐습니다.");
-        setBusy(false);
-        if (ok) onClose();
-      }}
-    >
-      <Stack gap={5}>
-        <p className="text-sm">이 프로젝트의 티켓을 GitHub 이슈로 이관할 저장소입니다. 관리자가 운영 설정의 GitHub 탭에서 사용을 허용한 저장소만 고를 수 있습니다.</p>
-        {loadError ? <InlineNotification kind="error" lowContrast hideCloseButton title={loadError} /> : null}
-        {options && options.length === 0 ? (
-          <InlineNotification kind="info" lowContrast hideCloseButton title="고를 수 있는 저장소가 없습니다." subtitle="관리자가 GitHub App을 연결하고 사용할 저장소를 허용해야 합니다." />
-        ) : null}
-        {options ? (
-          <Select id="project-repository" labelText="저장소" value={choice} onChange={(e) => setChoice(e.target.value)}>
-            <SelectItem value="" text="연결 안 함" />
-            {current ? <SelectItem value={current.id} text={`${current.fullName} (지금 쓸 수 없음)`} disabled /> : null}
-            {options.map((option) => (
-              <SelectItem key={option.id} value={option.id} text={`${option.fullName}${option.isPrivate ? " · 비공개" : " · 공개"}`} />
-            ))}
-          </Select>
-        ) : !loadError ? (
-          <SkeletonText />
-        ) : null}
       </Stack>
     </Modal>
   );

@@ -6,6 +6,6 @@ export const PUT = route({ access: { kind: "session", roles: ["admin", "agent"] 
   json(await projects.setCycleRelease(app, actor, params.projectId, params.cycleId, body.deploymentId, requestId)),
 );
 
-export const DELETE = route({ access: { kind: "session", roles: ["admin", "agent"] } }, async ({ app, actor, params, requestId }) =>
-  json(await projects.clearCycleRelease(app, actor, params.projectId, params.cycleId, requestId)),
+export const DELETE = route({ access: { kind: "session", roles: ["admin", "agent"] } }, async ({ app, actor, params, query, requestId }) =>
+  json(await projects.clearCycleRelease(app, actor, params.projectId, params.cycleId, query.get("repository"), requestId)),
 );

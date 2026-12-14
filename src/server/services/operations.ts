@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, inArray, isNotNull, or } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNull, or } from "drizzle-orm";
 import type { App } from "../app";
 import type { Actor } from "../auth/actor";
 import {
@@ -6,6 +6,7 @@ import {
   githubRepositories,
   githubTransfers,
   mailDeliveries,
+  projectRepositories,
   projects,
   tickets,
   triageRuns,
@@ -59,16 +60,17 @@ export async function operationsOverview(app: App, actor: Actor) {
     .innerJoin(tickets, eq(tickets.id, triageRuns.ticketId))
     .where(and(eq(tickets.organizationId, org), eq(triageRuns.status, "failed"), gte(triageRuns.createdAt, new Date(now.getTime() - DAY_MS))));
 
-  // 권한 문제: 프로젝트에 연결된 저장소를 쓸 수 없거나 설치가 멈췄다.
+  // 권한 문제: 프로젝트에 연결된 저장소(빠지지 않은 연결 모두)를 쓸 수 없거나 설치가 멈췄다.
   const unusable = await app.db
     .select({ project: { id: projects.publicId, name: projects.name }, repo: githubRepositories, installation: githubInstallations })
-    .from(projects)
-    .innerJoin(githubRepositories, eq(githubRepositories.id, projects.repositoryId))
+    .from(projectRepositories)
+    .innerJoin(projects, eq(projects.id, projectRepositories.projectId))
+    .innerJoin(githubRepositories, eq(githubRepositories.id, projectRepositories.repositoryId))
     .innerJoin(githubInstallations, eq(githubInstallations.id, githubRepositories.installationRef))
     .where(
       and(
         eq(projects.organizationId, org),
-        isNotNull(projects.repositoryId),
+        isNull(projectRepositories.removedAt),
         or(eq(githubRepositories.allowed, false), eq(githubRepositories.accessible, false), inArray(githubInstallations.status, ["suspended", "removed"])),
       ),
     )

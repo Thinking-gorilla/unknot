@@ -21,6 +21,8 @@ export const STAFF_KINDS: NotificationKind[] = [
   "sla_breached",
   "approval_requested",
   "approval_decided",
+  "repository_assigned",
+  "repository_deployment",
 ];
 
 type TicketRef = { id: number; publicId: string; number: number; title: string; organizationId: number };

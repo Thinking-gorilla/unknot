@@ -18,6 +18,8 @@ import {
 import { GitHubError } from "../integrations/github";
 import { GITHUB_PROJECT_ITEM_QUEUE } from "../integrations/queue";
 import type { Db } from "./accounts";
+import { repoOwners } from "./development";
+import { notify } from "./notify";
 import { iso } from "./paging";
 
 /** GitHub Projects·CI·릴리스·배포 기록(코드·상태 정의서 15장). github.ts 와 순환하지 않도록 이 파일은 github.ts 를 읽지 않는다. */
@@ -174,7 +176,44 @@ async function saveRecord(app: App, repo: Repo, values: NewRecord, ticketIds: nu
     if (!row) return;
     if (ticketIds.length) await tx.insert(deploymentTicketLinks).values(ticketIds.map((ticketId) => ({ deploymentRecordId: row.id, ticketId }))).onConflictDoNothing();
     if (row.kind === "rollback" && row.result === "success") await applyRollback(tx, row);
+    await notifyOwners(app, tx, repo, row);
   });
+}
+
+/**
+ * 저장소 담당자 알림(코드·상태 정의서 19.6): 운영 배포·롤백의 성공과 실패. 테스트 환경과 릴리스·승인 기록은 보내지 않는다.
+ * 기록이 새로 생길 때만 부르므로 웹훅이 다시 와도 한 번이다.
+ */
+async function notifyOwners(app: App, tx: Db, repo: Repo, row: Record_) {
+  if (!row.isProduction || (row.kind !== "deployment" && row.kind !== "rollback")) return;
+  const owners = await repoOwners(tx, repo.id);
+  if (!owners.length) return;
+  // 받는 사람마다 처음 찾은 연결의 프로젝트·이름표로 보낸다. 같은 연결끼리 묶어 한 번에 보낸다.
+  const groups = new Map<string, typeof owners>();
+  for (const owner of owners) {
+    const key = `${owner.project.id}:${owner.label}`;
+    groups.set(key, [...(groups.get(key) ?? []), owner]);
+  }
+  for (const group of groups.values()) {
+    const { project, label } = group[0];
+    await notify(app, tx, {
+      kind: "repository_deployment",
+      organizationId: repo.organizationId,
+      userIds: group.map((o) => o.userId),
+      detail: {
+        projectId: project.id,
+        projectName: project.name,
+        repositoryId: repo.publicId,
+        label,
+        fullName: repo.fullName,
+        deploymentId: row.publicId,
+        environment: row.environment,
+        version: row.releaseVersion,
+        result: row.result,
+        kind: row.kind,
+      },
+    });
+  }
 }
 
 /** 워커: 배포 계열 웹훅 하나를 처리한다. 반환값은 처리 결과. */

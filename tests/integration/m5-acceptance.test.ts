@@ -10,7 +10,7 @@ import { GET as getTicket, PATCH as patchTicket } from "@/app/api/v1/tickets/[ti
 import { POST as logTime } from "@/app/api/v1/tickets/[ticketId]/time-entries/route";
 import { POST as transition } from "@/app/api/v1/tickets/[ticketId]/transitions/route";
 import { POST as createTicket } from "@/app/api/v1/tickets/route";
-import { customers, githubInstallations, githubRepositories, githubTransfers, mailDeliveries, projects, ticketMessages, tickets, type users } from "@/server/db/schema";
+import { customers, githubInstallations, githubRepositories, githubTransfers, mailDeliveries, ticketMessages, tickets, type users } from "@/server/db/schema";
 import { createHumanUser, createOrganization } from "@/server/services/accounts";
 import { processTransfer } from "@/server/services/github";
 import { deliverMail } from "@/server/services/mail";
@@ -18,7 +18,7 @@ import { localDate } from "@/server/services/ticket-ops";
 import { MAIL_RETRY } from "@/server/integrations/queue";
 import { client, createTestApp } from "../helpers/app";
 import { APP_URL, resetDb, TEST_SECRET } from "../helpers/db";
-import { fakeGitHub } from "../helpers/github";
+import { fakeGitHub, linkRepo } from "../helpers/github";
 
 /**
  * M5 인수 시험에서 다른 시험이 덮지 않는 AC를 끝에서 끝까지 확인한다.
@@ -119,7 +119,7 @@ describe("AC-08 동시 이관", () => {
     const [installation] = await t.db.insert(githubInstallations).values({ organizationId: orgId, installationId: INSTALLATION, accountLogin: "acme", accountType: "Organization", connectedBy: u.admin.id }).returning();
     const [repo] = await t.db.insert(githubRepositories).values({ organizationId: orgId, installationRef: installation.id, repoId: 80, fullName: "acme/ac", isPrivate: true, allowed: true }).returning();
     const project = await agent.call(createProject, "POST", "/x", { body: { name: "인수" } });
-    await t.db.update(projects).set({ repositoryId: repo.id }).where(eq(projects.publicId, project.body.id));
+    await linkRepo(t.db, project.body.id, repo.id);
     const ticket = await startedTicket("동시 이관");
     const linked = await agent.call(patchTicket, "PATCH", "/x", { params: { ticketId: ticket.id }, body: { expectedVersion: ticket.version, projectId: project.body.id } });
     const p = await agent.call(preview, "POST", "/x", { params: { ticketId: ticket.id }, body: { expectedVersion: linked.body.version, title: "동시 이관", summary: "확인" } });

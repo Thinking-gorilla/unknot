@@ -8,7 +8,6 @@ import {
   githubRepositories,
   githubSetupStates,
   githubTransfers,
-  projects,
   pullRequestLinks,
   ticketEvents,
   tickets,
@@ -27,7 +26,7 @@ import { assertNotDuplicate } from "./relations";
 import { audit } from "./audit";
 import { notify } from "./notify";
 import { iso } from "./paging";
-import { ACTIVE, bumpChangeSet, canWriteProject, NOT_CREATED_WAIT_MS, projectRepositoryView, transferView, usableRepo } from "./development";
+import { ACTIVE, bumpChangeSet, canWriteProject, NOT_CREATED_WAIT_MS, projectRepositoryView, repoOwners, targetLink, transferView } from "./development";
 import { findVisible, ticketNumber } from "./tickets";
 import { DEPLOY_EVENTS, deploymentSubject, enqueueProjectItem, handleDeploymentEvent } from "./deployments";
 import { resyncRepository, syncIssueEvent } from "./task-issues";
@@ -40,8 +39,7 @@ const MAX_ATTEMPTS = 5;
 const NO_ID = "00000000-0000-0000-0000-000000000000";
 
 export const reposInput = z.strictObject({ settingsVersion: z.number().int().min(1), repositoryIds: z.array(uuid).max(500) });
-export const projectRepoInput = z.strictObject({ repositoryId: uuid.nullable() });
-export const previewInput = z.strictObject({ expectedVersion: z.number().int().min(1), title: text(256), summary: bodyText(20000) });
+export const previewInput = z.strictObject({ expectedVersion: z.number().int().min(1), title: text(256), summary: bodyText(20000), repositoryId: uuid.optional() });
 export const transferInput = z.strictObject({ previewId: uuid });
 export const reasonInput = z.strictObject({ reason: text(500) });
 export const manualLinkInput = z.strictObject({ issueNumber: z.number().int().min(1), reason: text(500) });
@@ -212,30 +210,6 @@ export async function repositoryOptions(app: App, actor: Actor) {
 
 export { projectRepositoryView, transferView };
 
-export async function setProjectRepository(app: App, actor: Actor, projectPublicId: string, repositoryPublicId: string | null, requestId: string) {
-  if (!isStaff(actor.role)) throw fail("RESOURCE_NOT_FOUND");
-  await app.db.transaction(async (tx) => {
-    const [project] = await tx
-      .select()
-      .from(projects)
-      .where(and(eq(projects.publicId, uuid.safeParse(projectPublicId).data ?? NO_ID), eq(projects.organizationId, actor.organizationId)))
-      .for("update");
-    if (!project) throw fail("RESOURCE_NOT_FOUND");
-    const owner =
-      actor.role === "admin" ||
-      (await tx.execute(sql`select 1 from project_members where project_id = ${project.id} and user_id = ${actor.userId} and role = 'owner'`)).rows.length > 0;
-    if (!owner) throw fail("ACTION_NOT_ALLOWED");
-    let repositoryId: number | null = null;
-    if (repositoryPublicId) {
-      const [repo] = await tx.select().from(githubRepositories).where(and(eq(githubRepositories.publicId, repositoryPublicId), eq(githubRepositories.organizationId, actor.organizationId)));
-      if (!repo || !(await usableRepo(tx, repo.id))) throw invalid("repositoryId", "NOT_ALLOWED");
-      repositoryId = repo.id;
-    }
-    await tx.update(projects).set({ repositoryId, version: project.version + 1, updatedAt: app.now() }).where(eq(projects.id, project.id));
-    await audit(tx, { actor, requestId }, { action: "project.repository_set", targetType: "project", targetId: project.publicId, after: { repositoryId: repositoryPublicId } });
-  });
-}
-
 // ── 이관 (14.4) ─────────────────────────────────────────────────
 
 async function event(tx: Db, ticketId: number, actorUserId: number | null, kind: TicketEventKind, detail: Record<string, unknown>) {
@@ -260,15 +234,15 @@ export function composeIssueBody(app: App, ticket: typeof tickets.$inferSelect, 
 }
 const markerLine = (marker: string) => `<!-- unknot:transfer:${marker} -->`;
 
-async function transferTarget(app: App, db: Db, actor: Actor, ticket: typeof tickets.$inferSelect) {
+/** 이관 대상 저장소(코드·상태 정의서 19.3). 비우면 기본 저장소. 고른 저장소가 프로젝트에 연결돼 있고 쓸 수 있어야 한다. */
+async function transferTarget(app: App, db: Db, actor: Actor, ticket: typeof tickets.$inferSelect, pick: { publicId?: string; id?: number }) {
   if (!isStaff(actor.role)) throw fail("ACTION_NOT_ALLOWED");
   if (ticket.status === "closed" || ticket.status === "resolved") throw fail("INVALID_TRANSITION");
   if (!ticket.projectId) throw fail("REPOSITORY_NOT_USABLE");
   if (!(await canWriteProject(db, actor, ticket.projectId))) throw fail("ACTION_NOT_ALLOWED");
-  const [project] = await db.select().from(projects).where(eq(projects.id, ticket.projectId));
-  const usable = await usableRepo(db, project.repositoryId);
-  if (!usable) throw fail("REPOSITORY_NOT_USABLE");
-  return usable;
+  const target = await targetLink(db, ticket.projectId, pick.publicId, pick.id);
+  if (!target) throw fail("REPOSITORY_NOT_USABLE");
+  return target;
 }
 
 export async function previewTransfer(app: App, actor: Actor, ticketPublicId: string, input: z.infer<typeof previewInput>) {
@@ -278,7 +252,12 @@ export async function previewTransfer(app: App, actor: Actor, ticketPublicId: st
   // 중복 티켓은 대표에서, 승인 대상은 승인 뒤에 이관한다(코드·상태 정의서 18.1, 18.5).
   await assertNotDuplicate(app.db, ticket.id);
   await assertApproved(app.db, ticket.id);
-  const { repo } = await transferTarget(app, app.db, actor, ticket);
+  const { repo } = await transferTarget(app, app.db, actor, ticket, { publicId: input.repositoryId });
+  const [busy] = await app.db
+    .select({ id: githubTransfers.id })
+    .from(githubTransfers)
+    .where(and(eq(githubTransfers.ticketId, ticket.id), eq(githubTransfers.repositoryId, repo.id), inArray(githubTransfers.status, [...ACTIVE])));
+  if (busy) throw invalid("repositoryId", "DUPLICATE");
   const body = composeIssueBody(app, ticket, input.summary, repo.isPrivate);
   if (body.length + 60 > 65536) throw invalid("summary", "TOO_LONG");
   const [preview] = await app.db
@@ -305,7 +284,12 @@ export async function requestTransfer(app: App, actor: Actor, ticketPublicId: st
     if (same) return { created: false, transfer: same };
     await assertNotDuplicate(tx, ticket.id);
     await assertApproved(tx, ticket.id);
-    const { repo } = await transferTarget(app, tx, actor, ticket);
+    // 미리보기가 저장소를 고정한다. 그 뒤 연결을 빼면 PREVIEW_STALE(코드·상태 정의서 19.3).
+    const [fixed] = await tx.select().from(transferPreviews).where(and(eq(transferPreviews.publicId, previewPublicId), eq(transferPreviews.ticketId, ticket.id)));
+    if (!fixed) throw fail("PREVIEW_STALE");
+    const { repo } = await transferTarget(app, tx, actor, ticket, { id: fixed.repositoryId }).catch((error) => {
+      throw error instanceof Error && "code" in error && error.code === "REPOSITORY_NOT_USABLE" ? fail("PREVIEW_STALE") : error;
+    });
     const [existing] = await tx
       .select()
       .from(githubTransfers)
@@ -403,10 +387,12 @@ async function failTransfer(app: App, tx: Tx, transfer: Transfer, status: "not_c
   if (status === "queued") return;
   await event(tx, transfer.ticketId, null, "transfer_failed", { transferId: transfer.publicId, status, errorKind: error.kind });
   const [ticket] = await tx.select().from(tickets).where(eq(tickets.id, transfer.ticketId));
+  // 이관한 사람, 티켓 담당자, 그 저장소의 담당자(코드·상태 정의서 19.6).
+  const owners = (await repoOwners(tx, transfer.repositoryId)).map((o) => o.userId);
   await notify(app, tx, {
     kind: "transfer_failed",
     organizationId: transfer.organizationId,
-    userIds: [transfer.createdBy, ...(ticket.assigneeUserId ? [ticket.assigneeUserId] : [])],
+    userIds: [transfer.createdBy, ...(ticket.assigneeUserId ? [ticket.assigneeUserId] : []), ...owners],
     ticket,
     detail: { status },
   });

@@ -264,6 +264,24 @@ erDiagram
     tickets ||--o{ approval_requests : "승인 요청·판단"
 ```
 
+## 5l. 프로젝트 다중 저장소 (v0.26)
+
+M3의 `projects.repository_id`(프로젝트당 저장소 하나)와 M8의 `cycles.release_record_id`(주기당 근거 하나)를 대신한다. 이관·작업 이슈·배포 기록은 원래 저장소 기준이라 그대로다. 한 티켓이 저장소마다 이관을 가지고, 변경 집합 참조와 운영 반영 확인이 저장소를 가리킨다.
+
+```mermaid
+erDiagram
+    projects ||--o{ project_repositories : "저장소 여러 개(기본 하나)"
+    github_repositories ||--o{ project_repositories : "여러 프로젝트가 같이 씀"
+    project_repositories ||--o{ project_repository_owners : "저장소 담당자 여러 명"
+    users ||--o{ project_repository_owners : ""
+    tickets ||--o{ github_transfers : "저장소마다 이관 하나"
+    github_repositories ||--o{ change_set_refs : "참조의 저장소"
+    github_repositories ||--o{ deploy_verifications : "저장소별 운영 반영 확인"
+    cycles ||--o{ cycle_releases : "저장소별 운영 반영 근거"
+    github_repositories ||--o{ cycle_releases : ""
+    deployment_records ||--o{ cycle_releases : "근거 배포(같은 저장소)"
+```
+
 ## 6. 뒤 단계에 추가할 영역
 
 각 단계를 시작하기 전에 이 문서 묶음(01~05, 스키마, API 명세)에 그 단계의 테이블과 API를 먼저 쓰고, 그다음에 구현한다. 아래 테이블 이름은 예정이며 그 단계의 설계에서 확정한다. 근거는 [기술 설계서](../TECH-DESIGN.md) §3·§6·§7·§10이다.
@@ -281,3 +299,4 @@ erDiagram
 | M9 ✅ | 장애·지식(테이블 정의서 16장에서 확정) | monitoring_sources, monitoring_events, monitoring_alerts, problems, problem_tickets, problem_tasks, knowledge_articles, knowledge_links | tickets.channel에 `monitoring`. 문서 버전 테이블은 두지 않고 상태·버전 번호와 변경 이력으로 대신한다 |
 | M10 ✅ | 포털·대기열(테이블 정의서 17장에서 확정) | request_type_settings, ticket_views | organizations에 request_config_version. 유형별 기본 팀은 assignment_rules를 쓴다. 일괄 배정은 저장 테이블 없이 티켓 이력에 남긴다 |
 | M11 ✅ | 관계·종료·승인(테이블 정의서 18장에서 확정. 해결 제안은 별도 테이블 없이 해결 상태와 `resolved_at`으로 보고, 무응답 종료 정책은 `resolution_policies`에 둔다) | ticket_relations, ticket_dispositions, resolution_policies, ola_policies, ola_spans, approval_policies, approval_requests | — (ticket_events·알림 종류 확장) |
+| v0.26 | 프로젝트 다중 저장소(테이블 정의서 19장에서 확정) | project_repositories, project_repository_owners, cycle_releases | change_set_refs·deploy_verifications에 repository_id. projects의 저장소·가져오기 컬럼과 cycles의 근거 컬럼은 옮긴 뒤 다음 배포에서 지운다. github_repositories·deployment_records에 복합 유일 제약 |

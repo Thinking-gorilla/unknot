@@ -9,6 +9,7 @@ import { parseInput, uuid } from "../http/input";
 import { sourceOf } from "../security/keys";
 import { queueSummary } from "../services/dashboard";
 import * as projects from "../services/projects";
+import * as repos from "../services/project-repositories";
 import * as ops from "../services/ticket-ops";
 import * as tickets from "../services/tickets";
 
@@ -268,6 +269,16 @@ export const TOOLS: Tool[] = [
     allowed: staffOnly,
     input: projectRef,
     run: (app, actor, input: z.infer<typeof projectRef>) => projects.getProject(app, actor, input.projectId),
+  },
+  {
+    name: "list_project_repositories",
+    scope: "projects:read",
+    title: "프로젝트 저장소 목록",
+    description: "프로젝트에 연결된 GitHub 저장소(FE·BE 등 이름표), 저장소 담당자, 진행 중 이관 수, 마지막 운영 배포를 준다.",
+    readOnly: true,
+    allowed: staffOnly,
+    input: projectRef,
+    run: (app, actor, input: z.infer<typeof projectRef>) => repos.listLinks(app, actor, input.projectId, false),
   },
   {
     name: "list_tasks",

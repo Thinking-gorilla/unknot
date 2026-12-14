@@ -32,9 +32,13 @@ export type TransferView = {
   createdAt: string;
   updatedAt: string;
 };
+export type TransferTarget = { id: string; label: string; fullName: string; isDefault: boolean };
 export type Development = {
   transfer: TransferView | null;
-  history: { id: string; status: string; issueNumber: number | null; createdAt: string }[];
+  /** 저장소별 진행 중·연결 이관(API 명세 23.3). */
+  transfers?: (TransferView & { label: string | null })[];
+  transferTargets?: TransferTarget[];
+  history: { id: string; status: string; issueNumber: number | null; repository?: string | null; createdAt: string }[];
   resolutionPath: "normal" | "pending" | "code_change";
   changeSet: { version: number; items: number; ready: { qa: boolean; deploy: boolean } } | null;
 };
@@ -147,11 +151,11 @@ function reconcileText(transfer: TransferView) {
 /** primary: 이 티켓이 중복이면 대표 티켓(코드·상태 정의서 18.1). 새 이관은 대표에서 한다. */
 export function DevelopmentSection({ ticket, run, reload, primary }: { ticket: DevTicket; run: Run; reload(): Promise<unknown>; primary?: { id: string; number: string } | null }) {
   const dev = ticket.development;
-  const transfer = dev.transfer;
+  const transfers = dev.transfers ?? (dev.transfer && dev.transfer.status !== "not_created" && dev.transfer.status !== "unlinked" ? [{ ...dev.transfer, label: null }] : []);
+  const targets = dev.transferTargets ?? [];
   const [transferring, setTransferring] = useState(false);
-  const [recovery, setRecovery] = useState<Recovery | null>(null);
   const canTransfer = ticket.can.includes("transfer");
-  const command = (name: string, body?: Record<string, unknown>) => api("POST", `/tickets/${ticket.id}/github-transfers/${transfer!.id}/${RECOVERY_PATHS[name]}`, body ? { body } : {});
+  const pendingReview = transfers.some((t) => t.status === "needs_review");
 
   return (
     <section className="mt-10">
@@ -159,12 +163,12 @@ export function DevelopmentSection({ ticket, run, reload, primary }: { ticket: D
         <h2 className="text-lg font-semibold">개발</h2>
         {canTransfer ? (
           <Button size="md" kind="tertiary" onClick={() => setTransferring(true)}>
-            GitHub 이슈로 이관
+            {transfers.length ? "다른 저장소로 이관" : "GitHub 이슈로 이관"}
           </Button>
         ) : null}
       </div>
 
-      {primary && !transfer ? (
+      {primary && !transfers.length ? (
         <div className="mb-3 border-l-4 border-[#0043ce] bg-[#edf5ff] p-3 text-sm" role="status">
           <p className="font-semibold">중복 티켓입니다. 대표 티켓({primary.number})에서 이관하세요.</p>
           <Link className="cds--link mt-1 inline-block" href={`/ops/tickets/${primary.id}`}>
@@ -180,17 +184,81 @@ export function DevelopmentSection({ ticket, run, reload, primary }: { ticket: D
           hideCloseButton
           title="GitHub 이관이 끝나지 않아 아직 해결할 수 없습니다."
           subtitle={
-            transfer?.status === "needs_review"
+            pendingReview
               ? "확인 필요 상태를 정리하면(대조, 수동 연결, 미생성 확정) 해결할 수 있습니다."
               : "이관이 끝나면 해결할 수 있습니다. 이 화면은 몇 초마다 새로 읽습니다."
           }
         />
       ) : null}
-      {dev.resolutionPath === "code_change" ? <p className="mb-3 text-sm text-[#525252]">코드 변경 티켓입니다. 해결하려면 아래 QA·운영 배포 확인을 채워야 합니다.</p> : null}
+      {dev.resolutionPath === "code_change" ? (
+        <p className="mb-3 text-sm text-[#525252]">
+          코드 변경 티켓입니다. 해결하려면 아래 QA와{transfers.length > 1 ? " 이관한 저장소마다의" : ""} 운영 배포 확인을 채워야 합니다.
+        </p>
+      ) : null}
 
-      {transfer ? (
+      {transfers.length ? (
+        <div className="flex flex-col gap-3">
+          {transfers.map((transfer) => (
+            <TransferCard key={transfer.id} ticketId={ticket.id} transfer={transfer} label={transfer.label} run={run} />
+          ))}
+        </div>
+      ) : (
+        <p className="bg-[#f4f4f4] px-4 py-4 text-sm text-[#525252]">
+          GitHub로 이관하지 않았습니다.{" "}
+          {canTransfer
+            ? "코드 수정이 필요하면 GitHub 이슈로 이관하세요."
+            : !ticket.project
+              ? "이관하려면 먼저 저장소가 연결된 프로젝트에 티켓을 넣으세요."
+              : ticket.status === "resolved" || ticket.status === "closed"
+                ? "해결·종료된 티켓은 이관할 수 없습니다."
+                : "프로젝트에 쓸 수 있는 저장소가 없거나 이 프로젝트의 구성원이 아니어서 이관할 수 없습니다."}
+        </p>
+      )}
+
+      {dev.history.length ? (
+        <div className="mt-3 text-sm">
+          <h3 className="mb-1 font-semibold">이전 이관 {dev.history.length}건</h3>
+          <ul>
+            {dev.history.map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center gap-2 py-1">
+                <Tag size="sm" type={TRANSFER_STATUS_TAGS[row.status] ?? "gray"}>
+                  {TRANSFER_STATUS_NAMES[row.status] ?? row.status}
+                </Tag>
+                {row.repository ? <span className="font-mono text-xs">{row.repository}</span> : null}
+                {row.issueNumber ? <span className="font-mono">#{row.issueNumber}</span> : null}
+                <span className="text-[#6f6f6f]">{dateTime(row.createdAt)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {transferring ? (
+        <TransferModal
+          ticket={ticket}
+          targets={targets}
+          primary={primary ?? null}
+          reload={reload}
+          onClose={() => setTransferring(false)}
+          onDone={(text) => {
+            setTransferring(false);
+            void run(async () => undefined, text);
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+/** 저장소 하나의 이관 카드. 복구 명령은 카드마다 따로 연다. */
+function TransferCard({ ticketId, transfer, label, run }: { ticketId: string; transfer: TransferView; label: string | null; run: Run }) {
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
+  const command = (name: string, body?: Record<string, unknown>) => api("POST", `/tickets/${ticketId}/github-transfers/${transfer.id}/${RECOVERY_PATHS[name]}`, body ? { body } : {});
+  return (
+    <>
         <div className="border border-[#e0e0e0] p-4">
           <div className="flex flex-wrap items-center gap-2">
+            {label ? <span className="font-semibold">{label}</span> : null}
             <Tag type={TRANSFER_STATUS_TAGS[transfer.status] ?? "gray"}>{TRANSFER_STATUS_NAMES[transfer.status] ?? transfer.status}</Tag>
             <span className="font-mono text-sm">{transfer.repository.fullName}</span>
             {transfer.issue ? (
@@ -286,50 +354,8 @@ export function DevelopmentSection({ ticket, run, reload, primary }: { ticket: D
             </div>
           ) : null}
         </div>
-      ) : (
-        <p className="bg-[#f4f4f4] px-4 py-4 text-sm text-[#525252]">
-          GitHub로 이관하지 않았습니다.{" "}
-          {canTransfer
-            ? "코드 수정이 필요하면 GitHub 이슈로 이관하세요."
-            : !ticket.project
-              ? "이관하려면 먼저 저장소가 연결된 프로젝트에 티켓을 넣으세요."
-              : ticket.status === "resolved" || ticket.status === "closed"
-                ? "해결·종료된 티켓은 이관할 수 없습니다."
-                : "프로젝트에 쓸 수 있는 저장소가 없거나 이 프로젝트의 구성원이 아니어서 이관할 수 없습니다."}
-        </p>
-      )}
-
-      {dev.history.length ? (
-        <div className="mt-3 text-sm">
-          <h3 className="mb-1 font-semibold">이전 이관 {dev.history.length}건</h3>
-          <ul>
-            {dev.history.map((row) => (
-              <li key={row.id} className="flex flex-wrap items-center gap-2 py-1">
-                <Tag size="sm" type={TRANSFER_STATUS_TAGS[row.status] ?? "gray"}>
-                  {TRANSFER_STATUS_NAMES[row.status] ?? row.status}
-                </Tag>
-                {row.issueNumber ? <span className="font-mono">#{row.issueNumber}</span> : null}
-                <span className="text-[#6f6f6f]">{dateTime(row.createdAt)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-
-      {transferring ? (
-        <TransferModal
-          ticket={ticket}
-          primary={primary ?? null}
-          reload={reload}
-          onClose={() => setTransferring(false)}
-          onDone={(text) => {
-            setTransferring(false);
-            void run(async () => undefined, text);
-          }}
-        />
-      ) : null}
-      {transfer && recovery ? <RecoveryModal key={recovery} name={recovery} transfer={transfer} onClose={() => setRecovery(null)} submit={(body, done) => run(async () => void (await command(recovery, body)), done)} /> : null}
-    </section>
+      {recovery ? <RecoveryModal key={recovery} name={recovery} transfer={transfer} onClose={() => setRecovery(null)} submit={(body, done) => run(async () => void (await command(recovery, body)), done)} /> : null}
+    </>
   );
 }
 
@@ -395,12 +421,14 @@ type Note = { kind: "error" | "warning"; text: string };
  */
 function TransferModal({
   ticket,
+  targets,
   primary,
   reload,
   onClose,
   onDone,
 }: {
   ticket: DevTicket;
+  targets: TransferTarget[];
   primary: { id: string; number: string } | null;
   reload(): Promise<unknown>;
   onClose(): void;
@@ -410,6 +438,8 @@ function TransferModal({
     failure instanceof ApiFailure && failure.code === "USE_PRIMARY_TICKET" ? `중복 티켓입니다. 대표 티켓${primary ? `(${primary.number})` : ""}에서 이관하세요.` : failureLine(failure);
   const [title, setTitle] = useState(ticket.title.slice(0, 256));
   const [summary, setSummary] = useState("");
+  // 기본 저장소가 골라져 있다. 이미 이관한 저장소·쓸 수 없는 저장소는 목록에 없다(API 명세 23.3).
+  const [target, setTarget] = useState((targets.find((t) => t.isDefault) ?? targets[0])?.id ?? "");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
@@ -419,7 +449,7 @@ function TransferModal({
     setBusy(true);
     setNote(null);
     try {
-      setPreview(await api<Preview>("POST", `/tickets/${ticket.id}/github-transfers/preview`, { body: { expectedVersion: ticket.version, title: title.trim(), summary: summary.trim() } }));
+      setPreview(await api<Preview>("POST", `/tickets/${ticket.id}/github-transfers/preview`, { body: { expectedVersion: ticket.version, title: title.trim(), summary: summary.trim(), ...(target ? { repositoryId: target } : {}) } }));
     } catch (failure) {
       if (isConflict(failure)) {
         await reload();
@@ -494,6 +524,17 @@ function TransferModal({
             <p className="text-sm">
               티켓 내용 중 GitHub에 보낼 것만 고릅니다. 버그면 재현 절차·기대 결과·환경, 개선이면 기대 결과·완료 기준이 함께 들어갑니다. 다음 단계에서 보낼 본문을 그대로 확인합니다.
             </p>
+            {targets.length > 1 ? (
+              <Select id="transfer-repo" labelText="대상 저장소" helperText="이미 이관한 저장소와 지금 쓸 수 없는 저장소는 고를 수 없습니다." value={target} onChange={(e) => setTarget(e.target.value)}>
+                {targets.map((t) => (
+                  <SelectItem key={t.id} value={t.id} text={`${t.label} · ${t.fullName}${t.isDefault ? " (기본)" : ""}`} />
+                ))}
+              </Select>
+            ) : targets.length === 1 ? (
+              <p className="text-sm">
+                대상 저장소 <span className="font-semibold">{targets[0].label}</span> <span className="font-mono text-xs">{targets[0].fullName}</span>
+              </p>
+            ) : null}
             <TextInput id="transfer-title" labelText="이슈 제목" maxLength={256} value={title} onChange={(e) => setTitle(e.target.value)} />
             <TextArea
               id="transfer-summary"
@@ -518,14 +559,19 @@ type QaView = {
   id: string;
   result: string;
   changeSetVersion: number;
-  changeSet: { pullRequests: { number: number; mergeCommitSha: string | null }[]; refs: { kind: string; reference: string }[] } | null;
+  changeSet: {
+    pullRequests: { number: number; mergeCommitSha: string | null; repository?: { id: string; fullName: string } }[];
+    refs: { kind: string; reference: string; repository?: { id: string; fullName: string } }[];
+  } | null;
   note: string;
   evidenceUrl: string | null;
   recordedBy: { name: string };
   recordedAt: string;
   current: boolean;
 };
+type RepoRef = { id: string; label: string; fullName: string };
 type VerificationView = {
+  repository?: RepoRef;
   id: string;
   qaResultId: string;
   source: string;
@@ -542,15 +588,25 @@ type VerificationView = {
 type ChangeSet = {
   resolutionPath: string;
   version: number;
-  pullRequests: { number: number; title: string; url: string; mergedAt: string | null; mergeCommitSha: string | null; excluded: { at: string; by: { name: string }; reason: string | null } | null }[];
-  refs: { id: string; kind: string; reference: string; reason: string; addedBy: { name: string }; createdAt: string }[];
+  pullRequests: {
+    repository: RepoRef;
+    number: number;
+    title: string;
+    url: string;
+    mergedAt: string | null;
+    mergeCommitSha: string | null;
+    excluded: { at: string; by: { name: string }; reason: string | null } | null;
+  }[];
+  refs: { repository: RepoRef; id: string; kind: string; reference: string; reason: string; addedBy: { name: string }; createdAt: string }[];
   items: number;
   qa: QaView | null;
   verification: VerificationView | null;
+  /** 변경 저장소마다 최신 QA를 가리키는 마지막 확인(API 명세 23.3). */
+  repositories: (RepoRef & { verification: VerificationView | null; deployed: boolean })[];
   ready: { qa: boolean; deploy: boolean };
   can: string[];
 };
-type Dialog = { kind: "reference" } | { kind: "qa" } | { kind: "deploy" } | { kind: "exclude"; prNumber: number };
+type Dialog = { kind: "reference" } | { kind: "qa" } | { kind: "deploy"; repository: RepoRef } | { kind: "exclude"; prNumber: number; repository: RepoRef };
 
 const REF_KIND_NAMES: Record<string, string> = { commit: "커밋", release: "릴리스" };
 const isHttp = (value: string) => /^https?:\/\/\S+$/i.test(value.trim());
@@ -606,8 +662,13 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
   const can = set.can;
   const open = can.includes("add_reference");
   const qa = set.qa;
-  const verification = set.verification;
   const missing = missingOf(set.ready);
+  // 참조를 더할 수 있는 저장소: 티켓의 연결 이관 저장소(코드·상태 정의서 19.4).
+  const linkedRepos: RepoRef[] = (ticket.development.transfers ?? [])
+    .filter((t) => t.status === "linked")
+    .map((t) => ({ id: t.repository.id, label: t.label ?? t.repository.fullName, fullName: t.repository.fullName }));
+  const multi = new Set([...set.pullRequests.map((p) => p.repository.id), ...set.refs.map((r) => r.repository.id), ...linkedRepos.map((r) => r.id)]).size > 1;
+  const missingRepos = set.ready.qa ? set.repositories.filter((r) => !r.deployed).map((r) => r.label) : [];
   // 수동 입력은 QA 기록자가 아닌 사람만, 배포 기록 근거는 QA 기록자도 할 수 있다(코드·상태 정의서 15.5).
   const projectId = ticket.project?.id ?? null;
   const manualAllowed = can.includes("verify_deploy");
@@ -633,7 +694,7 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
       </div>
       <p className="mb-3 text-sm text-[#525252]">
         변경 집합 버전 {set.version} · 항목 {set.items}건.{" "}
-        {set.ready.deploy ? "해결 조건을 채웠습니다." : `해결하려면 ${missingText(missing)}이 필요합니다.`} 변경 집합이 바뀌면 버전이 오르고 QA와 운영 반영 확인을 다시 해야 합니다.
+        {set.ready.deploy ? "해결 조건을 채웠습니다." : `해결하려면 ${missingText(missing)}${missingRepos.length ? `(${missingRepos.join(", ")})` : ""}이 필요합니다.`} 변경 집합이 바뀌면 버전이 오르고 QA와 운영 반영 확인을 다시 해야 합니다.
       </p>
       {!open ? <p className="mb-3 text-sm text-[#525252]">해결·종료된 티켓은 기록을 바꿀 수 없습니다. 다시 열면 새 버전으로 다시 확인합니다.</p> : null}
 
@@ -651,7 +712,12 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
         ) : (
           <ul className="text-sm">
             {set.pullRequests.map((pull) => (
-              <li key={pull.number} className="flex flex-wrap items-center gap-2 border-b border-[#e0e0e0] py-1.5">
+              <li key={`${pull.repository.id}-${pull.number}`} className="flex flex-wrap items-center gap-2 border-b border-[#e0e0e0] py-1.5">
+                {multi ? (
+                  <Tag size="sm" type="cool-gray" title={pull.repository.fullName}>
+                    {pull.repository.label}
+                  </Tag>
+                ) : null}
                 <span className={pull.excluded ? "text-[#8d8d8d] line-through" : ""}>
                   <ExternalLink href={pull.url}>
                     <span className="font-mono">PR #{pull.number}</span>
@@ -666,7 +732,7 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
                     {pull.excluded.reason ? ` · ${pull.excluded.reason}` : ""}
                   </span>
                 ) : can.includes("exclude_pull_request") ? (
-                  <Button size="sm" kind="ghost" onClick={() => setDialog({ kind: "exclude", prNumber: pull.number })}>
+                  <Button size="sm" kind="ghost" onClick={() => setDialog({ kind: "exclude", prNumber: pull.number, repository: pull.repository })}>
                     제외
                   </Button>
                 ) : null}
@@ -674,6 +740,11 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
             ))}
             {set.refs.map((ref) => (
               <li key={ref.id} className="flex flex-wrap items-center gap-2 border-b border-[#e0e0e0] py-1.5">
+                {multi ? (
+                  <Tag size="sm" type="cool-gray" title={ref.repository.fullName}>
+                    {ref.repository.label}
+                  </Tag>
+                ) : null}
                 <Tag size="sm" type="outline">
                   {REF_KIND_NAMES[ref.kind] ?? ref.kind}
                 </Tag>
@@ -736,50 +807,40 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
         </div>
 
         <div className="border border-[#e0e0e0] p-4">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold">운영 반영 확인</h3>
-            {manualAllowed || recordAllowed || deployBlocked ? (
-              <Button size="sm" kind="tertiary" disabled={!manualAllowed && !recordAllowed} onClick={() => setDialog({ kind: "deploy" })}>
-                운영 반영 확인
-              </Button>
-            ) : null}
+          <div className="mb-2">
+            <h3 className="text-sm font-semibold">운영 반영 확인{set.repositories.length > 1 ? ` · 저장소 ${set.repositories.length}개` : ""}</h3>
+            {set.repositories.length > 1 ? <p className="text-xs text-[#525252]">변경이 들어간 저장소마다 운영 반영을 확인해야 해결할 수 있습니다.</p> : null}
           </div>
           {deployBlocked ? <p className="mb-2 text-xs text-[#525252]">{deployBlocked}</p> : null}
-          {verification ? (
-            <div className="text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <Tag size="sm" type={verification.result === "success" ? "green" : "red"}>
-                  {DEPLOY_RESULT_NAMES[verification.result] ?? verification.result}
-                </Tag>
-                <span className="font-mono">{verification.versionRef}</span>
-                {verification.source === "manual" ? <span className="text-xs text-[#6f6f6f]">수동 확인</span> : <span className="text-xs text-[#6f6f6f]">배포 기록 근거</span>}
-                {verification.rolledBack ? (
-                  <Tag size="sm" type="red">
-                    반영 취소됨
-                  </Tag>
-                ) : null}
-              </div>
-              {verification.rolledBack ? (
-                <p className="mt-1 text-xs text-[#a2191f]">근거로 삼은 배포가 롤백되어 이 확인은 운영 반영 조건을 채우지 않습니다. 다시 배포한 기록으로 확인하세요.</p>
-              ) : null}
-              {verification.result !== "success" ? <p className="mt-1 text-xs text-[#a2191f]">운영 반영이 실패로 기록됐습니다. 다시 확인해 성공을 기록해야 해결할 수 있습니다.</p> : null}
-              <Facts
-                items={[
-                  ["확인 시각", dateTime(verification.verifiedAt)],
-                  ["근거", verification.evidence],
-                  ["사유", verification.reason],
-                  ["기록", `${verification.recordedBy.name} · ${dateTime(verification.createdAt)}`],
-                ]}
-              />
-            </div>
-          ) : (
-            <p className="text-sm text-[#525252]">{qa ? "최신 QA에 대한 확인이 없습니다." : "QA 통과 뒤에 기록합니다."}</p>
-          )}
+          {set.repositories.length === 0 ? <p className="text-sm text-[#525252]">변경 집합이 비어 있습니다.</p> : null}
+          <ul className="flex flex-col gap-3">
+            {set.repositories.map((repo) => (
+              <li key={repo.id} className={set.repositories.length > 1 ? "border-t border-[#e0e0e0] pt-3 first:border-t-0 first:pt-0" : ""}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex flex-wrap items-center gap-2 text-sm">
+                    {set.repositories.length > 1 || multi ? <span className="font-semibold">{repo.label}</span> : null}
+                    <Check ok={repo.deployed}>{repo.deployed ? "반영 확인" : "확인 필요"}</Check>
+                  </span>
+                  {manualAllowed || recordAllowed ? (
+                    <Button size="sm" kind="tertiary" onClick={() => setDialog({ kind: "deploy", repository: repo })}>
+                      운영 반영 확인
+                    </Button>
+                  ) : null}
+                </div>
+                {repo.verification ? (
+                  <VerificationText verification={repo.verification} />
+                ) : (
+                  <p className="mt-1 text-sm text-[#525252]">{qa ? "최신 QA에 대한 확인이 없습니다." : "QA 통과 뒤에 기록합니다."}</p>
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
 
       {dialog?.kind === "reference" ? (
         <ReferenceModal
+          repositories={linkedRepos}
           onClose={() => setDialog(null)}
           onSubmit={(body) => act(() => api("POST", `/tickets/${ticket.id}/change-set/items`, { body: { action: "add_reference", changeSetVersion: set.version, ...body } }), "참조를 더했습니다. QA를 다시 기록해야 합니다.")}
         />
@@ -787,11 +848,15 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
       {dialog?.kind === "exclude" ? (
         <ExcludeModal
           prNumber={dialog.prNumber}
+          label={multi ? dialog.repository.label : null}
           onClose={() => setDialog(null)}
           onSubmit={(reason) =>
             act(
-              () => api("POST", `/tickets/${ticket.id}/change-set/items`, { body: { action: "exclude_pull_request", changeSetVersion: set.version, prNumber: dialog.prNumber, reason } }),
-              `PR #${dialog.prNumber}을 변경 집합에서 뺐습니다. QA를 다시 기록해야 합니다.`,
+              () =>
+                api("POST", `/tickets/${ticket.id}/change-set/items`, {
+                  body: { action: "exclude_pull_request", changeSetVersion: set.version, prNumber: dialog.prNumber, repositoryId: dialog.repository.id, reason },
+                }),
+              `${multi ? `${dialog.repository.label} ` : ""}PR #${dialog.prNumber}을 변경 집합에서 뺐습니다. QA를 다시 기록해야 합니다.`,
             )
           }
         />
@@ -806,20 +871,21 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
       {dialog?.kind === "deploy" && qa ? (
         <DeployModal
           qa={qa}
+          repository={dialog.repository}
           projectId={recordAllowed ? projectId : null}
           manualAllowed={manualAllowed}
           onClose={() => setDialog(null)}
           onSubmit={(body) =>
             act(async () => {
               try {
-                return await api("POST", `/tickets/${ticket.id}/deploy-verifications`, { body: { qaResultId: qa.id, ...body } });
+                return await api("POST", `/tickets/${ticket.id}/deploy-verifications`, { body: { qaResultId: qa.id, ...body, ...("deploymentId" in body ? {} : { repositoryId: dialog.repository.id }) } });
               } catch (failure) {
                 if (failure instanceof ApiFailure && failure.fieldCode("deploymentId")) {
-                  throw new ApiFailure(422, failure.code, "이 배포를 근거로 쓸 수 없습니다. 운영 환경에 성공했고 롤백되지 않았으며, 변경 집합의 PR 병합 커밋이 모두 포함된 QA 기록 뒤의 배포여야 합니다.");
+                  throw new ApiFailure(422, failure.code, "이 배포를 근거로 쓸 수 없습니다. 운영 환경에 성공했고 롤백되지 않았으며, 이 저장소의 PR 병합 커밋이 모두 포함된 QA 기록 뒤의 배포여야 합니다.");
                 }
                 throw failure;
               }
-            }, "운영 반영 확인을 기록했습니다.")
+            }, `${set.repositories.length > 1 ? `${dialog.repository.label} ` : ""}운영 반영 확인을 기록했습니다.`)
           }
         />
       ) : null}
@@ -827,15 +893,68 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
   );
 }
 
-function ReferenceModal({ onClose, onSubmit }: { onClose(): void; onSubmit(body: { kind: string; reference: string; reason: string }): Promise<boolean> }) {
+/** 저장소 하나의 마지막 운영 반영 확인. */
+function VerificationText({ verification }: { verification: VerificationView }) {
+  return (
+    <div className="mt-1 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <Tag size="sm" type={verification.result === "success" ? "green" : "red"}>
+          {DEPLOY_RESULT_NAMES[verification.result] ?? verification.result}
+        </Tag>
+        <span className="font-mono">{verification.versionRef}</span>
+        {verification.source === "manual" ? <span className="text-xs text-[#6f6f6f]">수동 확인</span> : <span className="text-xs text-[#6f6f6f]">배포 기록 근거</span>}
+        {verification.rolledBack ? (
+          <Tag size="sm" type="red">
+            반영 취소됨
+          </Tag>
+        ) : null}
+      </div>
+      {verification.rolledBack ? <p className="mt-1 text-xs text-[#a2191f]">근거로 삼은 배포가 롤백되어 이 확인은 운영 반영 조건을 채우지 않습니다. 다시 배포한 기록으로 확인하세요.</p> : null}
+      {verification.result !== "success" ? <p className="mt-1 text-xs text-[#a2191f]">운영 반영이 실패로 기록됐습니다. 다시 확인해 성공을 기록해야 해결할 수 있습니다.</p> : null}
+      <Facts
+        items={[
+          ["확인 시각", dateTime(verification.verifiedAt)],
+          ["근거", verification.evidence],
+          ["사유", verification.reason],
+          ["기록", `${verification.recordedBy.name} · ${dateTime(verification.createdAt)}`],
+        ]}
+      />
+    </div>
+  );
+}
+
+function ReferenceModal({
+  repositories,
+  onClose,
+  onSubmit,
+}: {
+  repositories: RepoRef[];
+  onClose(): void;
+  onSubmit(body: { kind: string; reference: string; reason: string; repositoryId?: string }): Promise<boolean>;
+}) {
+  const [repositoryId, setRepositoryId] = useState(repositories.length === 1 ? repositories[0].id : "");
   const [kind, setKind] = useState("commit");
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
   const value = kind === "commit" ? reference.trim().toLowerCase() : reference.trim();
   const badCommit = kind === "commit" && !!value && !/^[0-9a-f]{7,40}$/.test(value);
   return (
-    <FormModal heading="변경 집합에 참조 더하기" submitText="더하기" disabled={!value || badCommit || !reason.trim()} onClose={onClose} onSubmit={() => onSubmit({ kind, reference: value, reason: reason.trim() })}>
+    <FormModal
+      heading="변경 집합에 참조 더하기"
+      submitText="더하기"
+      disabled={!value || badCommit || !reason.trim() || (repositories.length > 1 && !repositoryId)}
+      onClose={onClose}
+      onSubmit={() => onSubmit({ kind, reference: value, reason: reason.trim(), ...(repositoryId ? { repositoryId } : {}) })}
+    >
       <p className="text-sm">PR 없이 반영한 커밋이나 릴리스를 변경 집합에 넣습니다. 더하면 버전이 올라 QA와 운영 반영 확인을 다시 해야 합니다.</p>
+      {repositories.length > 1 ? (
+        <Select id="ref-repo" labelText="저장소" helperText="이 티켓을 이관한 저장소 가운데 고릅니다. 그 저장소의 운영 반영 확인이 필요해집니다." value={repositoryId} onChange={(e) => setRepositoryId(e.target.value)}>
+          <SelectItem value="" text="고르세요" />
+          {repositories.map((repo) => (
+            <SelectItem key={repo.id} value={repo.id} text={`${repo.label} · ${repo.fullName}`} />
+          ))}
+        </Select>
+      ) : null}
       <Select id="ref-kind" labelText="종류" value={kind} onChange={(e) => setKind(e.target.value)}>
         <SelectItem value="commit" text="커밋" />
         <SelectItem value="release" text="릴리스" />
@@ -855,10 +974,10 @@ function ReferenceModal({ onClose, onSubmit }: { onClose(): void; onSubmit(body:
   );
 }
 
-function ExcludeModal({ prNumber, onClose, onSubmit }: { prNumber: number; onClose(): void; onSubmit(reason: string): Promise<boolean> }) {
+function ExcludeModal({ prNumber, label, onClose, onSubmit }: { prNumber: number; label: string | null; onClose(): void; onSubmit(reason: string): Promise<boolean> }) {
   const [reason, setReason] = useState("");
   return (
-    <FormModal heading={`PR #${prNumber} 제외`} submitText="제외" danger disabled={!reason.trim()} onClose={onClose} onSubmit={() => onSubmit(reason.trim())}>
+    <FormModal heading={`${label ? `${label} ` : ""}PR #${prNumber} 제외`} submitText="제외" danger disabled={!reason.trim()} onClose={onClose} onSubmit={() => onSubmit(reason.trim())}>
       <p className="text-sm">이 티켓과 상관없는 병합 PR을 변경 집합에서 뺍니다. 목록에는 줄을 그어 남고, 버전이 올라 QA와 운영 반영 확인을 다시 해야 합니다.</p>
       <TextArea id="exclude-reason" labelText="사유" helperText="변경 이력에 남습니다." rows={3} maxCount={500} enableCounter value={reason} onChange={(e) => setReason(e.target.value)} />
     </FormModal>
@@ -907,7 +1026,21 @@ type Candidate = { id: string; kind: string; environment: string | null; isProdu
  * 운영 반영 확인. 저장소 배포 기록을 고르는 방식(API 명세 19.3)과 직접 입력(M4)이 있다.
  * 직접 입력은 QA를 기록한 사람이 할 수 없고, 배포 기록은 누구나(쓰기 권한자) 고를 수 있다.
  */
-function DeployModal({ qa, projectId, manualAllowed, onClose, onSubmit }: { qa: QaView; projectId: string | null; manualAllowed: boolean; onClose(): void; onSubmit(body: DeployBody): Promise<boolean> }) {
+function DeployModal({
+  qa,
+  repository,
+  projectId,
+  manualAllowed,
+  onClose,
+  onSubmit,
+}: {
+  qa: QaView;
+  repository: RepoRef;
+  projectId: string | null;
+  manualAllowed: boolean;
+  onClose(): void;
+  onSubmit(body: DeployBody): Promise<boolean>;
+}) {
   // 창을 연 시각. 확인 시각의 기본값이자 상한이다(서버는 보낸 시각 기준으로 다시 확인한다).
   const [opened] = useState(() => new Date());
   const [mode, setMode] = useState<"record" | "manual">(projectId ? "record" : "manual");
@@ -922,21 +1055,21 @@ function DeployModal({ qa, projectId, manualAllowed, onClose, onSubmit }: { qa: 
   useEffect(() => {
     if (!projectId) return;
     // 운영·성공·롤백되지 않았고 QA 기록 뒤의 배포만 근거가 된다(코드·상태 정의서 15.5).
-    api<{ items: Candidate[] }>("GET", `/projects/${projectId}/deployments?kind=deployment&result=success&limit=100`).then(
+    api<{ items: Candidate[] }>("GET", `/projects/${projectId}/deployments?kind=deployment&result=success&repository=${encodeURIComponent(repository.id)}&limit=100`).then(
       (page) =>
         setCandidates(
           page.items.filter((r) => r.kind === "deployment" && r.result === "success" && r.isProduction && !r.rolledBackAt && new Date(r.occurredAt).getTime() >= new Date(qa.recordedAt).getTime()),
         ),
       (failure) => setLoadError(failureLine(failure)),
     );
-  }, [projectId, qa.recordedAt]);
+  }, [projectId, qa.recordedAt, repository.id]);
 
   const manualBlocked = mode === "manual" && !manualAllowed;
   const disabled =
     !form.reason.trim() || manualBlocked || (mode === "record" ? !choice : !form.versionRef.trim() || !form.evidence.trim() || badTime);
   return (
     <FormModal
-      heading="운영 반영 확인"
+      heading={`운영 반영 확인 · ${repository.label}`}
       submitText="기록"
       disabled={disabled}
       onClose={onClose}
@@ -949,7 +1082,7 @@ function DeployModal({ qa, projectId, manualAllowed, onClose, onSubmit }: { qa: 
       }
     >
       <p className="text-sm">
-        {qa.recordedBy.name}님이 {dateTime(qa.recordedAt)}에 기록한 QA 통과(버전 {qa.changeSetVersion})가 운영에 반영됐는지 기록합니다.
+        {qa.recordedBy.name}님이 {dateTime(qa.recordedAt)}에 기록한 QA 통과(버전 {qa.changeSetVersion})가 <span className="font-mono">{repository.fullName}</span>의 운영에 반영됐는지 기록합니다.
       </p>
       {projectId ? (
         <RadioButtonGroup legendText="근거" name="deploy-mode" valueSelected={mode} onChange={(value) => setMode(value === "manual" ? "manual" : "record")}>

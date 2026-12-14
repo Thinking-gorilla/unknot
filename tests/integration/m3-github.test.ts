@@ -14,7 +14,7 @@ import { POST as unlink } from "@/app/api/v1/tickets/[ticketId]/github-transfers
 import { GET as setup } from "@/app/api/v1/integrations/github/setup/route";
 import { POST as createProject } from "@/app/api/v1/projects/route";
 import { GET as getProject } from "@/app/api/v1/projects/[projectId]/route";
-import { PUT as putProjectRepo } from "@/app/api/v1/projects/[projectId]/repository/route";
+import { POST as putProjectRepo } from "@/app/api/v1/projects/[projectId]/repositories/route";
 import { GET as repoOptions } from "@/app/api/v1/projects/repository-options/route";
 import { POST as requestTransfer } from "@/app/api/v1/tickets/[ticketId]/github-transfers/route";
 import { POST as preview } from "@/app/api/v1/tickets/[ticketId]/github-transfers/preview/route";
@@ -170,10 +170,10 @@ describe("설치 연결과 사용 저장소", () => {
   });
 
   it("프로젝트 담당자가 저장소를 고르고, 구성원이 아닌 담당자는 바꿀 수 없다", async () => {
-    expect((await outsider.call(putProjectRepo, "PUT", "/x", { params: { projectId }, body: { repositoryId: repoId } })).status).toBe(403);
-    const saved = await agent.call(putProjectRepo, "PUT", "/x", { params: { projectId }, body: { repositoryId: repoId } });
-    expect(saved.status).toBe(200);
-    expect(saved.body.repository).toEqual({ id: repoId, fullName: REPO, usable: true });
+    expect((await outsider.call(putProjectRepo, "POST", "/x", { params: { projectId }, body: { repositoryId: repoId } })).status).toBe(403);
+    const saved = await agent.call(putProjectRepo, "POST", "/x", { params: { projectId }, body: { repositoryId: repoId } });
+    expect(saved.status).toBe(201);
+    expect(saved.body).toMatchObject({ repository: { id: repoId, fullName: REPO, isPrivate: true }, isDefault: true, usable: true, owners: [] });
   });
 });
 
@@ -182,7 +182,14 @@ describe("이관", () => {
     const ticket = await projectTicket();
     const before = await detail(agent, ticket.id);
     expect(before.body.can).toContain("transfer");
-    expect(before.body.development).toEqual({ transfer: null, history: [], resolutionPath: "normal", changeSet: null });
+    expect(before.body.development).toEqual({
+      transfer: null,
+      transfers: [],
+      transferTargets: [{ id: repoId, label: expect.any(String), fullName: REPO, isDefault: true }],
+      history: [],
+      resolutionPath: "normal",
+      changeSet: null,
+    });
     expect((await outsider.call(preview, "POST", "/x", { params: { ticketId: ticket.id }, body: { expectedVersion: ticket.version, title: "x", summary: "y" } })).status).toBe(403);
 
     const { preview: p, reply } = await transfer(ticket);

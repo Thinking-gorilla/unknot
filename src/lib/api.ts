@@ -13,6 +13,10 @@ export class ApiFailure extends Error {
     readonly fields: FieldError[] = [],
     readonly retryAt: string | null = null,
     readonly missing: string[] = [],
+    /** VERIFICATION_REQUIRED: 운영 반영 확인이 빠진 저장소 이름표(API 명세 23.3). */
+    readonly repositories: string[] = [],
+    /** REPOSITORY_BUSY: 빼기를 막는 건수(API 명세 23.1). */
+    readonly blocking: { transfers: number; taskIssues: number } | null = null,
   ) {
     super(message);
   }
@@ -43,7 +47,7 @@ export async function api<T = unknown>(method: string, path: string, options: Op
   const data = await response.json().catch(() => null);
   if (response.ok) return data as T;
   const error = data?.error ?? {};
-  const failure = new ApiFailure(response.status, error.code ?? "UNKNOWN", error.message ?? "요청을 처리하지 못했습니다.", error.fields ?? [], error.retryAt ?? null, error.missing ?? []);
+  const failure = new ApiFailure(response.status, error.code ?? "UNKNOWN", error.message ?? "요청을 처리하지 못했습니다.", error.fields ?? [], error.retryAt ?? null, error.missing ?? [], error.repositories ?? [], error.blocking ?? null);
   if (options.redirectOnAuth !== false && typeof window !== "undefined" && failure.code === "AUTH_REQUIRED") {
     reloadTo(`/login?next=${encodeURIComponent(window.location.pathname)}`);
   }
@@ -122,6 +126,8 @@ export const NOTIFICATION_NAMES: Record<string, string> = {
   sla_breached: "SLA 기한 초과",
   approval_requested: "사전 승인 요청",
   approval_decided: "사전 승인 결과",
+  repository_assigned: "저장소 담당 지정",
+  repository_deployment: "담당 저장소 운영 배포",
 };
 
 /** 오늘 날짜(YYYY-MM-DD, 브라우저 시간대). */

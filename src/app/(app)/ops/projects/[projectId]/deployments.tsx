@@ -23,8 +23,9 @@ export type DeploymentRecord = {
   occurredAt: string;
   rolledBackAt: string | null;
 };
-export type ProjectRecord = DeploymentRecord & { designatedCycles: { id: string; number: number }[] };
-export type CycleRelease = { deployment: DeploymentRecord; setBy: { name: string }; setAt: string | null; valid: boolean } | null;
+export type RepoRef = { id: string; label: string; fullName: string };
+export type ProjectRecord = DeploymentRecord & { repository: RepoRef & { removed: boolean }; designatedCycles: { id: string; number: number }[] };
+export type CycleRelease = { repository?: RepoRef; deployment: DeploymentRecord; setBy: { name: string }; setAt: string | null; valid: boolean } | null;
 type Page = { items: ProjectRecord[]; nextCursor: string | null };
 type Run = (action: () => Promise<unknown>, done: string | ((result: unknown) => string)) => Promise<boolean>;
 
@@ -86,9 +87,13 @@ const pathOf = (projectId: string, filters: Record<string, string>, cursor?: str
 
 // ── 배포 이력(F-24, API 명세 19.4) ──────────────────────────────
 
-/** 프로젝트 저장소의 릴리스·배포·롤백·승인 기록. 저장소가 없으면 안내만 한다. */
-export function DeploymentHistory({ projectId, repository }: { projectId: string; repository: { fullName: string } | null }) {
-  const [filters, setFilters] = useState({ kind: "", result: "", environment: "" });
+/**
+ * 프로젝트 저장소들의 릴리스·배포·롤백·승인 기록(API 명세 23.2). 저장소가 없으면 안내만 한다.
+ * fixed 를 주면 그 저장소만 보여 주고 저장소 거르기·이름표 열을 숨긴다(SCR-48).
+ */
+export function DeploymentHistory({ projectId, repositories, fixed }: { projectId: string; repositories: RepoRef[]; fixed?: RepoRef }) {
+  const [filters, setFilters] = useState({ kind: "", result: "", environment: "", repository: fixed?.id ?? "" });
+  const repository = repositories.length ? repositories : null;
   const [environment, setEnvironment] = useState("");
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState("");
@@ -133,9 +138,19 @@ export function DeploymentHistory({ projectId, repository }: { projectId: string
   return (
     <div>
       <p className="mb-3 text-sm text-[#525252]">
-        <span className="font-mono">{repository.fullName}</span>에서 GitHub이 알려 준 기록입니다. unknot은 배포를 실행하거나 승인하지 않습니다. 운영 환경은 GitHub의 운영 표시나 환경 이름(production·prod·live)으로 판단합니다.
+        {fixed ? <span className="font-mono">{fixed.fullName}</span> : "연결한 저장소"}에서 GitHub이 알려 준 기록입니다. unknot은 배포를 실행하거나 승인하지 않습니다. 운영 환경은 GitHub의 운영 표시나 환경 이름(production·prod·live)으로 판단합니다.
       </p>
       <div className="mb-4 flex flex-wrap items-end gap-4">
+        {fixed ? null : (
+          <div className="w-44">
+            <Select id="dep-repo" labelText="저장소" size="md" value={filters.repository} onChange={(e) => change({ repository: e.target.value })}>
+              <SelectItem value="" text="전체" />
+              {repositories.map((repo) => (
+                <SelectItem key={repo.id} value={repo.id} text={`${repo.label} · ${repo.fullName}`} />
+              ))}
+            </Select>
+          </div>
+        )}
         <div className="w-40">
           <Select id="dep-kind" labelText="종류" size="md" value={filters.kind} onChange={(e) => change({ kind: e.target.value })}>
             <SelectItem value="" text="전체" />
@@ -172,7 +187,7 @@ export function DeploymentHistory({ projectId, repository }: { projectId: string
         error ? null : <SkeletonText paragraph lineCount={4} />
       ) : page.items.length === 0 ? (
         <p className="bg-[#f4f4f4] px-4 py-6 text-center text-sm text-[#525252]">
-          {filters.kind || filters.result || filters.environment ? "조건에 맞는 기록이 없습니다." : "아직 받은 기록이 없습니다. GitHub에서 배포하거나 릴리스를 게시하면 여기에 나타납니다."}
+          {filters.kind || filters.result || filters.environment || (!fixed && filters.repository) ? "조건에 맞는 기록이 없습니다." : "아직 받은 기록이 없습니다. GitHub에서 배포하거나 릴리스를 게시하면 여기에 나타납니다."}
         </p>
       ) : (
         <>
@@ -180,6 +195,7 @@ export function DeploymentHistory({ projectId, repository }: { projectId: string
             <Table size="md" aria-label="배포 이력">
               <TableHead>
                 <TableRow>
+                  {fixed ? null : <TableHeader>저장소</TableHeader>}
                   <TableHeader>종류</TableHeader>
                   <TableHeader>환경</TableHeader>
                   <TableHeader>결과</TableHeader>
@@ -193,6 +209,12 @@ export function DeploymentHistory({ projectId, repository }: { projectId: string
               <TableBody>
                 {page.items.map((record) => (
                   <TableRow key={record.id}>
+                    {fixed ? null : (
+                      <TableCell>
+                        <span title={record.repository.fullName}>{record.repository.label}</span>
+                        {record.repository.removed ? <span className="ml-1 text-xs text-[#6f6f6f]">(뺀 연결)</span> : null}
+                      </TableCell>
+                    )}
                     <TableCell>{DEPLOYMENT_KIND_NAMES[record.kind] ?? record.kind}</TableCell>
                     <TableCell>
                       <EnvironmentText record={record} />
@@ -230,6 +252,7 @@ export function DeploymentHistory({ projectId, repository }: { projectId: string
 /** 진행 중 주기에 운영·성공·롤백되지 않은 배포 하나를 근거로 지정한다. */
 export function ReleaseModal({
   projectId,
+  repository,
   cycleNumber,
   current,
   referenceOnly,
@@ -237,6 +260,7 @@ export function ReleaseModal({
   onSubmit,
 }: {
   projectId: string;
+  repository: RepoRef;
   cycleNumber: number;
   current: string | null;
   referenceOnly: boolean;
@@ -248,16 +272,16 @@ export function ReleaseModal({
   const [choice, setChoice] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    api<Page>("GET", pathOf(projectId, { kind: "deployment", result: "success", limit: "100" })).then(
+    api<Page>("GET", pathOf(projectId, { kind: "deployment", result: "success", repository: repository.id, limit: "100" })).then(
       (page) => setItems(page.items.filter(isReleaseCandidate)),
       (failure) => setError(failureText(failure)),
     );
-  }, [projectId]);
+  }, [projectId, repository.id]);
   return (
     <Modal
       open
       size="md"
-      modalHeading={`주기 ${cycleNumber} 운영 반영 근거 지정`}
+      modalHeading={`주기 ${cycleNumber} 운영 반영 근거 지정 · ${repository.label}`}
       primaryButtonText="지정"
       secondaryButtonText="취소"
       primaryButtonDisabled={busy || !choice || choice === current}
@@ -271,7 +295,7 @@ export function ReleaseModal({
     >
       <div className="flex flex-col gap-4">
         <p className="text-sm">
-          이 프로젝트 저장소의 <strong>운영 환경</strong>에 <strong>성공</strong>했고 <strong>롤백되지 않은</strong> 배포만 고를 수 있습니다. 나중에 그 배포가 롤백되면 지정이 무효가 되어 운영 반영 단계로 돌아갑니다.
+          <span className="font-mono">{repository.fullName}</span>의 <strong>운영 환경</strong>에 <strong>성공</strong>했고 <strong>롤백되지 않은</strong> 배포만 고를 수 있습니다. 나중에 그 배포가 롤백되면 지정이 무효가 되어 운영 반영 단계로 돌아갑니다.
         </p>
         {referenceOnly ? (
           <InlineNotification kind="info" lowContrast hideCloseButton title="참고 기록으로만 남습니다." subtitle="이 주기에는 코드 변경 티켓이 있어 운영 반영은 티켓마다의 운영 반영 확인으로 판단합니다." />
@@ -318,30 +342,17 @@ export function ReleaseText({ release }: { release: CycleRelease }) {
 
 // ── 프로젝트 GitHub 연동 설정(API 명세 19.1) ────────────────────
 
-type GithubProject = {
-  id: string;
-  canWrite: boolean;
-  githubProjectId: string | null;
-  issueImport: { mode: string; value: string | null };
-  repository: { fullName: string; usable: boolean } | null;
-};
+type GithubProject = { id: string; canWrite: boolean; githubProjectId: string | null };
 
-/** GitHub Project 지정과 이슈 가져오기 범위. 프로젝트 쓰기 권한자만 바꾼다. */
+/** GitHub Project 지정. 프로젝트 쓰기 권한자만 바꾼다. 이슈 가져오기는 저장소 화면(SCR-48)에서 저장소마다 정한다. */
 export function GithubSettings({ project, run }: { project: GithubProject; run: Run }) {
   const [projectInput, setProjectInput] = useState(project.githubProjectId ?? "");
-  const [mode, setMode] = useState(project.issueImport.mode);
-  const [value, setValue] = useState(project.issueImport.value ?? "");
-  const [busy, setBusy] = useState<"" | "project" | "import">("");
-  const [valueError, setValueError] = useState("");
+  const [busy, setBusy] = useState(false);
   const editable = project.canWrite;
-  const repoUsable = !!project.repository?.usable;
   const projectChanged = projectInput.trim() !== (project.githubProjectId ?? "");
-  const importChanged = mode !== project.issueImport.mode || (mode !== "off" && value.trim() !== (project.issueImport.value ?? ""));
-  const importBlocked = mode !== "off" && !repoUsable;
-  const current = project.issueImport;
 
   const saveProject = async () => {
-    setBusy("project");
+    setBusy(true);
     const next = projectInput.trim() || null;
     await run(
       () => api("PUT", `/projects/${project.id}/github-project`, { body: { githubProjectId: next } }),
@@ -350,108 +361,132 @@ export function GithubSettings({ project, run }: { project: GithubProject; run: 
         return next ? `GitHub Project를 지정했습니다. 이미 연결된 이관 ${queued}건 등록 대기.` : "GitHub Project 지정을 풀었습니다. 이미 등록한 항목은 GitHub에 그대로 남습니다.";
       },
     );
-    setBusy("");
+    setBusy(false);
   };
-  const saveImport = async () => {
+
+  return (
+    <section className="mt-6 border border-[#e0e0e0] p-4">
+      <h2 className="mb-1 text-sm font-semibold">GitHub Project</h2>
+      <p className="mb-3 text-xs text-[#525252]">
+        지정하면 이 프로젝트 티켓의 이관이 GitHub 이슈와 연결될 때 그 이슈를 Project에 등록합니다. 저장소가 여럿이어도 Project는 하나입니다. 지정할 때 이미 연결된 이관도 등록하고, 실패했던 등록은 다시 시도합니다.
+      </p>
+      {editable ? (
+        <div className="max-w-xl">
+          <div className="flex items-end gap-2">
+            <div className="flex-1">
+              <TextInput id="gh-project-id" labelText="Project ID" maxLength={100} placeholder="PVT_…" value={projectInput} onChange={(e) => setProjectInput(e.target.value)} />
+            </div>
+            <Button size="md" kind="tertiary" disabled={busy || !projectChanged} onClick={() => void saveProject()}>
+              저장
+            </Button>
+          </div>
+          <p className="mt-1 text-xs text-[#6f6f6f]">Project의 노드 ID(PVT_로 시작). 비우고 저장하면 지정을 풉니다.</p>
+        </div>
+      ) : (
+        <p className="break-all font-mono text-sm">{project.githubProjectId ?? "지정 안 함"}</p>
+      )}
+    </section>
+  );
+}
+
+/** 저장소 연결 하나의 이슈 가져오기 범위(API 명세 23.1). 관리자·프로젝트 담당자·그 저장소의 담당자가 바꾼다. */
+export function IssueImportSettings({
+  projectId,
+  repository,
+  current,
+  editable,
+  usable,
+  run,
+}: {
+  projectId: string;
+  repository: RepoRef;
+  current: { mode: string; value: string | null };
+  editable: boolean;
+  usable: boolean;
+  run: Run;
+}) {
+  const [mode, setMode] = useState(current.mode);
+  const [value, setValue] = useState(current.value ?? "");
+  const [busy, setBusy] = useState(false);
+  const [valueError, setValueError] = useState("");
+  const changed = mode !== current.mode || (mode !== "off" && value.trim() !== (current.value ?? ""));
+  const blocked = mode !== "off" && !usable;
+
+  const save = async () => {
     setValueError("");
-    setBusy("import");
+    setBusy(true);
     try {
       await run(
         async () => {
           try {
-            await api("PUT", `/projects/${project.id}/issue-import`, { body: mode === "off" ? { mode } : { mode, value: value.trim() } });
+            await api("PUT", `/projects/${projectId}/repositories/${repository.id}/issue-import`, { body: mode === "off" ? { mode } : { mode, value: value.trim() } });
           } catch (failure) {
-            if (failure instanceof ApiFailure && failure.fieldCode("value")) setValueError("가져올 범위를 적어 주세요.");
-            if (failure instanceof ApiFailure && failure.fieldCode("mode") === "NOT_ALLOWED") throw new ApiFailure(422, failure.code, "프로젝트 저장소가 없거나 지금 쓸 수 없어 가져오기를 켤 수 없습니다.");
+            if (failure instanceof ApiFailure && failure.fieldCode("value") === "DUPLICATE") setValueError("같은 저장소를 쓰는 다른 프로젝트가 이미 이 범위로 가져옵니다.");
+            else if (failure instanceof ApiFailure && failure.fieldCode("value")) setValueError("가져올 범위를 적어 주세요.");
+            if (failure instanceof ApiFailure && failure.fieldCode("mode") === "NOT_ALLOWED") throw new ApiFailure(422, failure.code, "저장소를 지금 쓸 수 없어 가져오기를 켤 수 없습니다.");
             throw failure;
           }
         },
         mode === "off" ? "이슈 가져오기를 껐습니다. 이미 가져온 작업은 그대로 둡니다." : "이슈 가져오기를 저장했습니다. 범위 안의 열린 이슈를 곧 가져옵니다.",
       );
     } finally {
-      setBusy("");
+      setBusy(false);
     }
   };
 
   return (
-    <section className="mt-6 border border-[#e0e0e0] p-4">
-      <h2 className="mb-3 text-sm font-semibold">GitHub 연동</h2>
-      <div className="grid gap-6 md:grid-cols-2">
-        <div>
-          <h3 className="mb-1 text-sm font-semibold">GitHub Project</h3>
-          <p className="mb-3 text-xs text-[#525252]">지정하면 이 프로젝트 티켓의 이관이 GitHub 이슈와 연결될 때 그 이슈를 Project에 등록합니다. 지정할 때 이미 연결된 이관도 등록하고, 실패했던 등록은 다시 시도합니다.</p>
-          {editable ? (
-            <>
-              <div className="flex items-end gap-2">
-                <div className="flex-1">
-                  <TextInput id="gh-project-id" labelText="Project ID" maxLength={100} placeholder="PVT_…" value={projectInput} onChange={(e) => setProjectInput(e.target.value)} />
-                </div>
-                <Button size="md" kind="tertiary" disabled={!!busy || !projectChanged} onClick={() => void saveProject()}>
-                  저장
-                </Button>
-              </div>
-              <p className="mt-1 text-xs text-[#6f6f6f]">Project의 노드 ID(PVT_로 시작). 비우고 저장하면 지정을 풉니다.</p>
-            </>
-          ) : (
-            <p className="break-all font-mono text-sm">{project.githubProjectId ?? "지정 안 함"}</p>
-          )}
-        </div>
-        <div>
-          <h3 className="mb-1 text-sm font-semibold">이슈 가져오기</h3>
-          <p className="mb-3 text-xs text-[#525252]">
-            켜면 범위 안의 열린 이슈를 한 번 가져오고, 그 뒤로는 이슈가 생기거나 바뀔 때마다 가져옵니다. 가져온 작업은 할 일·백로그로 들어갑니다. PR, unknot이 만든 이슈, 이미 연결된 이슈는 가져오지 않습니다.
-          </p>
-          <p className="mb-3 text-sm">
-            지금: {current.mode === "off" ? "가져오지 않음" : `${ISSUE_IMPORT_MODE_NAMES[current.mode] ?? current.mode} "${current.value ?? ""}"`}
-          </p>
-          {editable ? (
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="w-36">
-                <Select id="gh-import-mode" labelText="범위" value={mode} onChange={(e) => setMode(e.target.value)}>
-                  {Object.entries(ISSUE_IMPORT_MODE_NAMES).map(([key, text]) => (
-                    <SelectItem key={key} value={key} text={text} />
-                  ))}
-                </Select>
-              </div>
-              {mode !== "off" ? (
-                <div className="min-w-40 flex-1">
-                  <TextInput
-                    id="gh-import-value"
-                    labelText={mode === "label" ? "라벨 이름" : "마일스톤 제목"}
-                    maxLength={100}
-                    invalid={!!valueError}
-                    invalidText={valueError}
-                    value={value}
-                    onChange={(e) => {
-                      setValue(e.target.value);
-                      setValueError("");
-                    }}
-                  />
-                </div>
-              ) : null}
-              <Button size="md" kind="tertiary" disabled={!!busy || !importChanged || importBlocked || (mode !== "off" && !value.trim())} onClick={() => void saveImport()}>
-                저장
-              </Button>
+    <div>
+      <h3 className="mb-1 text-sm font-semibold">이슈 가져오기</h3>
+      <p className="mb-3 text-xs text-[#525252]">
+        켜면 이 저장소에서 범위 안의 열린 이슈를 한 번 가져오고, 그 뒤로는 이슈가 생기거나 바뀔 때마다 가져옵니다. 가져온 작업은 할 일·백로그로 들어갑니다. PR, unknot이 만든 이슈, 이미 연결된 이슈는 가져오지 않습니다.
+      </p>
+      <p className="mb-3 text-sm">지금: {current.mode === "off" ? "가져오지 않음" : `${ISSUE_IMPORT_MODE_NAMES[current.mode] ?? current.mode} "${current.value ?? ""}"`}</p>
+      {editable ? (
+        <div className="flex max-w-xl flex-wrap items-end gap-2">
+          <div className="w-36">
+            <Select id="gh-import-mode" labelText="범위" value={mode} onChange={(e) => setMode(e.target.value)}>
+              {Object.entries(ISSUE_IMPORT_MODE_NAMES).map(([key, text]) => (
+                <SelectItem key={key} value={key} text={text} />
+              ))}
+            </Select>
+          </div>
+          {mode !== "off" ? (
+            <div className="min-w-40 flex-1">
+              <TextInput
+                id="gh-import-value"
+                labelText={mode === "label" ? "라벨 이름" : "마일스톤 제목"}
+                maxLength={100}
+                invalid={!!valueError}
+                invalidText={valueError}
+                value={value}
+                onChange={(e) => {
+                  setValue(e.target.value);
+                  setValueError("");
+                }}
+              />
             </div>
           ) : null}
-          {editable && importBlocked ? (
-            <p className="mt-2 text-xs text-[#a2191f]">{project.repository ? "프로젝트 저장소를 지금 쓸 수 없어 가져오기를 켤 수 없습니다." : "GitHub 저장소를 연결해야 가져오기를 켤 수 있습니다."}</p>
-          ) : null}
+          <Button size="md" kind="tertiary" disabled={busy || !changed || blocked || (mode !== "off" && !value.trim())} onClick={() => void save()}>
+            저장
+          </Button>
         </div>
-      </div>
-    </section>
+      ) : (
+        <p className="text-xs text-[#6f6f6f]">관리자, 프로젝트 담당자, 이 저장소의 담당자가 바꿀 수 있습니다.</p>
+      )}
+      {editable && blocked ? <p className="mt-2 text-xs text-[#a2191f]">저장소를 지금 쓸 수 없어 가져오기를 켤 수 없습니다.</p> : null}
+    </div>
   );
 }
 
 /** 단계 근거 지정을 풀기 전에 확인한다. */
-export function ClearReleaseModal({ cycleNumber, onClose, onSubmit }: { cycleNumber: number; onClose(): void; onSubmit(): Promise<boolean> }) {
+export function ClearReleaseModal({ cycleNumber, label, onClose, onSubmit }: { cycleNumber: number; label: string; onClose(): void; onSubmit(): Promise<boolean> }) {
   const [busy, setBusy] = useState(false);
   return (
     <Modal
       open
       danger
       size="sm"
-      modalHeading={`주기 ${cycleNumber} 근거 지정 해제`}
+      modalHeading={`주기 ${cycleNumber} 근거 지정 해제 · ${label}`}
       primaryButtonText="지정 해제"
       secondaryButtonText="취소"
       primaryButtonDisabled={busy}
@@ -463,7 +498,7 @@ export function ClearReleaseModal({ cycleNumber, onClose, onSubmit }: { cycleNum
         if (ok) onClose();
       }}
     >
-      <p className="text-sm">지정한 운영 배포를 근거에서 뺍니다. 코드 변경 티켓이 없는 주기는 운영 반영 단계로 돌아갑니다. 변경 이력에 남습니다.</p>
+      <p className="text-sm">이 저장소에 지정한 운영 배포를 근거에서 뺍니다. 코드 변경 티켓이 없는 주기는 운영 반영 단계로 돌아갈 수 있습니다. 변경 이력에 남습니다.</p>
     </Modal>
   );
 }

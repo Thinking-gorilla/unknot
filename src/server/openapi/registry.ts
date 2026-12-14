@@ -52,6 +52,26 @@ const message = z.strictObject({
   createdAt: time,
 });
 
+const transferSchema = z.strictObject({
+  id: uuid,
+  status: z.enum(["queued", "in_progress", "linked", "not_created", "needs_review", "unlinked"]),
+  repository: z.strictObject({ id: uuid, fullName: z.string() }),
+  title: z.string(),
+  issue: z.strictObject({ number: z.number().int(), url: z.string().nullable(), state: z.enum(["open", "closed"]).nullable(), stateReason: z.string().nullable(), syncedAt: time.nullable() }).nullable(),
+  pullRequests: z.array(z.strictObject({ number: z.number().int(), title: z.string(), url: z.string(), state: z.enum(["open", "closed", "merged"]), draft: z.boolean(), mergedAt: time.nullable() })),
+  errorKind: z.enum(["config", "permission", "temporary", "rejected", "unknown"]).nullable(),
+  errorMessage: z.string().nullable(),
+  attempts: z.number().int(),
+  reconciledAt: time.nullable(),
+  reconcileCandidates: z.number().int().nullable(),
+  linkKind: z.enum(["created", "reconciled", "manual"]).nullable(),
+  decisionReason: z.string().nullable(),
+  can: z.array(z.string()),
+  createdBy: z.strictObject({ name: z.string() }),
+  createdAt: time,
+  updatedAt: time,
+});
+
 export const ticketDetail = z.strictObject({
   id: uuid,
   number: z.string(),
@@ -140,28 +160,10 @@ export const ticketDetail = z.strictObject({
     .describe(staffOnly),
   development: z
     .strictObject({
-      transfer: z
-        .strictObject({
-          id: uuid,
-          status: z.enum(["queued", "in_progress", "linked", "not_created", "needs_review", "unlinked"]),
-          repository: z.strictObject({ id: uuid, fullName: z.string() }),
-          title: z.string(),
-          issue: z.strictObject({ number: z.number().int(), url: z.string().nullable(), state: z.enum(["open", "closed"]).nullable(), stateReason: z.string().nullable(), syncedAt: time.nullable() }).nullable(),
-          pullRequests: z.array(z.strictObject({ number: z.number().int(), title: z.string(), url: z.string(), state: z.enum(["open", "closed", "merged"]), draft: z.boolean(), mergedAt: time.nullable() })),
-          errorKind: z.enum(["config", "permission", "temporary", "rejected", "unknown"]).nullable(),
-          errorMessage: z.string().nullable(),
-          attempts: z.number().int(),
-          reconciledAt: time.nullable(),
-          reconcileCandidates: z.number().int().nullable(),
-          linkKind: z.enum(["created", "reconciled", "manual"]).nullable(),
-          decisionReason: z.string().nullable(),
-          can: z.array(z.string()),
-          createdBy: z.strictObject({ name: z.string() }),
-          createdAt: time,
-          updatedAt: time,
-        })
-        .nullable(),
-      history: z.array(z.strictObject({ id: uuid, status: z.string(), issueNumber: z.number().int().nullable(), createdAt: time })),
+      transfer: transferSchema.nullable().describe("가장 최근의 진행 중 이관(호환용, API 명세 23.3)"),
+      transfers: z.array(transferSchema.extend({ label: z.string().nullable() })).describe("저장소별 진행 중·연결 이관"),
+      transferTargets: z.array(z.strictObject({ id: uuid, label: z.string(), fullName: z.string(), isDefault: z.boolean() })).describe("이관할 수 있는 저장소"),
+      history: z.array(z.strictObject({ id: uuid, status: z.string(), issueNumber: z.number().int().nullable(), repository: z.string().nullable(), createdAt: time })),
       resolutionPath: z.enum(["normal", "pending", "code_change"]).describe("pending 이면 해결할 수 없다(TRANSFER_PENDING)"),
       changeSet: z
         .strictObject({ version: z.number().int(), items: z.number().int(), ready: z.strictObject({ qa: z.boolean(), deploy: z.boolean() }) })
@@ -205,6 +207,7 @@ const project = z.strictObject({
   owner: z.strictObject({ name: z.string() }).nullable(),
   openTickets: z.number().int(),
   openTasks: z.number().int(),
+  repositoryCount: z.number().int().describe("빠지지 않은 저장소 연결 수(API 명세 23.4)"),
   currentCycle: z.strictObject({ id: uuid, number: z.number().int(), stage }).nullable(),
 });
 const cycle = z.strictObject({
@@ -221,7 +224,44 @@ const cycle = z.strictObject({
   release: z
     .strictObject({ deployment: z.record(z.string(), z.unknown()), setBy: z.strictObject({ name: z.string() }), setAt: time.nullable(), valid: z.boolean() })
     .nullable()
-    .describe("운영 반영 근거로 지정한 배포 기록(API 명세 19.4). 롤백되면 valid 가 거짓"),
+    .describe("기본 저장소의 운영 반영 근거(호환용, API 명세 19.4·23.4). 롤백되면 valid 가 거짓"),
+  releases: z
+    .array(
+      z.strictObject({
+        repository: z.strictObject({ id: uuid, label: z.string(), fullName: z.string() }),
+        deployment: z.record(z.string(), z.unknown()),
+        setBy: z.strictObject({ name: z.string() }),
+        setAt: time.nullable(),
+        valid: z.boolean(),
+      }),
+    )
+    .describe("저장소별 운영 반영 근거(API 명세 23.4)"),
+  releaseTargets: z.array(z.strictObject({ id: uuid, label: z.string(), fullName: z.string() })).describe("주기의 대상 저장소: 주기 작업·티켓이 연결된 저장소"),
+});
+const repoRecord = z.strictObject({
+  id: uuid,
+  kind: z.string(),
+  environment: z.string().nullable(),
+  isProduction: z.boolean(),
+  result: z.string(),
+  version: z.string().nullable(),
+  commitSha: z.string().nullable(),
+  url: z.string().nullable(),
+  occurredAt: time,
+  rolledBackAt: time.nullable(),
+});
+const repositoryLink = z.strictObject({
+  repository: z.strictObject({ id: uuid, fullName: z.string(), isPrivate: z.boolean() }),
+  label: z.string().describe("프로젝트 안의 이름표(FE, BE, iOS 등)"),
+  isDefault: z.boolean().describe("새 이관·작업 이슈의 기본 대상"),
+  owners: z.array(named).describe("저장소 담당자(여러 명)"),
+  usable: z.boolean(),
+  issueImport: z.strictObject({ mode: z.enum(["off", "label", "milestone"]), value: z.string().nullable() }),
+  counts: z.strictObject({ pendingTransfers: z.number().int(), linkedTransfers: z.number().int(), openTaskIssues: z.number().int(), checkFailures: z.number().int() }),
+  lastProduction: repoRecord.nullable().describe("가장 최근의 운영 배포·롤백 기록"),
+  version: z.number().int(),
+  removedAt: time.nullable(),
+  can: z.array(z.string()),
 });
 const projectDetail = z.strictObject({
   id: uuid,
@@ -232,9 +272,9 @@ const projectDetail = z.strictObject({
   isActive: z.boolean(),
   version: z.number().int(),
   members: z.array(z.strictObject({ id: uuid, name: z.string(), role: z.enum(["owner", "member"]) })),
-  repository: z.strictObject({ id: uuid, fullName: z.string(), usable: z.boolean() }).nullable().describe("이관 대상 GitHub 저장소(API 명세 14.3)"),
+  repositories: z.array(repositoryLink).describe("저장소 연결(API 명세 23.1)"),
+  repository: z.strictObject({ id: uuid, fullName: z.string(), usable: z.boolean() }).nullable().describe("기본 저장소(호환용, API 명세 23.4)"),
   githubProjectId: z.string().nullable().describe("이관 이슈를 등록할 GitHub Project(API 명세 19.1)"),
-  issueImport: z.strictObject({ mode: z.enum(["off", "label", "milestone"]), value: z.string().nullable() }),
   canWrite: z.boolean(),
   canManage: z.boolean(),
   cycle: cycle.nullable(),
@@ -307,7 +347,7 @@ export const errorResponse = z.strictObject({
 export type Operation = {
   method: "get" | "post" | "patch";
   /** 이 경로를 더한 단계. 없으면 M1. */
-  since?: "M2";
+  since?: "M2" | "v0.26";
   path: string;
   operationId: string;
   summary: string;
@@ -508,6 +548,71 @@ export const OPERATIONS: Operation[] = [
     scopes: ["projects:read"],
     params: [{ name: "projectId", description: "프로젝트 식별값(UUID)" }],
     responses: { 200: { description: "개요", schema: projectDetail } },
+    errors: [401, 403, 404, 429],
+  },
+  {
+    since: "v0.26",
+    method: "get",
+    path: "/projects/{projectId}/repositories",
+    operationId: "listProjectRepositories",
+    summary: "프로젝트 저장소 연결 목록",
+    description: "기본 저장소 먼저, 그다음 이름표 순. 저장소마다 담당자, 진행 중 이관 수, 마지막 운영 배포를 준다.",
+    scopes: ["projects:read"],
+    params: [{ name: "projectId", description: "프로젝트 식별값(UUID)" }],
+    query: [{ name: "includeRemoved", description: "true 면 뺀 연결도 준다", schema: z.enum(["true", "false"]) }],
+    responses: { 200: { description: "목록", schema: z.strictObject({ items: z.array(repositoryLink) }) } },
+    errors: [401, 403, 404, 429],
+  },
+  {
+    since: "v0.26",
+    method: "get",
+    path: "/projects/{projectId}/repositories/{repositoryId}",
+    operationId: "getProjectRepository",
+    summary: "프로젝트 저장소 연결 하나",
+    scopes: ["projects:read"],
+    params: [
+      { name: "projectId", description: "프로젝트 식별값(UUID)" },
+      { name: "repositoryId", description: "저장소 식별값(UUID)" },
+    ],
+    responses: { 200: { description: "저장소 연결", schema: repositoryLink } },
+    errors: [401, 403, 404, 429],
+  },
+  {
+    since: "v0.26",
+    method: "get",
+    path: "/projects/{projectId}/repositories/{repositoryId}/transfers",
+    operationId: "listRepositoryTransfers",
+    summary: "저장소에 이관된 티켓",
+    description: "이관 갱신 내림차순. 항목마다 티켓, 이관(이슈·PR), 이 저장소의 운영 반영 상태(deploy)를 준다. 볼 수 있는 티켓만 나온다.",
+    scopes: ["projects:read"],
+    params: [
+      { name: "projectId", description: "프로젝트 식별값(UUID)" },
+      { name: "repositoryId", description: "저장소 식별값(UUID)" },
+    ],
+    query: [
+      { name: "status", description: "이관 상태. 쉼표로 여러 값", schema: z.string() },
+      { name: "limit", description: "1~100", schema: z.string() },
+      { name: "cursor", description: "다음 쪽 커서", schema: z.string() },
+    ],
+    responses: { 200: { description: "목록", schema: z.strictObject({ items: z.array(z.record(z.string(), z.unknown())), nextCursor: z.string().nullable() }) } },
+    errors: [401, 403, 404, 422, 429],
+  },
+  {
+    since: "v0.26",
+    method: "get",
+    path: "/projects/{projectId}/repositories/{repositoryId}/task-issues",
+    operationId: "listRepositoryTaskIssues",
+    summary: "저장소에 연결된 작업 이슈",
+    scopes: ["projects:read"],
+    params: [
+      { name: "projectId", description: "프로젝트 식별값(UUID)" },
+      { name: "repositoryId", description: "저장소 식별값(UUID)" },
+    ],
+    query: [
+      { name: "limit", description: "1~100", schema: z.string() },
+      { name: "cursor", description: "다음 쪽 커서", schema: z.string() },
+    ],
+    responses: { 200: { description: "목록", schema: z.strictObject({ items: z.array(z.record(z.string(), z.unknown())), nextCursor: z.string().nullable() }) } },
     errors: [401, 403, 404, 429],
   },
   {

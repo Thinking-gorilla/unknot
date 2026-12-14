@@ -5,6 +5,7 @@ import { agentCustomerAccess, apiTokens, customers, teamMembers, teams, userSess
 import { fail, invalid } from "../http/errors";
 import type { Db } from "./accounts";
 import { audit } from "./audit";
+import { clearOwners } from "./project-repositories";
 import { afterCursor, cursorTime, iso, pageOf } from "./paging";
 
 type UserRow = typeof users.$inferSelect;
@@ -175,6 +176,10 @@ export async function updateUser(
     }
     if (touchesAccess && (roleChanged || statusChanged)) {
       await endAccess(tx, app, user, statusChanged && status === "inactive" ? "deactivated" : "role_changed", actor, requestId);
+    }
+    // 비활성이 되거나 직원이 아니게 되면 저장소 담당을 지운다(코드·상태 정의서 19.2).
+    if ((statusChanged && status === "inactive") || (roleChanged && role !== "admin" && role !== "agent")) {
+      await clearOwners(tx, actor, requestId, [user.id]);
     }
     return user.id;
   });

@@ -2,12 +2,12 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { App } from "../app";
 import { isStaff, type Actor } from "../auth/actor";
-import { changeSetRefs, deploymentRecords, deployVerifications, githubTransfers, pullRequestLinks, qaResults, ticketEvents, tickets, users } from "../db/schema";
+import { changeSetRefs, deploymentRecords, deployVerifications, githubRepositories, githubTransfers, pullRequestLinks, qaResults, ticketEvents, tickets, users } from "../db/schema";
 import { fail, invalid } from "../http/errors";
 import { bodyText, text, uuid } from "../http/input";
 import type { Db } from "./accounts";
 import { audit } from "./audit";
-import { bumpChangeSet, changeSetOf, latestQaOf, readinessOf, resolutionPath, usableRepo } from "./development";
+import { bumpChangeSet, changeSetOf, labelsOf, latestQaOf, readinessOf, resolutionPath, usableRepo } from "./development";
 import { iso } from "./paging";
 import { findVisible } from "./tickets";
 
@@ -27,12 +27,14 @@ export const changeSetInput = z.discriminatedUnion("action", [
     kind: z.enum(["commit", "release"]),
     reference: text(200),
     reason: text(500),
+    repositoryId: uuid.optional(),
   }),
   z.strictObject({
     action: z.literal("exclude_pull_request"),
     changeSetVersion: z.number().int().min(0),
     prNumber: z.number().int().min(1),
     reason: text(500),
+    repositoryId: uuid.optional(),
   }),
 ]);
 export const qaInput = z.strictObject({
@@ -48,6 +50,7 @@ const manualDeploy = z.strictObject({
   result: z.enum(["success", "failed"]),
   evidence: text(500),
   reason: text(500),
+  repositoryId: uuid.optional(),
 });
 /** 배포 기록을 근거로 한 확인(API 명세 19.3). */
 const recordDeploy = z.strictObject({ qaResultId: uuid, deploymentId: uuid, reason: text(500) });
@@ -76,9 +79,11 @@ async function qaView(app: App, ticket: Ticket, qa: typeof qaResults.$inferSelec
   };
 }
 
-async function verificationView(app: App, row: typeof deployVerifications.$inferSelect, qaPublicId: string) {
+async function verificationView(app: App, row: typeof deployVerifications.$inferSelect, qaPublicId: string, projectId: number | null) {
   const [record] = row.deploymentRecordId ? await app.db.select().from(deploymentRecords).where(eq(deploymentRecords.id, row.deploymentRecordId)) : [];
+  const repo = (await labelsOf(app.db, projectId, [row.repositoryId])).get(row.repositoryId)!;
   return {
+    repository: { id: repo.id, label: repo.label, fullName: repo.fullName },
     deployment: record ? { id: record.publicId } : null,
     rolledBack: !!record?.rolledBackAt,
     id: row.publicId,
@@ -103,6 +108,11 @@ async function changeSetView(app: App, actor: Actor, ticket: Ticket) {
   const path = await resolutionPath(app.db, ticket.id);
   const set = await changeSetOf(app.db, ticket.id);
   const ready = await readinessOf(app.db, ticket);
+  const labels = await labelsOf(app.db, ticket.projectId, [...set.pulls.map((p) => p.repositoryId), ...set.refs.map((r) => r.ref.repositoryId)]);
+  const repoOf = (id: number) => {
+    const r = labels.get(id)!;
+    return { id: r.id, label: r.label, fullName: r.fullName };
+  };
   const code = path === "code_change";
   const open = ticket.status !== "closed" && ticket.status !== "resolved";
   const can: string[] = [];
@@ -117,7 +127,8 @@ async function changeSetView(app: App, actor: Actor, ticket: Ticket) {
   return {
     resolutionPath: path,
     version: ticket.changeSetVersion,
-    pullRequests: set.pulls.map(({ pull, excludedByName }) => ({
+    pullRequests: set.pulls.map(({ pull, repositoryId, excludedByName }) => ({
+      repository: repoOf(repositoryId),
       number: pull.prNumber,
       title: pull.title,
       url: pull.url,
@@ -125,13 +136,36 @@ async function changeSetView(app: App, actor: Actor, ticket: Ticket) {
       mergeCommitSha: pull.mergeCommitSha,
       excluded: pull.excludedAt ? { at: iso(pull.excludedAt), by: { name: excludedByName ?? "" }, reason: pull.excludeReason } : null,
     })),
-    refs: set.refs.map(({ ref, addedByName }) => ({ id: ref.publicId, kind: ref.kind, reference: ref.reference, reason: ref.reason, addedBy: { name: addedByName }, createdAt: iso(ref.createdAt) })),
+    refs: set.refs.map(({ ref, addedByName }) => ({ repository: repoOf(ref.repositoryId), id: ref.publicId, kind: ref.kind, reference: ref.reference, reason: ref.reason, addedBy: { name: addedByName }, createdAt: iso(ref.createdAt) })),
     items: set.items,
     qa: ready.latestQa ? await qaView(app, ticket, ready.latestQa) : null,
-    verification: ready.verification && ready.latestQa ? await verificationView(app, ready.verification, ready.latestQa.publicId) : null,
+    verification: ready.verification && ready.latestQa ? await verificationView(app, ready.verification, ready.latestQa.publicId, ticket.projectId) : null,
+    repositories: await Promise.all(
+      ready.repositories.map(async (r) => ({
+        id: r.id,
+        label: r.label,
+        fullName: r.fullName,
+        verification: r.verification && ready.latestQa ? await verificationView(app, r.verification, ready.latestQa.publicId, ticket.projectId) : null,
+        deployed: r.deployed,
+      })),
+    ),
     ready: { qa: ready.qa, deploy: ready.deploy },
     can,
   };
+}
+
+/**
+ * 저장소 고르기(코드·상태 정의서 19.4): 입력이 있으면 후보 가운데 그 저장소, 없으면 후보가 하나일 때 그것.
+ * 후보에 없으면 NOT_ALLOWED, 여럿인데 비우면 REQUIRED.
+ */
+function pick<T>(candidates: T[], repositoryPublicId: string | undefined, idOf: (c: T) => string): T {
+  if (repositoryPublicId) {
+    const found = candidates.find((c) => idOf(c) === repositoryPublicId);
+    if (!found) throw invalid("repositoryId", "NOT_ALLOWED");
+    return found;
+  }
+  if (candidates.length === 1) return candidates[0];
+  throw invalid("repositoryId", candidates.length ? "REQUIRED" : "NOT_ALLOWED");
 }
 
 /** 코드 변경 경로이고 열린 티켓만 기록할 수 있다. */
@@ -148,22 +182,33 @@ export async function changeChangeSet(app: App, actor: Actor, ticketPublicId: st
     if (input.action === "add_reference") {
       const reference = input.kind === "commit" ? input.reference.toLowerCase() : input.reference;
       if (input.kind === "commit" && !/^[0-9a-f]{7,40}$/.test(reference)) throw invalid("reference", "INVALID_FORMAT");
-      await tx.insert(changeSetRefs).values({ ticketId: ticket.id, kind: input.kind, reference, reason: input.reason, addedBy: actor.userId });
-      await bumpChangeSet(tx, ticket.id, actor.userId, "ref_added", { kind: input.kind, reference });
-      await audit(tx, { actor, requestId }, { action: "ticket.change_set_ref_added", targetType: "ticket", targetId: ticket.publicId, reason: input.reason, after: { kind: input.kind, reference } });
+      // 참조의 저장소: 티켓의 연결 이관 저장소. 하나면 비워도 그 저장소다(코드·상태 정의서 19.4).
+      const linked = await tx
+        .selectDistinct({ id: githubRepositories.id, publicId: githubRepositories.publicId, fullName: githubRepositories.fullName })
+        .from(githubTransfers)
+        .innerJoin(githubRepositories, eq(githubRepositories.id, githubTransfers.repositoryId))
+        .where(and(eq(githubTransfers.ticketId, ticket.id), eq(githubTransfers.status, "linked")));
+      const repo = pick(linked, input.repositoryId, (r) => r.publicId);
+      await tx.insert(changeSetRefs).values({ ticketId: ticket.id, kind: input.kind, reference, reason: input.reason, addedBy: actor.userId, repositoryId: repo.id });
+      await bumpChangeSet(tx, ticket.id, actor.userId, "ref_added", { kind: input.kind, reference, repository: repo.fullName });
+      await audit(tx, { actor, requestId }, { action: "ticket.change_set_ref_added", targetType: "ticket", targetId: ticket.publicId, reason: input.reason, after: { kind: input.kind, reference, repository: repo.fullName } });
       return;
     }
     // 병합 PR 제외: 관리자만, 사유 필수. QA와 운영 확인을 다시 요구한다(FSD §8 통제).
     if (actor.role !== "admin") throw fail("ACTION_NOT_ALLOWED");
-    const [row] = await tx
-      .select({ pull: pullRequestLinks })
+    // PR 번호는 저장소 안에서만 유일하다. 같은 번호가 여러 저장소에 있으면 저장소를 골라야 한다(19.4).
+    const rows = await tx
+      .select({ pull: pullRequestLinks, publicId: githubRepositories.publicId, fullName: githubRepositories.fullName })
       .from(pullRequestLinks)
       .innerJoin(githubTransfers, eq(githubTransfers.id, pullRequestLinks.transferId))
+      .innerJoin(githubRepositories, eq(githubRepositories.id, githubTransfers.repositoryId))
       .where(and(eq(githubTransfers.ticketId, ticket.id), eq(githubTransfers.status, "linked"), eq(pullRequestLinks.prNumber, input.prNumber), eq(pullRequestLinks.state, "merged")));
-    if (!row || row.pull.excludedAt) throw invalid("prNumber", "NOT_ALLOWED");
+    if (!rows.length) throw invalid("prNumber", "NOT_ALLOWED");
+    const row = pick(rows, input.repositoryId, (r) => r.publicId);
+    if (row.pull.excludedAt) throw invalid("prNumber", "NOT_ALLOWED");
     await tx.update(pullRequestLinks).set({ excludedAt: app.now(), excludedBy: actor.userId, excludeReason: input.reason }).where(eq(pullRequestLinks.id, row.pull.id));
-    await bumpChangeSet(tx, ticket.id, actor.userId, "excluded", { prNumber: input.prNumber });
-    await audit(tx, { actor, requestId }, { action: "ticket.pull_request_excluded", targetType: "ticket", targetId: ticket.publicId, reason: input.reason, after: { prNumber: input.prNumber } });
+    await bumpChangeSet(tx, ticket.id, actor.userId, "excluded", { prNumber: input.prNumber, repository: row.fullName });
+    await audit(tx, { actor, requestId }, { action: "ticket.pull_request_excluded", targetType: "ticket", targetId: ticket.publicId, reason: input.reason, after: { prNumber: input.prNumber, repository: row.fullName } });
   });
   return getChangeSet(app, actor, ticketPublicId);
 }
@@ -206,13 +251,14 @@ async function checkDeployment(app: App, tx: Db, ticket: Ticket, qa: typeof qaRe
   if (record.occurredAt < qa.recordedAt) throw invalid("deploymentId", "NOT_ALLOWED");
   const usable = await usableRepo(tx, record.repositoryId);
   if (!usable || !app.github || usable.installation.organizationId !== ticket.organizationId) throw invalid("deploymentId", "NOT_ALLOWED");
+  // 그 저장소의 제외되지 않은 병합 PR 커밋이 모두 포함돼야 한다(코드·상태 정의서 19.4). PR이 없는 저장소는 수동으로 확인한다.
   const pulls = await tx
-    .select({ sha: pullRequestLinks.mergeCommitSha, repositoryId: githubTransfers.repositoryId, excludedAt: pullRequestLinks.excludedAt })
+    .select({ sha: pullRequestLinks.mergeCommitSha, excludedAt: pullRequestLinks.excludedAt })
     .from(pullRequestLinks)
     .innerJoin(githubTransfers, eq(githubTransfers.id, pullRequestLinks.transferId))
-    .where(and(eq(githubTransfers.ticketId, ticket.id), eq(githubTransfers.status, "linked"), eq(pullRequestLinks.state, "merged")));
+    .where(and(eq(githubTransfers.ticketId, ticket.id), eq(githubTransfers.status, "linked"), eq(githubTransfers.repositoryId, record.repositoryId), eq(pullRequestLinks.state, "merged")));
   const included = pulls.filter((p) => !p.excludedAt);
-  if (!included.length || included.some((p) => p.repositoryId !== record.repositoryId || !p.sha)) throw invalid("deploymentId", "NOT_ALLOWED");
+  if (!included.length || included.some((p) => !p.sha)) throw invalid("deploymentId", "NOT_ALLOWED");
   for (const pull of included) {
     const status = await app.github.compareCommits(usable.installation.installationId, usable.repo.fullName, pull.sha!, record.commitSha);
     if (status !== "ahead" && status !== "identical") throw invalid("deploymentId", "NOT_ALLOWED");
@@ -229,10 +275,13 @@ export async function verifyDeploy(app: App, actor: Actor, ticketPublicId: strin
     if (!latest || latest.publicId !== input.qaResultId || latest.result !== "passed" || latest.changeSetVersion !== ticket.changeSetVersion) {
       throw invalid("qaResultId", "NOT_ALLOWED");
     }
+    const { repositoryIds } = await changeSetOf(tx, ticket.id);
     let values: typeof deployVerifications.$inferInsert;
     if ("deploymentId" in input) {
       const record = await checkDeployment(app, tx, ticket, latest, input.deploymentId);
+      if (!repositoryIds.includes(record.repositoryId)) throw invalid("deploymentId", "NOT_ALLOWED");
       values = {
+        repositoryId: record.repositoryId,
         ticketId: ticket.id,
         qaResultId: latest.id,
         source: "deployment",
@@ -250,7 +299,10 @@ export async function verifyDeploy(app: App, actor: Actor, ticketPublicId: strin
       if (latest.recordedBy === actor.userId) throw invalid("recordedBy", "NOT_ALLOWED");
       const verifiedAt = new Date(input.verifiedAt);
       if (verifiedAt < latest.recordedAt || verifiedAt > app.now()) throw invalid("verifiedAt", "NOT_ALLOWED");
+      const labels = await labelsOf(tx, ticket.projectId, repositoryIds);
+      const repositoryId = pick(repositoryIds, input.repositoryId, (id) => labels.get(id)!.id);
       values = {
+        repositoryId,
         ticketId: ticket.id,
         qaResultId: latest.id,
         source: "manual",
@@ -264,10 +316,17 @@ export async function verifyDeploy(app: App, actor: Actor, ticketPublicId: strin
       };
     }
     const [row] = await tx.insert(deployVerifications).values(values).returning();
-    await tx.insert(ticketEvents).values({ ticketId: ticket.id, kind: "deploy_verified", isPublic: false, actorUserId: actor.userId, detail: { verificationId: row.publicId, result: row.result, versionRef: row.versionRef } });
-    await audit(tx, { actor, requestId }, { action: "ticket.deploy_verified", targetType: "ticket", targetId: ticket.publicId, reason: input.reason, after: { result: row.result, versionRef: row.versionRef, evidence: row.evidence } });
-    return { row, qa: latest };
+    const [repo] = await tx.select({ fullName: githubRepositories.fullName }).from(githubRepositories).where(eq(githubRepositories.id, row.repositoryId));
+    await tx.insert(ticketEvents).values({
+      ticketId: ticket.id,
+      kind: "deploy_verified",
+      isPublic: false,
+      actorUserId: actor.userId,
+      detail: { verificationId: row.publicId, result: row.result, versionRef: row.versionRef, repository: repo.fullName },
+    });
+    await audit(tx, { actor, requestId }, { action: "ticket.deploy_verified", targetType: "ticket", targetId: ticket.publicId, reason: input.reason, after: { result: row.result, versionRef: row.versionRef, evidence: row.evidence, repository: repo.fullName } });
+    return { row, qa: latest, ticket };
   });
-  return verificationView(app, result.row, result.qa.publicId);
+  return verificationView(app, result.row, result.qa.publicId, result.ticket.projectId);
 }
 

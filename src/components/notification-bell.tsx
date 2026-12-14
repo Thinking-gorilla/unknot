@@ -11,7 +11,20 @@ type Item = {
   kind: string;
   ticket: { id: string; number: string } | null;
   task: { id: string; title: string } | null;
-  detail: { title?: string; number?: string; by?: string; excerpt?: string; projectId?: string } | null;
+  detail: {
+    title?: string;
+    number?: string;
+    by?: string;
+    excerpt?: string;
+    projectId?: string;
+    repositoryId?: string;
+    label?: string;
+    fullName?: string;
+    environment?: string | null;
+    version?: string | null;
+    result?: string;
+    kind?: string;
+  } | null;
   createdAt: string;
   readAt: string | null;
 };
@@ -76,6 +89,7 @@ export function NotificationBell({ staff }: { staff: boolean }) {
 
   const hrefOf = (item: Item) => {
     if (item.ticket) return staff ? `/ops/tickets/${item.ticket.id}` : `/portal/tickets/${item.ticket.id}`;
+    if (item.detail?.projectId && item.detail.repositoryId) return `/ops/projects/${item.detail.projectId}/repositories/${item.detail.repositoryId}`;
     if (item.detail?.projectId) return `/ops/projects/${item.detail.projectId}`;
     return null;
   };
@@ -134,7 +148,7 @@ export function NotificationBell({ staff }: { staff: boolean }) {
             {items && items.length === 0 ? <p className="px-4 py-6 text-center text-sm text-[#525252]">알림이 없습니다.</p> : null}
             <ul>
               {items?.map((item) => {
-                const title = item.ticket ? `${item.ticket.number} ${item.detail?.title ?? ""}` : (item.task?.title ?? item.detail?.title ?? "");
+                const title = item.ticket ? `${item.ticket.number} ${item.detail?.title ?? ""}` : (item.task?.title ?? item.detail?.title ?? repoNotice(item.detail));
                 return (
                   <li key={item.id}>
                     <button type="button" className={`block w-full border-b border-[#e0e0e0] px-4 py-3 text-left hover:bg-[#e8e8e8] ${item.readAt ? "" : "bg-[#edf5ff]"}`} onClick={() => void choose(item)}>
@@ -163,4 +177,13 @@ export function NotificationBell({ staff }: { staff: boolean }) {
       ) : null}
     </>
   );
+}
+
+/** 저장소 알림 한 줄: "BE · acme/api · v1.4.0 운영 배포 실패". */
+function repoNotice(detail: Item["detail"]) {
+  if (!detail?.fullName) return "";
+  const head = `${detail.label ?? ""} · ${detail.fullName}`;
+  if (!detail.result) return head;
+  const what = detail.kind === "rollback" ? "롤백" : "운영 배포";
+  return `${head} · ${detail.version ?? detail.environment ?? ""} ${what} ${detail.result === "success" ? "성공" : "실패"}`.replace(/\s+/g, " ");
 }
