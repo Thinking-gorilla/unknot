@@ -70,6 +70,7 @@ ${body}
 <h1>unknot 도입하고 활용하기</h1>
 <p class="lead">unknot 을 회사에 들여와 실제로 쓰기 시작할 때 읽는 페이지입니다. 어떤 일에 쓰면 좋은지, 출시까지 무엇을 어떤 순서로 준비하는지, 출시 뒤 무엇을 챙기는지 정리했습니다.</p>
 <div class="badges"><span class="badge person">운영 책임자</span><span class="badge person">관리자</span><span class="badge">읽는 시간 10분</span></div>
+<div class="callout blue"><b class="t">앱 출시 흐름 팸플릿</b><p>프로젝트 등록 → 개발 → 수정 → 테스트 → 배포 → 고객 문의를 unknot 으로 어떻게 잇는지 A4 8쪽으로 정리했습니다. 앞 두 쪽은 요약, 나머지는 단계마다 실제 화면과 설명입니다. 팀에 나눠 주거나 인쇄해 쓰세요. <a href="pamphlet.html">팸플릿 보기 →</a></p></div>
 
 <div class="primer">
   <div class="card"><h2>한 줄로 말하면</h2><p class="model">흩어진 요청을 <span class="hl">한곳에서 받고</span>, 약속한 시간 안에 <span class="hl">끝까지 처리했는지</span> 기록으로 확인하게 해 주는 도구입니다.</p></div>

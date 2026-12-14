@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { LESSONS } from "./lessons.mjs";
 import { indexPage, overviewPage } from "./pages.mjs";
 import { launchPage } from "./launch.mjs";
+import { pamphletPage } from "./pamphlet.mjs";
 import { layout } from "./helpers.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -57,5 +58,6 @@ fs.mkdirSync(path.join(ROOT, "lessons"), { recursive: true });
 fs.writeFileSync(path.join(ROOT, "index.html"), indexPage());
 fs.writeFileSync(path.join(ROOT, "overview.html"), overviewPage());
 fs.writeFileSync(path.join(ROOT, "launch.html"), launchPage());
+fs.writeFileSync(path.join(ROOT, "pamphlet.html"), pamphletPage());
 LESSONS.forEach((L, i) => fs.writeFileSync(path.join(ROOT, "lessons", L.file), lessonPage(L, i)));
-console.log(`index.html, overview.html, launch.html, lessons ${LESSONS.length}장을 만들었습니다.`);
+console.log(`index.html, overview.html, launch.html, pamphlet.html, lessons ${LESSONS.length}장을 만들었습니다.`);
