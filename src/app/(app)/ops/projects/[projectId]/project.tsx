@@ -12,6 +12,7 @@ import {
 import { useTicketOptions } from "@/lib/options";
 import { ClearReleaseModal, DeploymentHistory, GithubSettings, ReleaseModal, ReleaseText, type CycleRelease, type DeploymentRecord, type RepoRef } from "./deployments";
 import { RepositorySection, type RepoLink } from "./repositories";
+import { ReleaseGroups } from "./release-groups";
 import { Gantt } from "./gantt";
 import { IssueBadge, issueLocked, TaskIssue, type TaskGithub } from "./task-issue";
 
@@ -74,7 +75,7 @@ type Task = {
 type TaskDetail = Task & { tickets: { id: string; number: string; title: string; status: string }[] };
 
 const STAGES = ["planning", "development", "qa", "release", "notice", "done"];
-const VIEWS = ["board", "gantt", "deployments"] as const;
+const VIEWS = ["board", "gantt", "deployments", "releases"] as const;
 const STATUSES = ["todo", "in_progress", "done"];
 type Note = { kind: "success" | "error" | "warning"; text: string };
 
@@ -92,7 +93,7 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
   const [dialog, setDialog] = useState<null | "scope" | "confirm" | "complete" | "edit" | "members">(null);
   const [releaseFor, setReleaseFor] = useState<null | { mode: "set" | "clear"; repository: RepoRef }>(null);
   const [taskEdit, setTaskEdit] = useState<Task | "new" | null>(null);
-  const [view, setView] = useState<"board" | "gantt" | "deployments">("board");
+  const [view, setView] = useState<(typeof VIEWS)[number]>("board");
   // 주소의 ?task= 로 들어오면(문제 상세의 재발 방지 작업 등) 처음 읽은 뒤 그 작업을 연다.
   const pendingTask = useRef(initialTask);
 
@@ -214,7 +215,7 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
 
       <div className="mt-10 flex flex-wrap items-center justify-between gap-3">
         <ContentSwitcher
-          className="w-96"
+          className="w-full max-w-xl"
           size="md"
           selectedIndex={VIEWS.indexOf(view)}
           onChange={({ name }) => setView(VIEWS.includes(name as (typeof VIEWS)[number]) ? (name as (typeof VIEWS)[number]) : "board")}
@@ -222,6 +223,7 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
           <Switch name="board" text="작업 보드" />
           <Switch name="gantt" text="간트" />
           <Switch name="deployments" text="배포 이력" />
+          <Switch name="releases" text="릴리스 그룹" />
         </ContentSwitcher>
         {canAddTask ? (
           <Button size="md" onClick={() => setTaskEdit("new")}>
@@ -244,6 +246,8 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
           <DeploymentHistory projectId={project.id} repositories={repos} />
         </section>
       ) : null}
+
+      {view === "releases" ? <ReleaseGroups projectId={project.id} /> : null}
 
       {view === "board" ? (
         <>

@@ -1,4 +1,4 @@
-import { GitHubError, verifyWebhookSignature, type CompareStatus, type GitHub, type GitHubIssue, type GitHubPull, type GitHubRepo } from "@/server/integrations/github";
+import { GitHubError, verifyWebhookSignature, type CompareStatus, type GitHub, type GitHubIssue, type GitHubPull, type GitHubReleasePull, type GitHubRepo } from "@/server/integrations/github";
 import { sql } from "drizzle-orm";
 
 export const WEBHOOK_SECRET = "test-webhook-secret-0123456789";
@@ -19,6 +19,8 @@ export function fakeGitHub() {
   const projectItems = new Map<string, string>();
   const projectState = { mode: "ok" as "ok" | "temporary" | "reject", calls: 0 };
   const pulls = new Map<string, GitHubPull & { closes: number[] }>();
+  const releaseBranches = new Map<string, string[]>();
+  const releasePulls = new Map<string, GitHubReleasePull[]>();
   const state = { createMode: "ok" as "ok" | "lost" | "timeout" | "reject" | "temporary", created: 0 };
   const repoIssues = (fullName: string) => {
     if (!issues.has(fullName)) issues.set(fullName, []);
@@ -99,6 +101,20 @@ export function fakeGitHub() {
       if (base === head) return "identical";
       return ancestry.get(`${fullName}:${head}`)?.has(base) ? "ahead" : "diverged";
     },
+    existingBranches: async (installationId, fullName, names) => {
+      find(installationId, fullName);
+      return names.filter((name) => releaseBranches.get(fullName)?.includes(name));
+    },
+    listReleasePulls: async (installationId, fullName, base, cursor) => {
+      find(installationId, fullName);
+      const matching = (releasePulls.get(fullName) ?? []).filter((pull) => pull.baseRefName === base && pull.state !== "CLOSED");
+      const start = Number(cursor ?? 0);
+      return { pulls: matching.slice(start, start + 30), nextCursor: start + 30 < matching.length ? String(start + 30) : null };
+    },
+    getReleasePulls: async (installationId, fullName, numbers) => {
+      find(installationId, fullName);
+      return (releasePulls.get(fullName) ?? []).filter((pull) => numbers.includes(pull.number));
+    },
   };
   return {
     client,
@@ -107,6 +123,8 @@ export function fakeGitHub() {
     issues: repoIssues,
     projectItems,
     projectState,
+    releaseBranches,
+    releasePulls,
     /** head 커밋(또는 태그)이 commits 를 포함한다고 둔다. */
     contains(fullName: string, head: string, commits: string[]) {
       const key = `${fullName}:${head}`;

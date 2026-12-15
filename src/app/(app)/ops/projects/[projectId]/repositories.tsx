@@ -4,7 +4,9 @@ import { Button, Checkbox, InlineNotification, Modal, OverflowMenu, OverflowMenu
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, ApiFailure, dateTime, failureText } from "@/lib/api";
+import type { ReleaseBranches } from "@/lib/release-plans";
 import { recordName, RolledBack, type DeploymentRecord } from "./deployments";
+import { EMPTY_RELEASE_BRANCHES, ReleaseBranchFields } from "./release-branch-fields";
 
 // ── 응답 모양(서버 project-repositories, API 명세 23.1) ─────────
 
@@ -15,6 +17,8 @@ export type RepoLink = {
   owners: { id: string; name: string }[];
   usable: boolean;
   issueImport: { mode: string; value: string | null };
+  releaseBranches: ReleaseBranches | null;
+  canPlanRelease: boolean;
   counts: { pendingTransfers: number; linkedTransfers: number; openTaskIssues: number; checkFailures: number };
   lastProduction: DeploymentRecord | null;
   version: number;
@@ -159,6 +163,8 @@ function ConnectModal({ projectId, links, members, onClose, run }: { projectId: 
   const [owners, setOwners] = useState<string[]>([]);
   const [isDefault, setIsDefault] = useState(links.length === 0);
   const [labelInvalid, setLabelInvalid] = useState("");
+  const [releaseBranches, setReleaseBranches] = useState(EMPTY_RELEASE_BRANCHES);
+  const [branchFailure, setBranchFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     api<{ items: RepositoryOption[] }>("GET", "/projects/repository-options").then(
@@ -170,6 +176,7 @@ function ConnectModal({ projectId, links, members, onClose, run }: { projectId: 
   const available = options?.filter((o) => !taken.has(o.id)) ?? [];
   const chosen = available.find((o) => o.id === repositoryId);
   const suggested = chosen ? chosen.fullName.split("/").pop()!.slice(0, 30) : "";
+  const hasBranches = Object.values(releaseBranches).some((branch) => branch.trim());
   return (
     <Modal
       open
@@ -177,17 +184,19 @@ function ConnectModal({ projectId, links, members, onClose, run }: { projectId: 
       modalHeading="저장소 추가"
       primaryButtonText="연결"
       secondaryButtonText="취소"
-      primaryButtonDisabled={busy || !repositoryId || label.trim().length > 30}
+      primaryButtonDisabled={busy || !repositoryId || label.trim().length > 30 || (hasBranches && Object.values(releaseBranches).some((branch) => !branch.trim()))}
       onRequestClose={onClose}
       onRequestSubmit={async () => {
         setBusy(true);
         setLabelInvalid("");
+        setBranchFailure(null);
         const name = label.trim() || suggested;
         const ok = await run(async () => {
           try {
-            return await api("POST", `/projects/${projectId}/repositories`, { body: { repositoryId, label: name, ownerIds: owners, isDefault } });
+            return await api("POST", `/projects/${projectId}/repositories`, { body: { repositoryId, label: name, ownerIds: owners, isDefault, releaseBranches: hasBranches ? releaseBranches : undefined } });
           } catch (failure) {
             setLabelInvalid(labelError(failure));
+            setBranchFailure(failure);
             throw failure;
           }
         }, `${name} 저장소를 연결했습니다.`);
@@ -202,7 +211,11 @@ function ConnectModal({ projectId, links, members, onClose, run }: { projectId: 
           <InlineNotification kind="info" lowContrast hideCloseButton title="더 연결할 수 있는 저장소가 없습니다." subtitle="관리자가 GitHub App을 연결하고 사용할 저장소를 허용해야 합니다." />
         ) : null}
         {options ? (
-          <Select id="repo-choice" labelText="저장소" value={repositoryId} onChange={(e) => setRepositoryId(e.target.value)}>
+          <Select id="repo-choice" labelText="저장소" value={repositoryId} onChange={(e) => {
+            setRepositoryId(e.target.value);
+            setReleaseBranches(EMPTY_RELEASE_BRANCHES);
+            setBranchFailure(null);
+          }}>
             <SelectItem value="" text="고르세요" />
             {available.map((option) => (
               <SelectItem key={option.id} value={option.id} text={`${option.fullName}${option.isPrivate ? " · 비공개" : " · 공개"}`} />
@@ -225,6 +238,7 @@ function ConnectModal({ projectId, links, members, onClose, run }: { projectId: 
             setLabelInvalid("");
           }}
         />
+        <ReleaseBranchFields prefix="repo-connect" value={releaseBranches} onChange={setReleaseBranches} failure={branchFailure} optional disabled={busy || !repositoryId} />
         <OwnerPicker members={members} value={owners} onChange={setOwners} />
         <Toggle
           id="repo-default"

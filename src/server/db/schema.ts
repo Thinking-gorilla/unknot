@@ -1,6 +1,7 @@
 // 실행 스키마. 설계의 원본은 docs/DB설계서/스키마.sql 이고, 이 파일에서 만든 마이그레이션이
 // 같은 구조를 만드는지 `pnpm check:design` 이 비교한다. 설계를 먼저 고친 뒤 이 파일을 맞춘다.
 import { sql } from "drizzle-orm";
+import type { MergeBack, ReleaseCandidate, ReleaseEnvironment, ReleaseKind, ReleasePromotion, ReleaseQa, ReleaseReference } from "@/lib/release-plans";
 import {
   type AnyPgColumn,
   bigint,
@@ -508,6 +509,8 @@ export const tickets = pgTable(
     index("tickets_assignee_idx").on(t.assigneeUserId).where(sql`assignee_user_id IS NOT NULL AND status NOT IN ('resolved', 'closed')`),
     index("tickets_open_idx").on(t.organizationId, t.createdAt).where(sql`status NOT IN ('resolved', 'closed')`),
     index("tickets_waiting_idx").on(t.waitingSince).where(sql`status = 'waiting_for_requester'`),
+    index("tickets_created_idx").on(t.organizationId, t.createdAt),
+    index("tickets_resolved_idx").on(t.organizationId, t.resolvedAt).where(sql`resolved_at IS NOT NULL`),
     check("tickets_channel_values_ck", sql`channel IN ('portal', 'public_form', 'widget', 'email', 'api', 'monitoring')`),
     check("tickets_type_ck", sql`type IN ${TYPES}`),
     check("tickets_intake_type_ck", sql`intake_type IN ${TYPES}`),
@@ -833,7 +836,7 @@ export const auditLogs = pgTable(
                                                         'request_form', 'ticket', 'organization', 'api_token', 'project', 'widget',
                                                         'task', 'cycle', 'assignment_rule', 'time_entry', 'reply_draft',
                                                         'github_installation', 'github_transfer', 'mailbox', 'inbound_mail', 'business_calendar', 'sla_policy', 'github_account', 'task_issue_link',
-                                                        'monitoring_source', 'problem', 'knowledge_article', 'project_repository')`,
+                                                        'monitoring_source', 'problem', 'knowledge_article', 'project_repository', 'reply_template', 'notification_channel')`,
     ),
     check("audit_logs_reason_ck", sql`char_length(reason) BETWEEN 1 AND 500`),
     check("audit_logs_via_ck", sql`(via IN ('api', 'mcp')) = (api_token_id IS NOT NULL)`),
@@ -2464,7 +2467,9 @@ export type AuditTarget =
   | "monitoring_source"
   | "problem"
   | "knowledge_article"
-  | "project_repository";
+  | "project_repository"
+  | "reply_template"
+  | "notification_channel";
 export type SecurityEventKind =
   | "login_failed"
   | "reauth_failed"
@@ -2500,6 +2505,9 @@ export const projectRepositories = pgTable(
     isDefault: boolean("is_default").notNull().default(false),
     issueImportMode: text("issue_import_mode").$type<"off" | "label" | "milestone">().notNull().default("off"),
     issueImportValue: text("issue_import_value"),
+    devBranch: text("dev_branch"),
+    stageBranch: text("stage_branch"),
+    prodBranch: text("prod_branch"),
     version: integer("version").notNull().default(1),
     createdBy: ref("created_by").references(() => users.id),
     createdAt: now("created_at"),
@@ -2517,6 +2525,13 @@ export const projectRepositories = pgTable(
       sql`issue_import_mode IN ('off', 'label', 'milestone') AND (issue_import_mode = 'off' OR (issue_import_value IS NOT NULL AND char_length(issue_import_value) BETWEEN 1 AND 100))`,
     ),
     check("project_repositories_version_ck", sql`version >= 1`),
+    check(
+      "project_repositories_release_branches_ck",
+      sql`(dev_branch IS NULL AND stage_branch IS NULL AND prod_branch IS NULL)
+        OR (num_nonnulls(dev_branch, stage_branch, prod_branch) = 3
+          AND char_length(dev_branch) BETWEEN 1 AND 255 AND char_length(stage_branch) BETWEEN 1 AND 255 AND char_length(prod_branch) BETWEEN 1 AND 255
+          AND dev_branch <> stage_branch AND dev_branch <> prod_branch AND stage_branch <> prod_branch)`,
+    ),
     check("project_repositories_removed_ck", sql`removed_at IS NULL OR (NOT is_default AND issue_import_mode = 'off')`),
     uniqueIndex("project_repositories_active_key").on(t.projectId, t.repositoryId).where(sql`removed_at IS NULL`),
     uniqueIndex("project_repositories_label_key").on(t.projectId, sql`lower(label)`).where(sql`removed_at IS NULL`),
@@ -2525,6 +2540,76 @@ export const projectRepositories = pgTable(
   ],
 );
 
+export const repositoryReleasePlans = pgTable(
+  "repository_release_plans",
+  {
+    id: id(),
+    publicId: publicId(),
+    organizationId: ref("organization_id").notNull(),
+    projectId: ref("project_id").notNull(),
+    repositoryId: ref("repository_id").notNull(),
+    environment: text("environment").$type<ReleaseEnvironment>().notNull(),
+    sourceBranch: text("source_branch").notNull(),
+    targetBranch: text("target_branch").notNull(),
+    name: text("name").notNull(),
+    notes: text("notes").notNull(),
+    branches: jsonb("branches").$type<ReleaseCandidate[]>().notNull(),
+    references: jsonb("references").$type<ReleaseReference[]>().notNull().default([]),
+    kind: text("kind").$type<ReleaseKind>().notNull().default("standard"),
+    groupName: text("group_name"),
+    deploymentEnvironment: text("deployment_environment"),
+    promotion: jsonb("promotion").$type<ReleasePromotion>(),
+    qa: jsonb("qa").$type<ReleaseQa>(),
+    scopeVersion: integer("scope_version").notNull().default(1),
+    mergeBackBranch: text("merge_back_branch"),
+    mergeBack: jsonb("merge_back").$type<MergeBack>(),
+    version: integer("version").notNull().default(1),
+    createdAt: now("created_at"),
+    updatedAt: now("updated_at"),
+  },
+  (t) => [
+    foreignKey({ columns: [t.organizationId, t.projectId], foreignColumns: [projects.organizationId, projects.id] }),
+    foreignKey({ columns: [t.organizationId, t.repositoryId], foreignColumns: [githubRepositories.organizationId, githubRepositories.id] }),
+    unique("repository_release_plans_name_key").on(t.projectId, t.repositoryId, t.environment, t.name),
+    unique("repository_release_plans_id_repo_key").on(t.id, t.repositoryId),
+    check("repository_release_plans_environment_ck", sql`environment IN ('stage', 'prod')`),
+    check("repository_release_plans_refs_ck", sql`char_length(source_branch) BETWEEN 1 AND 255 AND char_length(target_branch) BETWEEN 1 AND 255
+      AND ((kind = 'standard' AND source_branch <> target_branch AND merge_back_branch IS NULL AND merge_back IS NULL)
+        OR (kind = 'hotfix' AND environment = 'prod' AND source_branch = target_branch
+          AND merge_back_branch IS NOT NULL AND char_length(merge_back_branch) BETWEEN 1 AND 255 AND merge_back_branch <> source_branch AND promotion IS NULL))`),
+    check("repository_release_plans_text_ck", sql`char_length(name) BETWEEN 1 AND 100 AND char_length(notes) <= 12000`),
+    check("repository_release_plans_branches_ck", sql`CASE WHEN jsonb_typeof(branches) = 'array' AND jsonb_typeof("references") = 'array'
+      THEN jsonb_array_length(branches) <= 50 AND jsonb_array_length("references") <= 20
+        AND jsonb_array_length(branches) + jsonb_array_length("references") >= 1 ELSE false END`),
+    check("repository_release_plans_version_ck", sql`version >= 1 AND scope_version >= 1`),
+    check("repository_release_plans_group_ck", sql`char_length(group_name) BETWEEN 1 AND 100`),
+    check("repository_release_plans_deploy_env_ck", sql`char_length(deployment_environment) BETWEEN 1 AND 100`),
+    check("repository_release_plans_promotion_ck", sql`promotion IS NULL OR (kind = 'standard' AND environment = 'prod')`),
+    uniqueIndex("repository_release_plans_group_key").on(t.projectId, t.groupName, t.repositoryId, t.environment).where(sql`group_name IS NOT NULL`),
+    index("repository_release_plans_created_idx").on(t.projectId, t.repositoryId, t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst()),
+  ],
+);
+
+export const releasePlanDeployments = pgTable(
+  "release_plan_deployments",
+  {
+    planId: ref("plan_id").notNull(),
+    repositoryId: ref("repository_id").notNull(),
+    deploymentId: ref("deployment_id").notNull(),
+    scopeVersion: integer("scope_version").notNull(),
+    branches: jsonb("branches").$type<Pick<ReleaseCandidate, "number" | "sha">[]>().notNull(),
+    evidence: text("evidence"),
+    linkedAt: now("linked_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.planId, t.deploymentId] }),
+    foreignKey({ columns: [t.planId, t.repositoryId], foreignColumns: [repositoryReleasePlans.id, repositoryReleasePlans.repositoryId] }),
+    foreignKey({ columns: [t.deploymentId, t.repositoryId], foreignColumns: [deploymentRecords.id, deploymentRecords.repositoryId] }),
+    check("release_plan_deployments_scope_ck", sql`scope_version >= 1`),
+    check("release_plan_deployments_evidence_ck", sql`char_length(evidence) BETWEEN 1 AND 1000`),
+    index("release_plan_deployments_record_idx").on(t.deploymentId),
+  ],
+);
 export const projectRepositoryOwners = pgTable(
   "project_repository_owners",
   {
@@ -2562,3 +2647,130 @@ export const cycleReleases = pgTable(
   ],
 );
 
+// ── v0.27 답변 템플릿, 외부 알림 채널 ─────────────────────────────
+
+/** 외부 채널로 보낼 수 있는 알림 종류(코드·상태 정의서 20.3). 팀이 함께 봐야 하는 사건만 둔다. */
+export const CHANNEL_EVENTS = [
+  "ticket_created",
+  "sla_warning",
+  "sla_breached",
+  "reopen_requested",
+  "approval_requested",
+  "transfer_failed",
+  "mail_held",
+  "repository_deployment",
+] as const;
+export type ChannelEvent = (typeof CHANNEL_EVENTS)[number];
+const CHANNEL_EVENT_LIST = sql.raw(`ARRAY[${CHANNEL_EVENTS.map((k) => `'${k}'`).join(", ")}]::text[]`);
+
+export const replyTemplates = pgTable(
+  "reply_templates",
+  {
+    id: id(),
+    publicId: publicId(),
+    organizationId: ref("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    scope: text("scope").$type<"shared" | "personal">().notNull(),
+    ownerUserId: ref("owner_user_id"),
+    name: text("name").notNull(),
+    body: text("body").notNull(),
+    version: integer("version").notNull().default(1),
+    createdBy: ref("created_by")
+      .notNull()
+      .references(() => users.id),
+    updatedBy: ref("updated_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: now("created_at"),
+    updatedAt: now("updated_at"),
+    archivedAt: at("archived_at"),
+    archivedBy: ref("archived_by").references(() => users.id),
+  },
+  (t) => [
+    foreignKey({ columns: [t.organizationId, t.ownerUserId], foreignColumns: [users.organizationId, users.id] }),
+    check("reply_templates_scope_ck", sql`scope IN ('shared', 'personal') AND (scope = 'personal') = (owner_user_id IS NOT NULL)`),
+    check("reply_templates_name_ck", sql`char_length(name) BETWEEN 1 AND 80`),
+    check("reply_templates_body_ck", sql`char_length(body) BETWEEN 1 AND 20000`),
+    check("reply_templates_version_ck", sql`version >= 1`),
+    uniqueIndex("reply_templates_shared_name_key").on(t.organizationId, sql`lower(name)`).where(sql`scope = 'shared' AND archived_at IS NULL`),
+    uniqueIndex("reply_templates_personal_name_key").on(t.ownerUserId, sql`lower(name)`).where(sql`scope = 'personal' AND archived_at IS NULL`),
+    index("reply_templates_org_idx").on(t.organizationId).where(sql`archived_at IS NULL`),
+  ],
+);
+
+export const notificationChannels = pgTable(
+  "notification_channels",
+  {
+    id: id(),
+    publicId: publicId(),
+    organizationId: ref("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    name: text("name").notNull(),
+    format: text("format").$type<"slack" | "json">().notNull(),
+    urlSealed: text("url_sealed").notNull(),
+    urlHost: text("url_host").notNull(),
+    secretSealed: text("secret_sealed"),
+    events: text("events").array().$type<ChannelEvent[]>().notNull(),
+    teamId: ref("team_id"),
+    projectId: ref("project_id"),
+    isActive: boolean("is_active").notNull().default(true),
+    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+    autoDisabledAt: at("auto_disabled_at"),
+    lastSentAt: at("last_sent_at"),
+    lastFailedAt: at("last_failed_at"),
+    lastError: text("last_error"),
+    version: integer("version").notNull().default(1),
+    createdBy: ref("created_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: now("created_at"),
+    updatedAt: now("updated_at"),
+    archivedAt: at("archived_at"),
+  },
+  (t) => [
+    unique("notification_channels_org_id_key").on(t.organizationId, t.id),
+    foreignKey({ columns: [t.organizationId, t.teamId], foreignColumns: [teams.organizationId, teams.id] }),
+    foreignKey({ columns: [t.organizationId, t.projectId], foreignColumns: [projects.organizationId, projects.id] }),
+    check("notification_channels_name_ck", sql`char_length(name) BETWEEN 1 AND 60`),
+    check("notification_channels_format_ck", sql`format IN ('slack', 'json') AND (format = 'json') = (secret_sealed IS NOT NULL)`),
+    check("notification_channels_host_ck", sql`char_length(url_host) BETWEEN 1 AND 255`),
+    check("notification_channels_events_ck", sql`cardinality(events) BETWEEN 1 AND 8 AND events <@ ${CHANNEL_EVENT_LIST}`),
+    check("notification_channels_failures_ck", sql`consecutive_failures >= 0 AND version >= 1`),
+    check("notification_channels_error_ck", sql`char_length(last_error) <= 500`),
+    check("notification_channels_disabled_ck", sql`auto_disabled_at IS NULL OR NOT is_active`),
+    check("notification_channels_archived_ck", sql`archived_at IS NULL OR NOT is_active`),
+    uniqueIndex("notification_channels_name_key").on(t.organizationId, sql`lower(name)`).where(sql`archived_at IS NULL`),
+  ],
+);
+
+export const channelDeliveries = pgTable(
+  "channel_deliveries",
+  {
+    id: id(),
+    publicId: publicId(),
+    organizationId: ref("organization_id").notNull(),
+    channelId: ref("channel_id").notNull(),
+    kind: text("kind").$type<ChannelEvent | "test">().notNull(),
+    ticketId: ref("ticket_id").references(() => tickets.id),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    dedupeKey: text("dedupe_key"),
+    status: text("status").$type<"queued" | "sent" | "failed">().notNull().default("queued"),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    createdAt: now("created_at"),
+    sentAt: at("sent_at"),
+  },
+  (t) => [
+    foreignKey({ columns: [t.organizationId, t.channelId], foreignColumns: [notificationChannels.organizationId, notificationChannels.id] }),
+    check("channel_deliveries_status_ck", sql`status IN ('queued', 'sent', 'failed')`),
+    check("channel_deliveries_attempts_ck", sql`attempts >= 0`),
+    check("channel_deliveries_error_ck", sql`char_length(last_error) <= 500`),
+    check("channel_deliveries_dedupe_ck", sql`char_length(dedupe_key) BETWEEN 1 AND 200`),
+    check("channel_deliveries_sent_ck", sql`(status = 'sent') = (sent_at IS NOT NULL)`),
+    uniqueIndex("channel_deliveries_dedupe_key").on(t.channelId, t.dedupeKey).where(sql`dedupe_key IS NOT NULL`),
+    index("channel_deliveries_channel_idx").on(t.channelId, t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst()),
+    index("channel_deliveries_failed_idx").on(t.organizationId, t.createdAt).where(sql`status = 'failed'`),
+  ],
+);

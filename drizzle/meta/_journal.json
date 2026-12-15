@@ -148,6 +148,34 @@
       "when": 1797214634254,
       "tag": "0020_v026_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797226927078,
+      "tag": "0021_v027_reports_templates_channels",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797226928078,
+      "tag": "0022_v027_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797292245356,
+      "tag": "0023_repository_release_plans",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797293161599,
+      "tag": "0024_release_workflow",
+      "breakpoints": true
     }
   ]
 }

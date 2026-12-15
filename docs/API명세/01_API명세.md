@@ -1679,7 +1679,7 @@ tasks: [{ id, projectId, title, status, assignee, dueDate, linkedAt }], hiddenTa
 | 요청 | 토큰 | 권한 | 입력 | 성공 |
 |---|---|---|---|---|
 | `GET /projects/{projectId}/repositories?includeRemoved=` | projects:read | 같은 조직의 관리자·담당자 | `includeRemoved`(기본 false) | 200 · `{ items: [저장소 연결] }` 기본 저장소 먼저, 그다음 이름표 순 |
-| `POST /projects/{projectId}/repositories` | — | 관리자, 프로젝트 담당자 | `repositoryId`, `label`(선택, 1~30), `ownerIds`(선택, 0~10), `isDefault`(선택) | 201 · 저장소 연결 |
+| `POST /projects/{projectId}/repositories` | — | 관리자, 프로젝트 담당자 | `repositoryId`, `label`(선택, 1~30), `ownerIds`(선택, 0~10), `isDefault`(선택), `releaseBranches: { dev, stage, prod }`(선택) | 201 · 저장소 연결 |
 | `PATCH /projects/{projectId}/repositories/{repositoryId}` | — | 같음 | `expectedVersion`, `label`, `ownerIds`(전체 목록), `isDefault`(true만. 기본을 옮긴다) | 200 · 저장소 연결 |
 | `PUT /projects/{projectId}/repositories/{repositoryId}/issue-import` | — | 같음 + 그 저장소 담당자 | `mode`, `value` | 202 · 저장소 연결. 켜면 최초 가져오기를 큐에 넣는다(19.1의 옛 경로와 같음) |
 | `POST /projects/{projectId}/repositories/{repositoryId}/remove` | — | 관리자, 프로젝트 담당자 | `reason`(선택, 0~500) | 200 · 저장소 연결(`removedAt` 채움) |
@@ -1694,17 +1694,20 @@ tasks: [{ id, projectId, title, status, assignee, dueDate, linkedAt }], hiddenTa
   "owners": [{ "id": "…", "name": "김담당" }, { "id": "…", "name": "이담당" }],
   "usable": true,
   "issueImport": { "mode": "label", "value": "unknot" },
+  "releaseBranches": { "dev": "develop", "stage": "staging", "prod": "main" },
   "counts": { "pendingTransfers": 1, "linkedTransfers": 4, "openTaskIssues": 3, "checkFailures": 0 },
   "lastProduction": { "id": "…", "kind": "deployment", "version": "v1.4.0", "environment": "production", "result": "success", "occurredAt": "…", "rolledBackAt": null },
   "version": 3,
   "removedAt": null,
-  "can": ["edit", "import", "remove"]
+  "can": ["edit", "import", "remove"],
+  "canPlanRelease": true
 }
 ```
 
 - `counts.pendingTransfers`는 판정 보류 이관, `linkedTransfers`는 연결된 이관, `openTaskIssues`는 열린 이슈에 연결된 작업, `checkFailures`는 연결 PR의 최신 CI 검사 가운데 실패한 수다. 이 프로젝트의 티켓·작업만 세고, 티켓은 부른 사람이 볼 수 있는 것만 센다.
 - `lastProduction`은 그 저장소의 가장 최근 운영 배포·롤백 기록이다. 없으면 null.
-- `can`은 부른 사람이 지금 할 수 있는 것이다(`edit`, `import`, `remove`).
+- `releaseBranches`는 저장소 연결의 배포 환경 브랜치이며 설정 전에는 null이다.
+- `can`은 저장소 연결 권한(`edit`, `import`, `remove`)이다. `canPlanRelease`는 해당 저장소의 릴리스 계획 편집 권한이다.
 - 오류: 코드·상태 정의서 19.1. 빼기가 막히면 `REPOSITORY_BUSY`(409)와 `error.blocking: { transfers, taskIssues }`(막는 건수).
 
 ### 23.2 저장소 하나 보기
@@ -1763,3 +1766,22 @@ tasks: [{ id, projectId, title, status, assignee, dueDate, linkedAt }], hiddenTa
 | `REPOSITORY_BUSY` | 409 | 그 저장소에 판정 보류 이관이나 진행 중 작업 이슈가 있어 뺄 수 없다. `error.blocking`에 건수 |
 
 `REPOSITORY_NOT_USABLE`(14.7)은 "고른(또는 기본) 저장소가 프로젝트에 연결돼 있지 않거나 쓸 수 없다"로 뜻을 넓힌다.
+
+### 23.8 저장소 릴리스 계획
+
+모든 경로는 세션 전용이다. 기본 경로는 `/projects/{projectId}/repositories/{repositoryId}`다.
+
+| 요청 | 권한 | 입력 | 성공 |
+|---|---|---|---|
+| `PUT /release-branches` | 관리자, 프로젝트 담당자 | `expectedVersion`, `releaseBranches: { dev, stage, prod }` | 200 · `{ releaseBranches, version }` |
+| `GET /release-branches` | 위 권한 또는 저장소 담당자 | `releaseId`(선택), `cursor`(선택) | 200 · `{ items, nextCursor }`. 항목에는 PR 번호, 브랜치, SHA, 제목, 상태가 있다 |
+| `GET /releases` | 같은 조직의 관리자·담당자 | `limit`, `cursor` | 200 · `{ items, nextCursor }` |
+| `POST /releases` | 관리자, 프로젝트 담당자, 저장소 담당자 | `expectedRepositoryVersion`, `environment`(`stage` 또는 `prod`), `name`, `notes`, `branches: [{ number, sha }]` | 201 · 릴리스 계획 |
+| `PATCH /releases/{releaseId}` | 관리자, 프로젝트 담당자, 저장소 담당자 | `expectedVersion`, `name`, `notes`, `branches: [{ number, sha }]` | 200 · 수정된 릴리스 계획 |
+
+선택한 PR의 SHA나 대상 브랜치가 바뀌면 `RELEASE_CANDIDATE_CHANGED`(409)로 응답한다. 기존 계획의 선택을 그대로 저장하면 기록한 SHA를 보존한다.
+
+- 계획은 `references: [{kind, ref, reason}]`, `groupName`, `deploymentEnvironment`를 받을 수 있다. `kind`가 `hotfix`이면 prod 대상의 새 계획을 만들고 후보는 prod 기반 PR로 제한한다.
+- prod 계획에 `fromStage: {id, version}`을 보내면 stage 범위를 기준으로 보존한다. 범위가 다르면 `promotionReason`이 필요하다.
+- `GET /releases/{releaseId}`는 연결 가능한 GitHub 배포 기록과 해당 환경의 마지막 성공 기록을 반환한다. `POST /releases/{releaseId}`는 `expectedVersion`과 함께 `check`, `qa`, `deployment`, `merge_back` 동작을 받는다.
+- `GET /projects/{projectId}/release-groups`는 그룹별 저장소의 stage·prod 배포 상태를 반환한다.

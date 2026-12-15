@@ -9,6 +9,7 @@ import {
 } from "@/lib/api";
 import { DeploymentHistory, IssueImportSettings, type RepoRef } from "../../deployments";
 import { LastProduction, type RepoLink } from "../../repositories";
+import { RepositoryReleases } from "./releases";
 
 type ProjectHead = { id: string; name: string; canManage: boolean; repositories: RepoLink[] };
 type TransferRow = {
@@ -22,7 +23,7 @@ type IssueRow = {
 };
 type Page<T> = { items: T[]; nextCursor: string | null };
 type Note = { kind: "success" | "error" | "warning"; text: string };
-const TABS = ["transfers", "issues", "deployments", "settings"] as const;
+const TABS = ["transfers", "issues", "releases", "deployments", "settings"] as const;
 
 const failureLine = (error: unknown) => {
   const fields = error instanceof ApiFailure ? [...new Set(error.fields.map((field) => fieldText(field.code)).filter(Boolean))] : [];
@@ -30,12 +31,12 @@ const failureLine = (error: unknown) => {
 };
 
 /** SCR-48 저장소 화면(API 명세 23.2): 이관·작업 이슈·배포·설정을 저장소 하나로 본다. */
-export function RepositoryPage({ projectId, repositoryId }: { projectId: string; repositoryId: string }) {
+export function RepositoryPage({ projectId, repositoryId, openReleases = false }: { projectId: string; repositoryId: string; openReleases?: boolean }) {
   const [project, setProject] = useState<ProjectHead | null>(null);
   const [link, setLink] = useState<RepoLink | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [note, setNote] = useState<Note | null>(null);
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState(openReleases ? TABS.indexOf("releases") : 0);
 
   const reload = useCallback(
     () =>
@@ -120,6 +121,7 @@ export function RepositoryPage({ projectId, repositoryId }: { projectId: string;
         counts={link.counts}
         transfers={<Transfers projectId={projectId} repositoryId={repositoryId} />}
         issues={<TaskIssues projectId={projectId} repositoryId={repositoryId} />}
+        releases={<RepositoryReleases path={`/projects/${projectId}/repositories/${repositoryId}`} link={link} reloadRepository={reload} />}
         deployments={<DeploymentHistory projectId={projectId} repositories={[repo]} fixed={repo} />}
         settings={
           <IssueImportSettings key={link.version} projectId={projectId} repository={repo} current={link.issueImport} editable={link.can.includes("import")} usable={link.usable} run={run} />
@@ -135,6 +137,7 @@ function RepoTabs({
   counts,
   transfers,
   issues,
+  releases,
   deployments,
   settings,
 }: {
@@ -143,21 +146,22 @@ function RepoTabs({
   counts: RepoLink["counts"];
   transfers: ReactNode;
   issues: ReactNode;
+  releases: ReactNode;
   deployments: ReactNode;
   settings: ReactNode;
 }) {
-  const labels = [`이관 ${counts.pendingTransfers + counts.linkedTransfers}`, `작업 이슈 ${counts.openTaskIssues}`, "배포", "설정"];
-  const panels = [transfers, issues, deployments, settings];
+  const labels = [`이관 ${counts.pendingTransfers + counts.linkedTransfers}`, `작업 이슈 ${counts.openTaskIssues}`, "릴리스", "배포", "설정"];
+  const panels = [transfers, issues, releases, deployments, settings];
   return (
     <div className="mt-6">
-      <div role="tablist" aria-label="저장소 보기" className="flex border-b border-[#e0e0e0]">
+      <div role="tablist" aria-label="저장소 보기" className="flex overflow-x-auto border-b border-[#e0e0e0]">
         {labels.map((text, index) => (
           <button
             key={TABS[index]}
             type="button"
             role="tab"
             aria-selected={tab === index}
-            className={`-mb-px border-b-2 px-4 py-2 text-sm ${tab === index ? "border-[#0f62fe] font-semibold text-[#161616]" : "border-transparent text-[#525252] hover:text-[#161616]"}`}
+            className={`shrink-0 border-b-2 px-4 py-2 text-sm ${tab === index ? "border-[#0f62fe] font-semibold text-[#161616]" : "border-transparent text-[#525252] hover:text-[#161616]"}`}
             onClick={() => setTab(index)}
           >
             {text}

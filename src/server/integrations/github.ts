@@ -20,6 +20,16 @@ export type GitHubIssue = {
 };
 export type CompareStatus = "ahead" | "identical" | "behind" | "diverged";
 export type GitHubPull = { number: number; title: string; url: string; state: "open" | "closed" | "merged"; draft: boolean; mergedAt: string | null; mergeCommitSha: string | null };
+export type GitHubReleasePull = {
+  number: number;
+  title: string;
+  state: "OPEN" | "MERGED" | "CLOSED";
+  baseRefName: string;
+  headRefName: string;
+  headRefOid: string;
+  isCrossRepository: boolean;
+  mergeCommit?: { oid: string } | null;
+};
 
 export type GitHub = {
   installUrl(state: string): string;
@@ -42,6 +52,9 @@ export type GitHub = {
   addProjectItem(installationId: number, projectId: string, fullName: string, issueNumber: number): Promise<string>;
   /** base 가 head 에 포함되는지: ahead·identical 이면 포함. */
   compareCommits(installationId: number, fullName: string, base: string, head: string): Promise<CompareStatus>;
+  existingBranches(installationId: number, fullName: string, names: string[]): Promise<string[]>;
+  listReleasePulls(installationId: number, fullName: string, base: string, cursor: string | null): Promise<{ pulls: GitHubReleasePull[]; nextCursor: string | null }>;
+  getReleasePulls(installationId: number, fullName: string, numbers: number[]): Promise<GitHubReleasePull[]>;
 };
 
 export class GitHubError extends Error {
@@ -122,6 +135,21 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
     return result.token;
   }
   const as = async (installationId: number) => `token ${await installationToken(installationId)}`;
+  const releasePullFields = "number title state baseRefName headRefName headRefOid isCrossRepository mergeCommit { oid }";
+
+  async function releaseQuery<T>(installationId: number, fullName: string, query: string, variables: Record<string, unknown>, allowMissingPulls = false) {
+    const [owner, name] = fullName.split("/");
+    const result = (await request("/graphql", {
+      method: "POST",
+      auth: await as(installationId),
+      body: JSON.stringify({ query, variables: { ...variables, owner, name } }),
+    })) as { data?: { repository?: T }; errors?: { type?: string; path?: string[] }[] };
+    const failed = result.errors?.some((error) =>
+      !allowMissingPulls || error.type !== "NOT_FOUND" || error.path?.length !== 2 || error.path[0] !== "repository" || !/^pr\d+$/.test(error.path[1]),
+    );
+    if (failed || !result.data?.repository) throw new GitHubError("unknown", "GitHub 저장소 브랜치·PR 쿼리 실패");
+    return result.data.repository;
+  }
 
   type RawIssue = {
     number: number;
@@ -162,6 +190,39 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
 
   return {
     installUrl: (state) => `https://github.com/apps/${env.GITHUB_APP_SLUG}/installations/new?state=${encodeURIComponent(state)}`,
+    async existingBranches(installationId, fullName, names) {
+      const args = names.map((_, i) => `$ref${i}:String!`).join(",");
+      const fields = names.map((_, i) => `ref${i}:ref(qualifiedName:$ref${i}) { name }`).join(" ");
+      const variables = Object.fromEntries(names.map((name, i) => [`ref${i}`, `refs/heads/${name}`]));
+      const repo = await releaseQuery<Record<string, { name: string } | null>>(
+        installationId, fullName, `query($owner:String!,$name:String!,${args}){repository(owner:$owner,name:$name){${fields}}}`, variables,
+      );
+      return names.filter((_, i) => repo[`ref${i}`] != null);
+    },
+    async listReleasePulls(installationId, fullName, base, cursor) {
+      const query = `query($owner:String!,$name:String!,$base:String!,$cursor:String){
+        repository(owner:$owner,name:$name){
+          pullRequests(first:30,after:$cursor,baseRefName:$base,states:[OPEN,MERGED],orderBy:{field:CREATED_AT,direction:DESC}){
+            nodes{${releasePullFields}} pageInfo{hasNextPage endCursor}
+          }
+        }
+      }`;
+      const { pullRequests } = await releaseQuery<{ pullRequests: {
+        nodes: (GitHubReleasePull | null)[];
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      } }>(installationId, fullName, query, { base, cursor });
+      return { pulls: pullRequests.nodes.filter((pull) => pull !== null), nextCursor: pullRequests.pageInfo.hasNextPage ? pullRequests.pageInfo.endCursor : null };
+    },
+    async getReleasePulls(installationId, fullName, numbers) {
+      if (!numbers.length) return [];
+      const args = numbers.map((_, i) => `$number${i}:Int!`).join(",");
+      const fields = numbers.map((_, i) => `pr${i}:pullRequest(number:$number${i}){${releasePullFields}}`).join(" ");
+      const variables = Object.fromEntries(numbers.map((number, i) => [`number${i}`, number]));
+      const repo = await releaseQuery<Record<string, GitHubReleasePull | null>>(
+        installationId, fullName, `query($owner:String!,$name:String!,${args}){repository(owner:$owner,name:$name){${fields}}}`, variables, true,
+      );
+      return Object.values(repo).filter((pull) => pull !== null);
+    },
     async verifyInstallation(code, installationId) {
       const exchanged = await doFetch("https://github.com/login/oauth/access_token", {
         method: "POST",
@@ -261,7 +322,7 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
       return itemId;
     },
     async compareCommits(installationId, fullName, base, head) {
-      const result = (await request(`/repos/${fullName}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`, { auth: await as(installationId) })) as { status: CompareStatus };
+      const result = (await request(`/repos/${fullName}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}?per_page=1`, { auth: await as(installationId) })) as { status: CompareStatus };
       return result.status;
     },
   };

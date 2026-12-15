@@ -23,6 +23,9 @@ const TABLE = {
   INVALID_TRANSITION: [409, "지금 상태에서는 할 수 없는 동작입니다."],
   TICKET_CLOSED: [409, "종료된 요청입니다. 새 요청을 접수해 주세요."],
   GITHUB_NOT_CONFIGURED: [409, "GitHub 연동이 설정되지 않았습니다."],
+  RELEASE_BRANCHES_REQUIRED: [409, "저장소의 dev·stage·prod 브랜치를 먼저 설정해 주세요."],
+  RELEASE_CANDIDATE_CHANGED: [409, "선택한 PR의 변경 내용 또는 상태가 바뀌었습니다. 후보를 다시 불러와 선택해 주세요."],
+  RELEASE_DEPLOYMENT_EVIDENCE_REQUIRED: [422, "배포 기록과 계획 범위를 대조한 근거를 입력해 주세요."],
   REPOSITORY_NOT_USABLE: [409, "고른 저장소가 프로젝트에 연결돼 있지 않거나 쓸 수 없습니다. 프로젝트 저장소와 운영 설정을 확인해 주세요."],
   REPOSITORY_BUSY: [409, "이 저장소에 진행 중인 이관이나 작업 이슈가 있어 뺄 수 없습니다."],
   PREVIEW_STALE: [409, "미리보기 뒤 내용이 바뀌었습니다. 다시 확인해 주세요."],
@@ -40,6 +43,7 @@ const TABLE = {
   RATE_LIMITED: [429, "요청이 많습니다. 잠시 뒤 다시 시도해 주세요."],
   LOGIN_LOCKED: [429, "로그인 시도가 많아 잠시 막혔습니다."],
   INTERNAL_ERROR: [500, "일시적인 오류입니다. 다시 시도해 주세요."],
+  GITHUB_LOOKUP_FAILED: [502, "GitHub 브랜치 또는 PR을 조회하지 못했습니다. 저장소 접근 권한을 확인하고 다시 시도해 주세요."],
 } as const;
 
 export type ErrorCode = keyof typeof TABLE;

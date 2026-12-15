@@ -30,6 +30,7 @@ import { ACTIVE, bumpChangeSet, canWriteProject, NOT_CREATED_WAIT_MS, projectRep
 import { findVisible, ticketNumber } from "./tickets";
 import { DEPLOY_EVENTS, deploymentSubject, enqueueProjectItem, handleDeploymentEvent } from "./deployments";
 import { resyncRepository, syncIssueEvent } from "./task-issues";
+import { invalidateReleaseQa, releasePullRevision } from "./release-plan-webhook";
 
 type Transfer = typeof githubTransfers.$inferSelect;
 
@@ -579,7 +580,10 @@ export async function receiveWebhook(app: App, raw: Uint8Array, headers: Headers
   const repo = payload.repository as { id?: number } | undefined;
   const subject: Record<string, unknown> = {};
   if (event === "issues") subject.issueNumber = (payload.issue as { number?: number } | undefined)?.number;
-  if (event === "pull_request") subject.prNumber = (payload.pull_request as { number?: number } | undefined)?.number;
+  if (event === "pull_request") {
+    subject.prNumber = (payload.pull_request as { number?: number } | undefined)?.number;
+    subject.releaseRevision = releasePullRevision(payload.pull_request);
+  }
   if (event === "installation_repositories") {
     const pick = (list: unknown) => ((list as { id: number; full_name: string; private: boolean }[] | undefined) ?? []).map((r) => ({ repoId: r.id, fullName: r.full_name, isPrivate: r.private }));
     subject.added = pick(payload.repositories_added);
@@ -651,7 +655,10 @@ export async function processWebhook(app: App, deliveryId: string) {
     return "ignored";
   }
   try {
-    const subject = delivery.subject as { issueNumber?: number; prNumber?: number; added?: { repoId: number; fullName: string; isPrivate: boolean }[]; removed?: { repoId: number }[] };
+    const subject = delivery.subject as {
+      issueNumber?: number; prNumber?: number; added?: { repoId: number; fullName: string; isPrivate: boolean }[]; removed?: { repoId: number }[];
+      releaseRevision?: ReturnType<typeof releasePullRevision>;
+    };
     if (delivery.event === "installation") {
       const status = delivery.action === "deleted" ? "removed" : delivery.action === "suspend" ? "suspended" : delivery.action === "unsuspend" ? "active" : null;
       if (status && !(installation.status === "removed" && status === "active")) {
@@ -692,6 +699,9 @@ export async function processWebhook(app: App, deliveryId: string) {
         await finish(result);
         return result;
       }
+      const releaseChanged = delivery.event === "pull_request" && subject.releaseRevision
+        ? await invalidateReleaseQa(app, repo.id, subject.releaseRevision)
+        : false;
       // 작업 이슈(F-23): 연결된 작업 동기화 또는 가져오기.
       const taskSynced = delivery.event === "issues" ? await syncIssueEvent(app, repo.id, subject.issueNumber!) : false;
       const issueNumbers =
@@ -715,8 +725,9 @@ export async function processWebhook(app: App, deliveryId: string) {
           : [];
       const targets = [...linked, ...withPr.map((w) => w.transfer)].filter((t, i, all) => all.findIndex((x) => x.id === t.id) === i);
       if (!targets.length) {
-        await finish(taskSynced ? "processed" : "ignored");
-        return taskSynced ? "processed" : "ignored";
+        const status = taskSynced || releaseChanged ? "processed" : "ignored";
+        await finish(status);
+        return status;
       }
       for (const transfer of targets) await refreshTransfer(app, transfer, installation.installationId, repo.fullName);
     }

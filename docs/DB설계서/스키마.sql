@@ -1978,3 +1978,221 @@ UPDATE "deploy_verifications" v SET "repository_id" = COALESCE(
    ORDER BY (t.status = 'linked') DESC, t.created_at DESC, t.id DESC LIMIT 1));
 ALTER TABLE "change_set_refs" ALTER COLUMN "repository_id" SET NOT NULL;
 ALTER TABLE "deploy_verifications" ALTER COLUMN "repository_id" SET NOT NULL;
+
+-- ════════════════════════════════════════════════════════════
+-- v0.27 서비스 리포트, 답변 템플릿, 외부 알림 채널 (2026-12-14). 테이블 정의서 20장, API 명세 24장
+-- ════════════════════════════════════════════════════════════
+CREATE TABLE "channel_deliveries" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "channel_deliveries_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"public_id" uuid DEFAULT gen_random_uuid() NOT NULL,
+	"organization_id" bigint NOT NULL,
+	"channel_id" bigint NOT NULL,
+	"kind" text NOT NULL,
+	"ticket_id" bigint,
+	"payload" jsonb NOT NULL,
+	"dedupe_key" text,
+	"status" text DEFAULT 'queued' NOT NULL,
+	"attempts" integer DEFAULT 0 NOT NULL,
+	"last_error" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"sent_at" timestamp with time zone,
+	CONSTRAINT "channel_deliveries_public_id_unique" UNIQUE("public_id"),
+	CONSTRAINT "channel_deliveries_status_ck" CHECK (status IN ('queued', 'sent', 'failed')),
+	CONSTRAINT "channel_deliveries_attempts_ck" CHECK (attempts >= 0),
+	CONSTRAINT "channel_deliveries_error_ck" CHECK (char_length(last_error) <= 500),
+	CONSTRAINT "channel_deliveries_dedupe_ck" CHECK (char_length(dedupe_key) BETWEEN 1 AND 200),
+	CONSTRAINT "channel_deliveries_sent_ck" CHECK ((status = 'sent') = (sent_at IS NOT NULL))
+);
+
+CREATE TABLE "notification_channels" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "notification_channels_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"public_id" uuid DEFAULT gen_random_uuid() NOT NULL,
+	"organization_id" bigint NOT NULL,
+	"name" text NOT NULL,
+	"format" text NOT NULL,
+	"url_sealed" text NOT NULL,
+	"url_host" text NOT NULL,
+	"secret_sealed" text,
+	"events" text[] NOT NULL,
+	"team_id" bigint,
+	"project_id" bigint,
+	"is_active" boolean DEFAULT true NOT NULL,
+	"consecutive_failures" integer DEFAULT 0 NOT NULL,
+	"auto_disabled_at" timestamp with time zone,
+	"last_sent_at" timestamp with time zone,
+	"last_failed_at" timestamp with time zone,
+	"last_error" text,
+	"version" integer DEFAULT 1 NOT NULL,
+	"created_by" bigint NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"archived_at" timestamp with time zone,
+	CONSTRAINT "notification_channels_public_id_unique" UNIQUE("public_id"),
+	CONSTRAINT "notification_channels_org_id_key" UNIQUE("organization_id","id"),
+	CONSTRAINT "notification_channels_name_ck" CHECK (char_length(name) BETWEEN 1 AND 60),
+	CONSTRAINT "notification_channels_format_ck" CHECK (format IN ('slack', 'json') AND (format = 'json') = (secret_sealed IS NOT NULL)),
+	CONSTRAINT "notification_channels_host_ck" CHECK (char_length(url_host) BETWEEN 1 AND 255),
+	CONSTRAINT "notification_channels_events_ck" CHECK (cardinality(events) BETWEEN 1 AND 8 AND events <@ ARRAY['ticket_created', 'sla_warning', 'sla_breached', 'reopen_requested', 'approval_requested', 'transfer_failed', 'mail_held', 'repository_deployment']::text[]),
+	CONSTRAINT "notification_channels_failures_ck" CHECK (consecutive_failures >= 0 AND version >= 1),
+	CONSTRAINT "notification_channels_error_ck" CHECK (char_length(last_error) <= 500),
+	CONSTRAINT "notification_channels_disabled_ck" CHECK (auto_disabled_at IS NULL OR NOT is_active),
+	CONSTRAINT "notification_channels_archived_ck" CHECK (archived_at IS NULL OR NOT is_active)
+);
+
+CREATE TABLE "reply_templates" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "reply_templates_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"public_id" uuid DEFAULT gen_random_uuid() NOT NULL,
+	"organization_id" bigint NOT NULL,
+	"scope" text NOT NULL,
+	"owner_user_id" bigint,
+	"name" text NOT NULL,
+	"body" text NOT NULL,
+	"version" integer DEFAULT 1 NOT NULL,
+	"created_by" bigint NOT NULL,
+	"updated_by" bigint NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"archived_at" timestamp with time zone,
+	"archived_by" bigint,
+	CONSTRAINT "reply_templates_public_id_unique" UNIQUE("public_id"),
+	CONSTRAINT "reply_templates_scope_ck" CHECK (scope IN ('shared', 'personal') AND (scope = 'personal') = (owner_user_id IS NOT NULL)),
+	CONSTRAINT "reply_templates_name_ck" CHECK (char_length(name) BETWEEN 1 AND 80),
+	CONSTRAINT "reply_templates_body_ck" CHECK (char_length(body) BETWEEN 1 AND 20000),
+	CONSTRAINT "reply_templates_version_ck" CHECK (version >= 1)
+);
+
+ALTER TABLE "audit_logs" DROP CONSTRAINT "audit_logs_target_ck";
+ALTER TABLE "channel_deliveries" ADD CONSTRAINT "channel_deliveries_ticket_id_tickets_id_fk" FOREIGN KEY ("ticket_id") REFERENCES "public"."tickets"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "channel_deliveries" ADD CONSTRAINT "channel_deliveries_organization_id_channel_id_notification_channels_organization_id_id_fk" FOREIGN KEY ("organization_id","channel_id") REFERENCES "public"."notification_channels"("organization_id","id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "notification_channels" ADD CONSTRAINT "notification_channels_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "notification_channels" ADD CONSTRAINT "notification_channels_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "notification_channels" ADD CONSTRAINT "notification_channels_organization_id_team_id_teams_organization_id_id_fk" FOREIGN KEY ("organization_id","team_id") REFERENCES "public"."teams"("organization_id","id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "notification_channels" ADD CONSTRAINT "notification_channels_organization_id_project_id_projects_organization_id_id_fk" FOREIGN KEY ("organization_id","project_id") REFERENCES "public"."projects"("organization_id","id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "reply_templates" ADD CONSTRAINT "reply_templates_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "reply_templates" ADD CONSTRAINT "reply_templates_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "reply_templates" ADD CONSTRAINT "reply_templates_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "reply_templates" ADD CONSTRAINT "reply_templates_archived_by_users_id_fk" FOREIGN KEY ("archived_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "reply_templates" ADD CONSTRAINT "reply_templates_organization_id_owner_user_id_users_organization_id_id_fk" FOREIGN KEY ("organization_id","owner_user_id") REFERENCES "public"."users"("organization_id","id") ON DELETE no action ON UPDATE no action;
+CREATE UNIQUE INDEX "channel_deliveries_dedupe_key" ON "channel_deliveries" USING btree ("channel_id","dedupe_key") WHERE dedupe_key IS NOT NULL;
+CREATE INDEX "channel_deliveries_channel_idx" ON "channel_deliveries" USING btree ("channel_id","created_at" DESC NULLS FIRST,"id" DESC NULLS FIRST);
+CREATE INDEX "channel_deliveries_failed_idx" ON "channel_deliveries" USING btree ("organization_id","created_at") WHERE status = 'failed';
+CREATE UNIQUE INDEX "notification_channels_name_key" ON "notification_channels" USING btree ("organization_id",lower(name)) WHERE archived_at IS NULL;
+CREATE UNIQUE INDEX "reply_templates_shared_name_key" ON "reply_templates" USING btree ("organization_id",lower(name)) WHERE scope = 'shared' AND archived_at IS NULL;
+CREATE UNIQUE INDEX "reply_templates_personal_name_key" ON "reply_templates" USING btree ("owner_user_id",lower(name)) WHERE scope = 'personal' AND archived_at IS NULL;
+CREATE INDEX "reply_templates_org_idx" ON "reply_templates" USING btree ("organization_id") WHERE archived_at IS NULL;
+CREATE INDEX "tickets_created_idx" ON "tickets" USING btree ("organization_id","created_at");
+CREATE INDEX "tickets_resolved_idx" ON "tickets" USING btree ("organization_id","resolved_at") WHERE resolved_at IS NOT NULL;
+ALTER TABLE "audit_logs" ADD CONSTRAINT "audit_logs_target_ck" CHECK (target_type IN ('user', 'session', 'invitation', 'customer', 'team',
+                                                        'request_form', 'ticket', 'organization', 'api_token', 'project', 'widget',
+                                                        'task', 'cycle', 'assignment_rule', 'time_entry', 'reply_draft',
+                                                        'github_installation', 'github_transfer', 'mailbox', 'inbound_mail', 'business_calendar', 'sla_policy', 'github_account', 'task_issue_link',
+                                                        'monitoring_source', 'problem', 'knowledge_article', 'project_repository', 'reply_template', 'notification_channel'));
+
+-- 저장소별 배포 환경 브랜치와 릴리스 계획
+CREATE TABLE "repository_release_plans" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "repository_release_plans_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"public_id" uuid DEFAULT gen_random_uuid() NOT NULL,
+	"organization_id" bigint NOT NULL,
+	"project_id" bigint NOT NULL,
+	"repository_id" bigint NOT NULL,
+	"environment" text NOT NULL,
+	"source_branch" text NOT NULL,
+	"target_branch" text NOT NULL,
+	"name" text NOT NULL,
+	"notes" text NOT NULL,
+	"branches" jsonb NOT NULL,
+	"version" integer DEFAULT 1 NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "repository_release_plans_public_id_unique" UNIQUE("public_id"),
+	CONSTRAINT "repository_release_plans_name_key" UNIQUE("project_id","repository_id","environment","name"),
+	CONSTRAINT "repository_release_plans_environment_ck" CHECK (environment IN ('stage', 'prod')),
+	CONSTRAINT "repository_release_plans_refs_ck" CHECK (char_length(source_branch) BETWEEN 1 AND 255 AND char_length(target_branch) BETWEEN 1 AND 255 AND source_branch <> target_branch),
+	CONSTRAINT "repository_release_plans_text_ck" CHECK (char_length(name) BETWEEN 1 AND 100 AND char_length(notes) <= 12000),
+	CONSTRAINT "repository_release_plans_branches_ck" CHECK (CASE WHEN jsonb_typeof(branches) = 'array' THEN jsonb_array_length(branches) BETWEEN 1 AND 50 ELSE false END),
+	CONSTRAINT "repository_release_plans_version_ck" CHECK (version >= 1)
+);
+
+
+ALTER TABLE "project_repositories" ADD COLUMN "dev_branch" text;
+
+ALTER TABLE "project_repositories" ADD COLUMN "stage_branch" text;
+
+ALTER TABLE "project_repositories" ADD COLUMN "prod_branch" text;
+
+ALTER TABLE "repository_release_plans" ADD CONSTRAINT "repository_release_plans_organization_id_project_id_projects_organization_id_id_fk" FOREIGN KEY ("organization_id","project_id") REFERENCES "public"."projects"("organization_id","id") ON DELETE no action ON UPDATE no action;
+
+ALTER TABLE "repository_release_plans" ADD CONSTRAINT "repository_release_plans_organization_id_repository_id_github_repositories_organization_id_id_fk" FOREIGN KEY ("organization_id","repository_id") REFERENCES "public"."github_repositories"("organization_id","id") ON DELETE no action ON UPDATE no action;
+
+CREATE INDEX "repository_release_plans_created_idx" ON "repository_release_plans" USING btree ("project_id","repository_id","created_at" DESC NULLS FIRST,"id" DESC NULLS FIRST);
+
+ALTER TABLE "project_repositories" ADD CONSTRAINT "project_repositories_release_branches_ck" CHECK ((dev_branch IS NULL AND stage_branch IS NULL AND prod_branch IS NULL)
+        OR (num_nonnulls(dev_branch, stage_branch, prod_branch) = 3
+          AND char_length(dev_branch) BETWEEN 1 AND 255 AND char_length(stage_branch) BETWEEN 1 AND 255 AND char_length(prod_branch) BETWEEN 1 AND 255
+          AND dev_branch <> stage_branch AND dev_branch <> prod_branch AND stage_branch <> prod_branch));
+
+-- 릴리스 계획 QA·승격·배포 근거
+CREATE TABLE "release_plan_deployments" (
+	"plan_id" bigint NOT NULL,
+	"repository_id" bigint NOT NULL,
+	"deployment_id" bigint NOT NULL,
+	"scope_version" integer NOT NULL,
+	"branches" jsonb NOT NULL,
+	"evidence" text,
+	"linked_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "release_plan_deployments_plan_id_deployment_id_pk" PRIMARY KEY("plan_id","deployment_id"),
+	CONSTRAINT "release_plan_deployments_scope_ck" CHECK (scope_version >= 1),
+	CONSTRAINT "release_plan_deployments_evidence_ck" CHECK (char_length(evidence) BETWEEN 1 AND 1000)
+);
+
+
+ALTER TABLE "repository_release_plans" DROP CONSTRAINT "repository_release_plans_refs_ck";
+
+ALTER TABLE "repository_release_plans" DROP CONSTRAINT "repository_release_plans_branches_ck";
+
+ALTER TABLE "repository_release_plans" DROP CONSTRAINT "repository_release_plans_version_ck";
+
+ALTER TABLE "repository_release_plans" ADD COLUMN "references" jsonb DEFAULT '[]'::jsonb NOT NULL;
+
+ALTER TABLE "repository_release_plans" ADD COLUMN "kind" text DEFAULT 'standard' NOT NULL;
+
+ALTER TABLE "repository_release_plans" ADD COLUMN "group_name" text;
+
+ALTER TABLE "repository_release_plans" ADD COLUMN "deployment_environment" text;
+
+ALTER TABLE "repository_release_plans" ADD COLUMN "promotion" jsonb;
+
+ALTER TABLE "repository_release_plans" ADD COLUMN "qa" jsonb;
+
+ALTER TABLE "repository_release_plans" ADD COLUMN "scope_version" integer DEFAULT 1 NOT NULL;
+
+ALTER TABLE "repository_release_plans" ADD COLUMN "merge_back_branch" text;
+
+ALTER TABLE "repository_release_plans" ADD COLUMN "merge_back" jsonb;
+
+ALTER TABLE "repository_release_plans" ADD CONSTRAINT "repository_release_plans_id_repo_key" UNIQUE("id","repository_id");
+
+ALTER TABLE "release_plan_deployments" ADD CONSTRAINT "release_plan_deployments_plan_id_repository_id_repository_release_plans_id_repository_id_fk" FOREIGN KEY ("plan_id","repository_id") REFERENCES "public"."repository_release_plans"("id","repository_id") ON DELETE no action ON UPDATE no action;
+
+ALTER TABLE "release_plan_deployments" ADD CONSTRAINT "release_plan_deployments_deployment_id_repository_id_deployment_records_id_repository_id_fk" FOREIGN KEY ("deployment_id","repository_id") REFERENCES "public"."deployment_records"("id","repository_id") ON DELETE no action ON UPDATE no action;
+
+CREATE INDEX "release_plan_deployments_record_idx" ON "release_plan_deployments" USING btree ("deployment_id");
+
+CREATE UNIQUE INDEX "repository_release_plans_group_key" ON "repository_release_plans" USING btree ("project_id","group_name","repository_id","environment") WHERE group_name IS NOT NULL;
+
+ALTER TABLE "repository_release_plans" ADD CONSTRAINT "repository_release_plans_group_ck" CHECK (char_length(group_name) BETWEEN 1 AND 100);
+
+ALTER TABLE "repository_release_plans" ADD CONSTRAINT "repository_release_plans_deploy_env_ck" CHECK (char_length(deployment_environment) BETWEEN 1 AND 100);
+
+ALTER TABLE "repository_release_plans" ADD CONSTRAINT "repository_release_plans_promotion_ck" CHECK (promotion IS NULL OR (kind = 'standard' AND environment = 'prod'));
+
+ALTER TABLE "repository_release_plans" ADD CONSTRAINT "repository_release_plans_refs_ck" CHECK (char_length(source_branch) BETWEEN 1 AND 255 AND char_length(target_branch) BETWEEN 1 AND 255
+      AND ((kind = 'standard' AND source_branch <> target_branch AND merge_back_branch IS NULL AND merge_back IS NULL)
+        OR (kind = 'hotfix' AND environment = 'prod' AND source_branch = target_branch
+          AND merge_back_branch IS NOT NULL AND char_length(merge_back_branch) BETWEEN 1 AND 255 AND merge_back_branch <> source_branch AND promotion IS NULL)));
+
+ALTER TABLE "repository_release_plans" ADD CONSTRAINT "repository_release_plans_branches_ck" CHECK (CASE WHEN jsonb_typeof(branches) = 'array' AND jsonb_typeof("references") = 'array'
+      THEN jsonb_array_length(branches) <= 50 AND jsonb_array_length("references") <= 20
+        AND jsonb_array_length(branches) + jsonb_array_length("references") >= 1 ELSE false END);
+
+ALTER TABLE "repository_release_plans" ADD CONSTRAINT "repository_release_plans_version_ck" CHECK (version >= 1 AND scope_version >= 1);

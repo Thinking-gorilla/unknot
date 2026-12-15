@@ -26,6 +26,7 @@ import { recordView } from "./deployments";
 import { PENDING, readinessOf, transferView, usableRepo, type Repo, type RepoLink } from "./development";
 import { notify } from "./notify";
 import { afterCursor, cursorTime, iso, pageOf } from "./paging";
+import { branchMapOf, releaseBranchColumns, releaseBranchesInput, verifyReleaseBranches } from "./release-branches";
 import { ticketScope } from "./scope";
 import { linkView as taskIssueView } from "./task-issues";
 
@@ -39,7 +40,9 @@ const FAILED = ["failure", "timed_out"];
 
 const label = z.string().trim().min(1).max(30);
 const owners = z.array(uuid).max(MAX_OWNERS);
-export const connectInput = z.strictObject({ repositoryId: uuid, label: label.optional(), ownerIds: owners.optional(), isDefault: z.boolean().optional() });
+export const connectInput = z.strictObject({
+  repositoryId: uuid, label: label.optional(), ownerIds: owners.optional(), isDefault: z.boolean().optional(), releaseBranches: releaseBranchesInput.optional(),
+});
 export const linkPatch = z.strictObject({ expectedVersion: z.number().int().min(1), label: label.optional(), ownerIds: owners.optional(), isDefault: z.literal(true).optional() });
 export const importInput = z.strictObject({ mode: z.enum(["off", "label", "milestone"]), value: text(100).nullable().optional() });
 export const removeInput = z.strictObject({ reason: optionalText(500) });
@@ -47,7 +50,7 @@ export const removeInput = z.strictObject({ reason: optionalText(500) });
 type Project = typeof projects.$inferSelect;
 type Row = { link: RepoLink; repo: Repo };
 
-async function findProject(db: Db, actor: Actor, publicId: string, lock = false) {
+export async function findProject(db: Db, actor: Actor, publicId: string, lock = false) {
   // 고객 쪽에는 프로젝트가 있다는 것도 알리지 않는다(API 명세 13.7).
   if (!isStaff(actor.role)) throw fail("RESOURCE_NOT_FOUND");
   const q = db
@@ -59,7 +62,7 @@ async function findProject(db: Db, actor: Actor, publicId: string, lock = false)
   return row;
 }
 
-async function isProjectOwner(db: Db, actor: Actor, projectId: number) {
+export async function isProjectOwner(db: Db, actor: Actor, projectId: number) {
   if (actor.role === "admin") return true;
   if (actor.role !== "agent") return false;
   const [row] = await db
@@ -69,7 +72,7 @@ async function isProjectOwner(db: Db, actor: Actor, projectId: number) {
   return !!row;
 }
 
-async function isRepoOwner(db: Db, actor: Actor, linkId: number) {
+export async function isRepoOwner(db: Db, actor: Actor, linkId: number) {
   const [row] = await db
     .select()
     .from(projectRepositoryOwners)
@@ -78,7 +81,7 @@ async function isRepoOwner(db: Db, actor: Actor, linkId: number) {
 }
 
 /** 경로의 저장소 연결: 빠지지 않은 연결, 없으면 가장 최근에 뺀 연결(읽기 전용). */
-async function findLink(db: Db, project: Project, repositoryPublicId: string, opts: { lock?: boolean; activeOnly?: boolean } = {}) {
+export async function findLink(db: Db, project: Project, repositoryPublicId: string, opts: { lock?: boolean; activeOnly?: boolean } = {}) {
   const q = db
     .select({ link: projectRepositories, repo: githubRepositories })
     .from(projectRepositories)
@@ -172,9 +175,10 @@ async function lastProduction(db: Db, repositoryId: number) {
 async function viewOf(app: App, actor: Actor, project: Project, row: Row, owners: { id: string; name: string; userId: number }[]) {
   const manager = await isProjectOwner(app.db, actor, project.id);
   const removed = !!row.link.removedAt;
+  const ownsRepository = owners.some((o) => o.userId === actor.userId);
   const can: string[] = [];
   if (!removed && manager) can.push("edit", "remove");
-  if (!removed && (manager || owners.some((o) => o.userId === actor.userId))) can.push("import");
+  if (!removed && (manager || ownsRepository)) can.push("import");
   return {
     repository: { id: row.repo.publicId, fullName: row.repo.fullName, isPrivate: row.repo.isPrivate },
     label: row.link.label,
@@ -182,6 +186,8 @@ async function viewOf(app: App, actor: Actor, project: Project, row: Row, owners
     owners: owners.map((o) => ({ id: o.id, name: o.name })),
     usable: !!(await usableRepo(app.db, row.repo.id)),
     issueImport: { mode: row.link.issueImportMode, value: row.link.issueImportValue },
+    releaseBranches: branchMapOf(row.link),
+    canPlanRelease: !removed && (manager || ownsRepository),
     counts: await counts(app.db, actor, project.id, row.repo.id),
     lastProduction: await lastProduction(app.db, row.repo.id),
     version: row.link.version,
@@ -252,6 +258,13 @@ async function unsetDefault(tx: Tx, projectId: number, exceptLinkId: number) {
 }
 
 export async function connect(app: App, actor: Actor, projectPublicId: string, input: z.infer<typeof connectInput>, requestId: string) {
+  if (input.releaseBranches) {
+    const project = await findProject(app.db, actor, projectPublicId);
+    if (!(await isProjectOwner(app.db, actor, project.id))) throw fail("ACTION_NOT_ALLOWED");
+    const [repo] = await app.db.select().from(githubRepositories).where(and(eq(githubRepositories.publicId, input.repositoryId), eq(githubRepositories.organizationId, actor.organizationId)));
+    if (!repo || !(await usableRepo(app.db, repo.id))) throw invalid("repositoryId", "NOT_ALLOWED");
+    await verifyReleaseBranches(app, repo.id, input.releaseBranches);
+  }
   const result = await app.db.transaction(async (tx) => {
     const project = await findProject(tx, actor, projectPublicId, true);
     if (!(await isProjectOwner(tx, actor, project.id))) throw fail("ACTION_NOT_ALLOWED");
@@ -267,7 +280,10 @@ export async function connect(app: App, actor: Actor, projectPublicId: string, i
     const isDefault = active.length === 0 || input.isDefault === true;
     const [link] = await tx
       .insert(projectRepositories)
-      .values({ organizationId: project.organizationId, projectId: project.id, repositoryId: repo.id, label: name, isDefault: false, createdBy: actor.userId })
+      .values({
+        organizationId: project.organizationId, projectId: project.id, repositoryId: repo.id, label: name, isDefault: false, createdBy: actor.userId,
+        ...(input.releaseBranches ? releaseBranchColumns(input.releaseBranches) : {}),
+      })
       .returning();
     if (isDefault) {
       await unsetDefault(tx, project.id, link.id);
@@ -281,7 +297,7 @@ export async function connect(app: App, actor: Actor, projectPublicId: string, i
       action: "project.repository_added",
       targetType: "project_repository",
       targetId: repo.publicId,
-      after: { project: project.publicId, repository: repo.fullName, label: name, isDefault, owners: input.ownerIds ?? [] },
+      after: { project: project.publicId, repository: repo.fullName, label: name, isDefault, owners: input.ownerIds ?? [], releaseBranches: input.releaseBranches ?? null },
     });
     return { project, repo };
   });
