@@ -23,27 +23,30 @@ export type Storage = {
 /** S3 호환 저장소(R2, 로컬은 MinIO). 설정이 없으면 쓰는 시점에 실패한다. */
 export function createStorage(env: Env): Storage {
   let client: S3Client | undefined;
+  let signingClient: S3Client | undefined;
   const bucket = () => {
     if (!env.STORAGE_BUCKET) throw new Error("STORAGE_* 환경 값이 필요합니다.");
     return env.STORAGE_BUCKET;
   };
-  const s3 = () => {
+  const s3 = (publicUrl = false) => {
     if (!env.STORAGE_ENDPOINT || !env.STORAGE_ACCESS_KEY_ID || !env.STORAGE_SECRET_ACCESS_KEY) {
       throw new Error("STORAGE_* 환경 값이 필요합니다.");
     }
-    client ??= new S3Client({
-      endpoint: env.STORAGE_ENDPOINT,
+    const options = {
       region: env.STORAGE_REGION,
       forcePathStyle: true,
       credentials: { accessKeyId: env.STORAGE_ACCESS_KEY_ID, secretAccessKey: env.STORAGE_SECRET_ACCESS_KEY },
-    });
-    return client;
+    };
+    if (publicUrl && env.STORAGE_PUBLIC_ENDPOINT && env.STORAGE_PUBLIC_ENDPOINT !== env.STORAGE_ENDPOINT) {
+      return signingClient ??= new S3Client({ ...options, endpoint: env.STORAGE_PUBLIC_ENDPOINT });
+    }
+    return client ??= new S3Client({ ...options, endpoint: env.STORAGE_ENDPOINT });
   };
   const etagOf = (value?: string) => (value ?? "").replaceAll('"', "");
   return {
     async presignPut(key, contentType, sizeBytes, seconds) {
       const command = new PutObjectCommand({ Bucket: bucket(), Key: key, ContentType: contentType, ContentLength: sizeBytes });
-      const url = await getSignedUrl(s3(), command, {
+      const url = await getSignedUrl(s3(true), command, {
         expiresIn: seconds,
         signableHeaders: new Set(["content-type", "content-length"]),
       });
@@ -78,7 +81,7 @@ export function createStorage(env: Env): Storage {
         ResponseContentDisposition: `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`,
         ResponseContentType: "application/octet-stream",
       });
-      return getSignedUrl(s3(), command, { expiresIn: seconds });
+      return getSignedUrl(s3(true), command, { expiresIn: seconds });
     },
   };
 }

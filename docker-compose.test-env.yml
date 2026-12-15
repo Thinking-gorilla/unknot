@@ -1,0 +1,105 @@
+# 독립 시험 환경. ./test-env.sh 로 실행한다.
+name: unknot-test-env
+
+x-app: &app
+  image: unknot:test-env
+
+x-environment: &environment
+  DATABASE_URL: postgres://unknot:unknot-test-local@postgres:5432/unknot_test_env
+  APP_URL: http://localhost:${UNKNOT_TEST_PORT:-18080}
+  AUTH_SECRET: unknot-test-only-session-secret-localhost
+  HEALTH_TOKEN: unknot-test-local-health-token
+  SMTP_URL: smtp://mailpit:1025
+  STORAGE_ENDPOINT: http://storage:9000
+  STORAGE_PUBLIC_ENDPOINT: http://127.0.0.1:${UNKNOT_TEST_STORAGE_PORT:-19000}
+  STORAGE_REGION: us-east-1
+  STORAGE_BUCKET: unknot-test-env
+  STORAGE_ACCESS_KEY_ID: unknot
+  STORAGE_SECRET_ACCESS_KEY: unknot-test-storage-local
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: unknot
+      POSTGRES_PASSWORD: unknot-test-local
+      POSTGRES_DB: unknot_test_env
+    ports:
+      - "127.0.0.1:${UNKNOT_TEST_DB_PORT:-55432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "unknot", "-d", "unknot_test_env"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:${UNKNOT_TEST_MAIL_PORT:-18025}:8025"
+
+  storage:
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_ACCESS_KEY: unknot
+      RUSTFS_SECRET_KEY: unknot-test-storage-local
+    ports:
+      - "127.0.0.1:${UNKNOT_TEST_STORAGE_PORT:-19000}:9000"
+    volumes:
+      - storage-data:/data
+
+  migrate:
+    <<: *app
+    command: ["node", "dist/migrate.mjs"]
+    environment: *environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  bucket:
+    <<: *app
+    command: ["node", "dist/dev-bucket.mjs"]
+    environment: *environment
+    depends_on:
+      storage:
+        condition: service_started
+
+  seed:
+    <<: *app
+    command: ["node", "dist/seed.mjs"]
+    environment:
+      <<: *environment
+      ALLOW_DEMO_SEED: "1"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    <<: *app
+    build: .
+    environment: *environment
+    ports:
+      - "127.0.0.1:${UNKNOT_TEST_PORT:-18080}:3000"
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      bucket:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *app
+    command: ["node", "dist/worker.mjs"]
+    environment: *environment
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      bucket:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_started
+    stop_grace_period: 30s
+
+volumes:
+  postgres-data:
+  storage-data:

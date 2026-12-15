@@ -47,6 +47,21 @@ pnpm dev:worker   # 워커 (큐 작업 처리, 생존 신호 기록)
 `GET /api/v1/health`가 DB 연결, 워커 생존 신호, 웹과 워커의 코드 버전(`BUILD_ID`) 일치 여부를 알려 줍니다.
 워커가 없거나 30초 넘게 신호가 없거나 버전이 다르면 `status`가 `degraded`입니다. DB에 연결하지 못하면 503입니다.
 
+## Docker 시험 환경
+
+`./test-env.sh`를 실행하면 웹·워커, PostgreSQL, Mailpit, 파일 저장소를 띄우고 DB 마이그레이션과 개발용 시드를 준비합니다. 시험 환경은 별도 Docker 프로젝트와 볼륨을 사용합니다.
+
+| 명령 | 동작 |
+|---|---|
+| `./test-env.sh` | 빌드·시작 및 준비 확인 |
+| `./test-env.sh status` | 서비스 상태 보기 |
+| `./test-env.sh logs` | 웹·워커 로그 따라가기 |
+| `./test-env.sh demo` | 시드 계정과 예시 데이터 넣기 |
+| `./test-env.sh stop` | 데이터를 보존하고 종료 |
+| `./test-env.sh reset` | 확인 후 시험 DB와 첨부 파일을 지우고 다시 시작 |
+
+기본 주소는 [웹](http://localhost:18080/login)과 [Mailpit](http://127.0.0.1:18025)입니다. 위의 시드 계정으로 로그인할 수 있습니다. 웹 포트는 `UNKNOT_TEST_PORT=18081`, 자동으로 브라우저를 여는 동작은 `UNKNOT_TEST_NO_BROWSER=1`로 설정합니다. 다른 포트 옵션은 `./test-env.sh --help`에서 확인할 수 있습니다.
+
 ## 검사
 
 ```bash

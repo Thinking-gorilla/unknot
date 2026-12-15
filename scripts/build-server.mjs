@@ -7,6 +7,7 @@ await build({
     migrate: "src/server/db/migrate.ts",
     seed: "src/server/db/seed.ts",
     admin: "src/server/ops/admin-cli.ts",
+    "dev-bucket": "scripts/dev-bucket.mjs",
   },
   outdir: "dist",
   outExtension: { ".js": ".mjs" },

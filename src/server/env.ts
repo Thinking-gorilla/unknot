@@ -15,6 +15,7 @@ const schema = z.object({
   // 발신 IP를 읽을 머리글. cloudflare 는 CF-Connecting-IP, none 은 전달 머리글을 믿지 않는다.
   TRUSTED_PROXY: z.preprocess(blank, z.enum(["cloudflare", "none"]).default("none")),
   STORAGE_ENDPOINT: optional(z.string().url()),
+  STORAGE_PUBLIC_ENDPOINT: optional(z.string().url()),
   STORAGE_REGION: z.preprocess(blank, z.string().default("auto")),
   STORAGE_BUCKET: optional(z.string().min(1)),
   STORAGE_ACCESS_KEY_ID: optional(z.string().min(1)),
