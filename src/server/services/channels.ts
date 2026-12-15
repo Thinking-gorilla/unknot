@@ -12,6 +12,7 @@ import { openSecret, randomToken, sealSecret } from "../security/keys";
 import { audit } from "./audit";
 import type { Db } from "./accounts";
 import { iso } from "./paging";
+import { publishWorkChannelEvent } from "./work-channel-events";
 
 /**
  * 외부 알림 채널(F-29, API 명세 24.3·24.4, 코드·상태 정의서 20.3).
@@ -256,6 +257,7 @@ export type ChannelNotice = {
   detail: Record<string, unknown>;
   /** 티켓 없는 알림(저장소 배포)이 속한 프로젝트. 프로젝트로 거르는 채널이 이 값으로 고른다. */
   projectIds?: number[];
+  projectPaths?: Record<number, string>;
   /** 주면 같은 채널에 같은 키로는 한 번만 보낸다. */
   dedupeKey?: string;
 };
@@ -290,23 +292,23 @@ function payloadOf(app: App, notice: ChannelNotice & { kind: ChannelEvent }) {
   const detail = Object.fromEntries(DETAIL_KEYS[notice.kind].filter((key) => d[key] !== undefined && d[key] !== null).map((key) => [key, d[key]]));
   const title = TITLES[notice.kind](d);
   let subject: string;
-  let url: string;
+  let sourcePath: string;
   if (notice.ticket) {
     subject = `TKT-${notice.ticket.number} ${notice.ticket.title}`;
-    url = `${app.env.APP_URL}/ops/tickets/${notice.ticket.publicId}`;
+    sourcePath = `/ops/tickets/${notice.ticket.publicId}`;
   } else if (notice.kind === "repository_deployment") {
     subject = [`${String(d.label ?? "")}(${String(d.fullName ?? "")})`, d.version ? String(d.version) : null, d.environment ? String(d.environment) : null].filter(Boolean).join(" · ");
-    url = d.projectId ? `${app.env.APP_URL}/ops/projects/${String(d.projectId)}` : `${app.env.APP_URL}/ops/projects`;
+    sourcePath = d.projectId ? `/ops/projects/${String(d.projectId)}` : "/ops/projects";
   } else {
     subject = "보류된 메일을 확인해 주세요.";
-    url = `${app.env.APP_URL}/admin/email-deliveries`;
+    sourcePath = "/admin/email-deliveries";
   }
-  return {
+  return { sourcePath, payload: {
     text: `[${title}] ${subject}`,
-    url,
+    url: `${app.env.APP_URL}${sourcePath}`,
     ticket: notice.ticket ? { id: notice.ticket.publicId, number: `TKT-${notice.ticket.number}`, title: notice.ticket.title } : null,
     detail,
-  };
+  } };
 }
 
 /**
@@ -327,10 +329,14 @@ export async function dispatchChannels(app: App, tx: Db, notice: ChannelNotice) 
         sql`${kind} = any(${notificationChannels.events})`,
       ),
     );
-  if (!channels.length) return 0;
   const [scope] = notice.ticket ? await tx.select({ teamId: tickets.teamId, projectId: tickets.projectId }).from(tickets).where(eq(tickets.id, notice.ticket.id)) : [];
   const projectIds = notice.ticket ? (scope?.projectId ? [scope.projectId] : []) : (notice.projectIds ?? []);
-  const payload = payloadOf(app, { ...notice, kind });
+  const { payload, sourcePath } = payloadOf(app, { ...notice, kind });
+  await publishWorkChannelEvent(tx, {
+    kind, organizationId: notice.organizationId, teamId: scope?.teamId ?? null, projectIds,
+    projectPaths: notice.projectPaths, ticketId: notice.ticket?.id ?? null, body: payload.text, sourcePath,
+    dedupeKey: notice.dedupeKey, at: app.now(),
+  });
   let queued = 0;
   for (const channel of channels) {
     // 팀으로 거르는 채널은 티켓 없는 알림을 받지 않는다.

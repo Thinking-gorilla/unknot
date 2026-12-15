@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import type { MergeBack, ReleaseCandidate, ReleaseEnvironment, ReleaseKind, ReleasePromotion, ReleaseQa, ReleaseReference } from "@/lib/release-plans";
 import {
   type AnyPgColumn,
+  type PgTableExtraConfigValue,
   bigint,
   boolean,
   check,
@@ -836,7 +837,7 @@ export const auditLogs = pgTable(
                                                         'request_form', 'ticket', 'organization', 'api_token', 'project', 'widget',
                                                         'task', 'cycle', 'assignment_rule', 'time_entry', 'reply_draft',
                                                         'github_installation', 'github_transfer', 'mailbox', 'inbound_mail', 'business_calendar', 'sla_policy', 'github_account', 'task_issue_link',
-                                                        'monitoring_source', 'problem', 'knowledge_article', 'project_repository', 'reply_template', 'notification_channel')`,
+                                                        'monitoring_source', 'problem', 'knowledge_article', 'project_repository', 'reply_template', 'notification_channel', 'work_channel')`,
     ),
     check("audit_logs_reason_ck", sql`char_length(reason) BETWEEN 1 AND 500`),
     check("audit_logs_via_ck", sql`(via IN ('api', 'mcp')) = (api_token_id IS NOT NULL)`),
@@ -2469,7 +2470,8 @@ export type AuditTarget =
   | "knowledge_article"
   | "project_repository"
   | "reply_template"
-  | "notification_channel";
+  | "notification_channel"
+  | "work_channel";
 export type SecurityEventKind =
   | "login_failed"
   | "reauth_failed"
@@ -2774,3 +2776,128 @@ export const channelDeliveries = pgTable(
     index("channel_deliveries_failed_idx").on(t.organizationId, t.createdAt).where(sql`status = 'failed'`),
   ],
 );
+
+// 운영 채널. 외부 웹훅 채널과 수신 이벤트를 공유한다.
+export const workChannels = pgTable("work_channels", {
+  id: id(),
+  publicId: publicId(),
+  organizationId: ref("organization_id").notNull().references(() => organizations.id),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  teamId: ref("team_id"),
+  projectId: ref("project_id"),
+  events: text("events").array().$type<ChannelEvent[]>().notNull(),
+  archivedAt: at("archived_at"),
+  createdAt: now("created_at"),
+}, (t) => [
+  unique("work_channels_org_id_key").on(t.organizationId, t.id),
+  uniqueIndex("work_channels_name_key").on(t.organizationId, sql`lower(${t.name})`).where(sql`archived_at IS NULL`),
+  foreignKey({ columns: [t.organizationId, t.teamId], foreignColumns: [teams.organizationId, teams.id] }),
+  foreignKey({ columns: [t.organizationId, t.projectId], foreignColumns: [projects.organizationId, projects.id] }),
+  check("work_channels_scope_ck", sql`num_nonnulls(team_id, project_id) <= 1`),
+  check("work_channels_name_ck", sql`char_length(name) BETWEEN 1 AND 60 AND char_length(description) <= 400`),
+  check("work_channels_events_ck", sql`events <@ ${CHANNEL_EVENT_LIST}`),
+]);
+
+export const workChannelMessages = pgTable("work_channel_messages", {
+  id: id(),
+  publicId: publicId(),
+  organizationId: ref("organization_id").notNull(),
+  channelId: ref("channel_id").notNull(),
+  parentId: ref("parent_id"),
+  authorId: ref("author_id"),
+  ticketId: ref("ticket_id"),
+  event: text("event").$type<ChannelEvent>(),
+  sourcePath: text("source_path"),
+  dedupeKey: text("dedupe_key"),
+  body: text("body").notNull(),
+  pinnedAt: at("pinned_at"),
+  createdAt: now("created_at"),
+}, (t) => [
+  unique("work_channel_messages_channel_id_key").on(t.channelId, t.id),
+  foreignKey({ columns: [t.organizationId, t.channelId], foreignColumns: [workChannels.organizationId, workChannels.id] }),
+  foreignKey({ columns: [t.organizationId, t.authorId], foreignColumns: [users.organizationId, users.id] }),
+  foreignKey({ columns: [t.channelId, t.parentId], foreignColumns: [t.channelId, t.id] }),
+  foreignKey({ columns: [t.organizationId, t.ticketId], foreignColumns: [tickets.organizationId, tickets.id] }),
+  uniqueIndex("work_channel_messages_dedupe_key").on(t.channelId, t.dedupeKey).where(sql`dedupe_key IS NOT NULL`),
+  index("work_channel_messages_thread_idx").on(t.channelId, t.parentId, t.createdAt, t.id),
+  check("work_channel_messages_body_ck", sql`char_length(body) BETWEEN 1 AND 4000`),
+  check("work_channel_messages_origin_ck", sql`(event IS NULL AND author_id IS NOT NULL AND source_path IS NULL)
+    OR (event = ANY(${CHANNEL_EVENT_LIST}) AND author_id IS NULL AND source_path IS NOT NULL AND parent_id IS NULL)`),
+]);
+
+export const workChannelSubscriptions = pgTable("work_channel_subscriptions", {
+  channelId: ref("channel_id").notNull().references(() => workChannels.id),
+  userId: ref("user_id").notNull().references(() => users.id),
+  mode: text("mode").$type<"all" | "mentions" | "selected" | "muted">().notNull(),
+  events: text("events").array().$type<ChannelEvent[]>().notNull(),
+  since: now("since"),
+}, (t) => [
+  primaryKey({ columns: [t.channelId, t.userId] }),
+  check("work_channel_subscriptions_mode_ck", sql`mode IN ('all', 'mentions', 'selected', 'muted')`),
+  check("work_channel_subscriptions_events_ck", sql`events <@ ${CHANNEL_EVENT_LIST}`),
+]);
+
+export const workChannelMentions = pgTable("work_channel_mentions", {
+  messageId: ref("message_id").notNull().references(() => workChannelMessages.id),
+  userId: ref("user_id").notNull().references(() => users.id),
+}, (t) => [
+  primaryKey({ columns: [t.messageId, t.userId] }),
+  index("work_channel_mentions_user_idx").on(t.userId, t.messageId),
+]);
+
+export const workChannelReceipts = pgTable("work_channel_receipts", {
+  messageId: ref("message_id").notNull().references(() => workChannelMessages.id),
+  userId: ref("user_id").notNull().references(() => users.id),
+  readAt: at("read_at"),
+  acknowledgedAt: at("acknowledged_at"),
+}, (t) => [
+  primaryKey({ columns: [t.messageId, t.userId] }),
+]);
+
+// 같은 조직의 담당자끼리 주고받는 직접 메시지. 채널 멤버십과 별도로 대화 참여가 필요하다.
+export const directConversations = pgTable("direct_conversations", {
+  id: id(),
+  publicId: publicId(),
+  organizationId: ref("organization_id").notNull().references(() => organizations.id),
+  participantKey: text("participant_key").notNull(),
+  createdAt: now("created_at"),
+  updatedAt: now("updated_at"),
+}, (t) => [
+  unique("direct_conversations_org_id_key").on(t.organizationId, t.id),
+  unique("direct_conversations_participants_key").on(t.organizationId, t.participantKey),
+]);
+
+export const directParticipants = pgTable("direct_participants", {
+  organizationId: ref("organization_id").notNull(),
+  conversationId: ref("conversation_id").notNull(),
+  userId: ref("user_id").notNull(),
+  lastReadMessageId: ref("last_read_message_id"),
+}, (t): PgTableExtraConfigValue[] => [
+  primaryKey({ columns: [t.conversationId, t.userId] }),
+  foreignKey({ columns: [t.organizationId, t.conversationId], foreignColumns: [directConversations.organizationId, directConversations.id] }),
+  foreignKey({ columns: [t.organizationId, t.userId], foreignColumns: [users.organizationId, users.id] }),
+  foreignKey({
+    columns: [t.conversationId, t.lastReadMessageId],
+    foreignColumns: [directMessages.conversationId, directMessages.id],
+  }),
+  index("direct_participants_user_idx").on(t.userId, t.conversationId),
+]);
+
+export const directMessages = pgTable("direct_messages", {
+  id: id(),
+  publicId: publicId(),
+  conversationId: ref("conversation_id").notNull(),
+  authorId: ref("author_id").notNull(),
+  clientId: uuid("client_id").notNull(),
+  body: text("body").notNull(),
+  createdAt: now("created_at"),
+}, (t): PgTableExtraConfigValue[] => [
+  unique("direct_messages_conversation_id_key").on(t.conversationId, t.id),
+  unique("direct_messages_client_key").on(t.conversationId, t.authorId, t.clientId),
+  foreignKey({
+    columns: [t.conversationId, t.authorId],
+    foreignColumns: [directParticipants.conversationId, directParticipants.userId],
+  }),
+  check("direct_messages_body_ck", sql`char_length(body) BETWEEN 1 AND 4000`),
+]);

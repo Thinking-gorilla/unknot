@@ -31,12 +31,12 @@ const failureLine = (error: unknown) => {
 };
 
 /** SCR-48 저장소 화면(API 명세 23.2): 이관·작업 이슈·배포·설정을 저장소 하나로 본다. */
-export function RepositoryPage({ projectId, repositoryId, openReleases = false }: { projectId: string; repositoryId: string; openReleases?: boolean }) {
+export function RepositoryPage({ projectId, repositoryId, initialTab = "transfers" }: { projectId: string; repositoryId: string; initialTab?: (typeof TABS)[number] }) {
   const [project, setProject] = useState<ProjectHead | null>(null);
   const [link, setLink] = useState<RepoLink | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [note, setNote] = useState<Note | null>(null);
-  const [tab, setTab] = useState(openReleases ? TABS.indexOf("releases") : 0);
+  const [tab, setTab] = useState(TABS.indexOf(initialTab));
 
   const reload = useCallback(
     () =>

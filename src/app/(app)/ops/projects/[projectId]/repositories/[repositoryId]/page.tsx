@@ -9,5 +9,5 @@ export default async function Page({ params, searchParams }: {
   await requireViewer(["admin", "agent"]);
   const { projectId, repositoryId } = await params;
   const { tab } = await searchParams;
-  return <RepositoryPage projectId={projectId} repositoryId={repositoryId} openReleases={tab === "releases"} />;
+  return <RepositoryPage projectId={projectId} repositoryId={repositoryId} initialTab={tab === "releases" || tab === "deployments" ? tab : undefined} />;
 }

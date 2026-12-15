@@ -5,6 +5,7 @@ import { Button, HeaderGlobalAction, InlineLoading } from "@carbon/react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, dateTime, failureText, NOTIFICATION_NAMES } from "@/lib/api";
+import { useDirectMessageStream } from "@/lib/direct-message-stream";
 
 type Item = {
   id: string;
@@ -36,6 +37,9 @@ const POLL_MS = 60_000;
 export function NotificationBell({ staff }: { staff: boolean }) {
   const router = useRouter();
   const [unread, setUnread] = useState(0);
+  const [channelUnread, setChannelUnread] = useState(0);
+  const [directUnread, setDirectUnread] = useState(0);
+  const totalUnread = unread + channelUnread + directUnread;
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Item[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -58,6 +62,31 @@ export function NotificationBell({ staff }: { staff: boolean }) {
     }, POLL_MS);
     return () => clearInterval(timer);
   }, [count]);
+
+  const countChannels = useCallback(() => {
+    if (!staff) return;
+    void api<{ unreadCount: number }>("GET", "/work-channels?summary=true", { redirectOnAuth: false }).then(
+      (result) => setChannelUnread(result.unreadCount), () => undefined,
+    );
+  }, [staff]);
+  useEffect(() => {
+    countChannels();
+    const timer = setInterval(() => { if (document.visibilityState === "visible") countChannels(); }, POLL_MS);
+    window.addEventListener("unknot-channel-read", countChannels);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("unknot-channel-read", countChannels);
+    };
+  }, [countChannels]);
+
+  const countDirect = useCallback(() => {
+    if (!staff) return;
+    return api<{ unreadCount: number }>("GET", "/direct-messages?summary=true", { redirectOnAuth: false }).then(
+      (result) => setDirectUnread(result.unreadCount), () => undefined,
+    );
+  }, [staff]);
+  useDirectMessageStream(staff, countDirect);
+  useEffect(() => { void countDirect(); }, [countDirect]);
 
   const load = useCallback(async (after: string | null) => {
     try {
@@ -117,20 +146,20 @@ export function NotificationBell({ staff }: { staff: boolean }) {
     <>
       <div ref={button} className="relative">
         <HeaderGlobalAction
-          aria-label={unread ? `알림 (읽지 않은 ${unread}건)` : "알림"}
+          aria-label={totalUnread ? `알림 (읽지 않은 ${totalUnread}건)` : "알림"}
           aria-expanded={open}
           isActive={open}
           onClick={() => {
             const next = !open;
             setOpen(next);
-            if (next) void load(null);
+            if (next) { void load(null); countChannels(); void countDirect(); }
           }}
         >
           <Notification size={20} />
         </HeaderGlobalAction>
-        {unread ? (
+        {totalUnread ? (
           <span aria-hidden className="pointer-events-none absolute right-1.5 top-1.5 min-w-4 rounded-full bg-[#da1e28] px-1 text-center text-[10px] font-semibold leading-4 text-white">
-            {unread > 99 ? "99+" : unread}
+            {totalUnread > 99 ? "99+" : totalUnread}
           </span>
         ) : null}
       </div>
@@ -142,6 +171,18 @@ export function NotificationBell({ staff }: { staff: boolean }) {
               모두 읽음
             </Button>
           </div>
+          {staff && (
+            <button type="button" className="border-b border-[#e0e0e0] px-4 py-3 text-left text-sm text-[#0043ce] hover:bg-[#edf5ff]"
+              onClick={() => { setOpen(false); router.push("/ops/channels?unread=true"); }}>
+              채널 알림{channelUnread ? ` · 읽지 않음 ${channelUnread}` : ""}
+            </button>
+          )}
+          {staff && (
+            <button type="button" className="border-b border-[#e0e0e0] px-4 py-3 text-left text-sm text-[#0043ce] hover:bg-[#edf5ff]"
+              onClick={() => { setOpen(false); router.push("/ops/dm"); }}>
+              DM{directUnread ? ` · 읽지 않음 ${directUnread}` : ""}
+            </button>
+          )}
           <div className="overflow-y-auto">
             {error ? <p className="px-4 py-3 text-sm text-[#da1e28]">{error}</p> : null}
             {!items && !error ? <InlineLoading className="px-4 py-3" description="불러오는 중" /> : null}

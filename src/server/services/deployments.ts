@@ -235,6 +235,7 @@ async function notifyChannels(app: App, tx: Db, repo: Repo, row: Record_) {
     kind: "repository_deployment",
     organizationId: repo.organizationId,
     projectIds: links.map((l) => l.projectId),
+    projectPaths: Object.fromEntries(links.map((link) => [link.projectId, `/ops/projects/${link.projectPublicId}/repositories/${repo.publicId}?tab=deployments`])),
     dedupeKey: `repository_deployment:${row.publicId}`,
     detail: {
       projectId: links[0].projectPublicId,

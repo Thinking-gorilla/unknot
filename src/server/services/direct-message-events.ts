@@ -1,0 +1,170 @@
+import { sql } from "drizzle-orm";
+import type { Notification, Pool, PoolClient } from "pg";
+import type { App } from "../app";
+import { isStaff, resolveSession, type Actor } from "../auth/actor";
+import type { Db } from "./accounts";
+
+const TOPIC = "unknot_direct_messages";
+const HEARTBEAT_MS = 20_000;
+const STREAM_LIMIT = 8;
+const encoder = new TextEncoder();
+
+type Event = { organizationId: number; userIds: number[] };
+type Listener = { change: () => void; close: () => void };
+const keyOf = (organizationId: number, userId: number) => `${organizationId}:${userId}`;
+
+/** PostgreSQL delivers NOTIFY after commit. The payload carries recipients only. */
+export async function notifyDirectMessage(tx: Db, organizationId: number, userIds: number[]) {
+  const event: Event = { organizationId, userIds };
+  await tx.execute(sql`select pg_notify(${TOPIC}, ${JSON.stringify(event)})`);
+}
+
+class DirectMessageListener {
+  private readonly listeners = new Map<string, Set<Listener>>();
+  private connection: PoolClient | null = null;
+  private connecting = false;
+
+  constructor(private readonly pool: Pool) {}
+
+  subscribe(actor: Actor, listener: Listener) {
+    const key = keyOf(actor.organizationId, actor.userId);
+    const group = this.listeners.get(key) ?? new Set<Listener>();
+    if (group.size >= STREAM_LIMIT) {
+      queueMicrotask(listener.close);
+      return () => {};
+    }
+    group.add(listener);
+    this.listeners.set(key, group);
+    if (this.connection && !this.connecting) queueMicrotask(listener.change);
+    else void this.connect();
+
+    return () => {
+      group.delete(listener);
+      if (!group.size && this.listeners.get(key) === group) this.listeners.delete(key);
+      if (!this.listeners.size && this.connection && !this.connecting) {
+        const connection = this.connection;
+        this.connection = null;
+        connection.release(true);
+      }
+    };
+  }
+
+  private async connect() {
+    if (this.connecting) return;
+    this.connecting = true;
+    let connection: PoolClient | undefined;
+    try {
+      connection = await this.pool.connect();
+      this.connection = connection;
+      connection.on("notification", this.receive);
+      const broken = () => this.disconnect(connection);
+      connection.on("error", broken);
+      connection.on("end", broken);
+      await connection.query(`LISTEN "${TOPIC}"`);
+      if (this.connection !== connection) return;
+      if (!this.listeners.size) {
+        this.connection = null;
+        connection.release(true);
+        return;
+      }
+      // The browser refreshes its snapshot when LISTEN is active, including after reconnect.
+      for (const group of this.listeners.values()) for (const listener of group) listener.change();
+    } catch {
+      if (!connection || this.connection === connection) this.disconnect(connection);
+    } finally {
+      this.connecting = false;
+    }
+  }
+
+  private disconnect(connection: PoolClient | undefined) {
+    if (connection && this.connection !== connection) return;
+    this.connection = null;
+    connection?.release(true);
+    const groups = [...this.listeners.values()];
+    this.listeners.clear();
+    for (const group of groups) for (const listener of group) listener.close();
+  }
+
+  private receive = ({ channel, payload }: Notification) => {
+    if (channel !== TOPIC || !payload) return;
+    let event: Event;
+    try {
+      event = JSON.parse(payload);
+      if (!Number.isSafeInteger(event.organizationId) || !Array.isArray(event.userIds)) return;
+    } catch {
+      return;
+    }
+    for (const userId of event.userIds) {
+      const group = this.listeners.get(keyOf(event.organizationId, userId));
+      if (group) for (const listener of group) listener.change();
+    }
+  };
+}
+
+const listeners = new WeakMap<Pool, DirectMessageListener>();
+
+export function directMessageStream(app: App, actor: Actor, request: Request) {
+  let hub = listeners.get(app.pool);
+  if (!hub) {
+    hub = new DirectMessageListener(app.pool);
+    listeners.set(app.pool, hub);
+  }
+  const broker = hub;
+  let stop = () => {};
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      let active = true;
+      let checking = false;
+      let changed = false;
+      let unsubscribe = () => {};
+      const cleanup = () => {
+        if (!active) return false;
+        active = false;
+        clearInterval(timer);
+        unsubscribe();
+        request.signal.removeEventListener("abort", close);
+        return true;
+      };
+      const close = () => { if (cleanup()) controller.close(); };
+      stop = cleanup;
+      const push = (chunk: string) => {
+        if (!active) return;
+        if ((controller.desiredSize ?? 0) <= 0) close();
+        else controller.enqueue(encoder.encode(chunk));
+      };
+      const refresh = async (change: boolean) => {
+        changed ||= change;
+        if (!active || checking) return;
+        checking = true;
+        try {
+          const viewer = await resolveSession(app, request.headers, { touch: false });
+          if (!active) return;
+          if (!viewer || !isStaff(viewer.role) || viewer.userId !== actor.userId || viewer.organizationId !== actor.organizationId) {
+            close();
+            return;
+          }
+          push(changed ? "event: change\ndata: {}\n\n" : ": heartbeat\n\n");
+          changed = false;
+        } catch {
+          close();
+        } finally {
+          checking = false;
+        }
+      };
+      const timer = setInterval(() => void refresh(false), HEARTBEAT_MS);
+      if (request.signal.aborted) { close(); return; }
+      request.signal.addEventListener("abort", close, { once: true });
+      push("retry: 3000\n: connected\n\n");
+      unsubscribe = broker.subscribe(actor, { change: () => void refresh(true), close });
+    },
+    cancel() { stop(); },
+  }, { highWaterMark: 4 });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "private, no-store, no-transform",
+      "X-Accel-Buffering": "no",
+    },
+  });
+}

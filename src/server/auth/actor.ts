@@ -47,7 +47,7 @@ const baseActor = (user: UserRow, org: typeof organizations.$inferSelect) => ({
 });
 
 /** 세션 쿠키로 사용자를 찾는다. 끝난 세션, 한도를 넘은 세션, 비활성 계정은 null. */
-export async function resolveSession(app: App, headers: Headers): Promise<Actor | null> {
+export async function resolveSession(app: App, headers: Headers, { touch = true } = {}): Promise<Actor | null> {
   if (!headers.get("cookie")) return null;
   const found = await app.auth.api.getSession({ headers }).catch(() => null);
   if (!found) return null;
@@ -68,7 +68,7 @@ export async function resolveSession(app: App, headers: Headers): Promise<Actor 
     return null;
   }
   let lastSeen = row.session.lastSeenAt.getTime();
-  if (now - lastSeen > 60_000) {
+  if (touch && now - lastSeen > 60_000) {
     await app.db.update(userSessions).set({ lastSeenAt: new Date(now) }).where(eq(userSessions.id, sessionId));
     lastSeen = now;
   }
