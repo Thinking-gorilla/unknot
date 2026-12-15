@@ -5,6 +5,7 @@ import { Button, InlineLoading, InlineNotification, Modal, TextArea, TextInput }
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { NewMessageStatus } from "@/components/new-message-status";
 import { PageTitle } from "@/components/shell";
 import { api, ApiFailure, dateTime, failureText, newKey } from "@/lib/api";
 import { useDirectMessageStream } from "@/lib/direct-message-stream";
@@ -73,17 +74,17 @@ export function DirectInbox({ selected }: { selected?: string }) {
         <Button renderIcon={Add} onClick={() => setComposer(true)}>새 대화</Button>
       } />
       <div className="grid min-w-0 items-start gap-4 md:grid-cols-[minmax(12rem,16rem)_minmax(0,1fr)]">
-        <nav aria-label="DM 대화 목록" className="min-w-0 border border-[#e0e0e0] bg-white">
-          <h2 className="border-b border-[#e0e0e0] px-4 py-3 text-sm font-semibold">내 대화</h2>
+        <nav aria-label="DM 대화 목록" className="min-w-0 border border-(--cds-border-subtle-00) bg-(--cds-background)">
+          <h2 className="border-b border-(--cds-border-subtle-00) px-4 py-3 text-sm font-semibold">내 대화</h2>
           {error && <InlineNotification className="m-2" kind="error" lowContrast hideCloseButton title={error} />}
           {!page && !error && <InlineLoading className="px-4 py-2" description="대화 불러오는 중" />}
-          {page?.items.length === 0 && <p className="p-4 text-sm text-[#525252]">아직 대화가 없습니다.</p>}
+          {page?.items.length === 0 && <p className="p-4 text-sm text-(--cds-text-secondary)">아직 대화가 없습니다.</p>}
           <ul className="max-h-52 overflow-y-auto md:max-h-[70vh]">
             {page?.items.map((item) => (
               <li key={item.id}>
                 <Link href={`/ops/dm?conversation=${item.id}`} aria-current={item.id === selected ? "page" : undefined} scroll={false}
-                  className={`flex items-center gap-2 border-l-2 px-4 py-3 text-sm hover:bg-[#edf5ff] ${item.id === selected ? "border-[#0f62fe] bg-[#edf5ff] font-semibold" : "border-transparent"}`}>
-                  <Chat size={18} aria-hidden className="shrink-0 text-[#525252]" />
+                  className={`flex items-center gap-2 border-l-2 px-4 py-3 text-sm hover:bg-[#edf5ff] ${item.id === selected ? "border-(--cds-border-interactive) bg-[#edf5ff] font-semibold" : "border-transparent"}`}>
+                  <Chat size={18} aria-hidden className="shrink-0 text-(--cds-text-secondary)" />
                   <span className="min-w-0 flex-1 truncate">{titleOf(item.people)}</span>
                   {item.unreadCount > 0 && <span aria-label={`읽지 않은 메시지 ${item.unreadCount}개`} className="rounded-full bg-[#0043ce] px-2 py-0.5 text-xs text-white">{item.unreadCount}</span>}
                 </Link>
@@ -93,11 +94,11 @@ export function DirectInbox({ selected }: { selected?: string }) {
           {page?.nextCursor && <Button kind="ghost" size="sm" disabled={loadingMore} onClick={() => void more()}>대화 더 보기</Button>}
         </nav>
         {selected ? <ConversationPanel key={selected} id={selected} onChanged={refresh} /> : (
-          <section className="flex min-h-64 items-center justify-center border border-[#e0e0e0] bg-white p-6 text-center">
+          <section className="flex min-h-64 items-center justify-center border border-(--cds-border-subtle-00) bg-(--cds-background) p-6 text-center">
             <div className="grid justify-items-center gap-3">
               <Chat size={32} className="text-[#0f62fe]" aria-hidden />
               <h2 className="text-lg font-semibold">대화를 선택하세요</h2>
-              <p className="text-sm text-[#525252]">목록에서 이어서 보거나 새 대화를 만듭니다.</p>
+              <p className="text-sm text-(--cds-text-secondary)">목록에서 이어서 보거나 새 대화를 만듭니다.</p>
             </div>
           </section>
         )}
@@ -149,16 +150,16 @@ function NewConversation({ onClose, onStarted }: { onClose: () => void; onStarte
         {error && <InlineNotification kind="error" lowContrast hideCloseButton title={error} />}
         <TextInput id="dm-recipient-search" labelText="참여자 검색" placeholder="담당자 이름" value={query} maxLength={100}
           onChange={(event) => { setQuery(event.target.value); setChoices(null); setError(""); }} />
-        <p className="text-sm text-[#525252]">선택한 담당자 {selected.length}명 · 최대 19명</p>
+        <p className="text-sm text-(--cds-text-secondary)">선택한 담당자 {selected.length}명 · 최대 19명</p>
         {selected.length > 0 && (
           <ul className="flex flex-wrap gap-2" aria-label="선택한 담당자">
-            {selected.map((person) => <li key={person.id}><button type="button" className="rounded bg-[#d0e2ff] px-2 py-1 text-sm text-[#0043ce]"
+            {selected.map((person) => <li key={person.id}><button type="button" className="rounded bg-(--cds-highlight) px-2 py-1 text-sm text-(--cds-link-secondary)"
               aria-label={`${person.name} 선택 취소`} onClick={() => setSelected(selected.filter(({ id }) => id !== person.id))}>{person.name} ×</button></li>)}
           </ul>
         )}
         {!choices ? <InlineLoading description="담당자 불러오는 중" /> : (
-          <ul className="max-h-52 overflow-y-auto divide-y divide-[#e0e0e0]" aria-label="검색된 담당자">
-            {choices.length === 0 && <li className="py-2 text-sm text-[#525252]">찾은 담당자가 없습니다.</li>}
+          <ul className="max-h-52 overflow-y-auto divide-y divide-(--cds-border-subtle-00)" aria-label="검색된 담당자">
+            {choices.length === 0 && <li className="py-2 text-sm text-(--cds-text-secondary)">찾은 담당자가 없습니다.</li>}
             {choices.map((person) => (
               <li key={person.id}>
                 <Button size="sm" kind="ghost" type="button" renderIcon={Add} disabled={selected.length >= 19 || selected.some(({ id }) => id === person.id)}
@@ -178,7 +179,7 @@ function ConversationPanel({ id, onChanged }: { id: string; onChanged: () => voi
   const [revision, setRevision] = useState(0);
   const params = new URLSearchParams({ limit: "30", q: query });
   return (
-    <section className="min-w-0 border border-[#e0e0e0] bg-white" aria-label="DM 대화">
+    <section className="min-w-0 border border-(--cds-border-subtle-00) bg-(--cds-background)" aria-label="DM 대화">
       <ConversationTimeline key={query} id={id} path={`${endpoint}/${encodeURIComponent(id)}?${params}`} search={Boolean(query)} onChanged={onChanged} revision={revision} composer={
         <MessageComposer id={id} onSent={() => { setQuery(""); setDraftQuery(""); setRevision((value) => value + 1); }} />
       } controls={
@@ -253,20 +254,21 @@ function ConversationTimeline({ id, path, search, controls, composer, onChanged,
 
   return (
     <>
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e0e0e0] p-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-(--cds-border-subtle-00) p-4">
         <div className="min-w-0">
           <h2 className="break-words text-lg font-semibold">{page ? titleOf(page.people) : "대화"}</h2>
-          {page && <p className="mt-1 text-xs text-[#525252]">{page.people.length === 1 ? "1:1 대화" : `그룹 DM · ${page.people.length + 1}명`}</p>}
+          {page && <p className="mt-1 text-xs text-(--cds-text-secondary)">{page.people.length === 1 ? "1:1 대화" : `그룹 DM · ${page.people.length + 1}명`}</p>}
         </div>
         {page && controls}
       </header>
+      {!search && <NewMessageStatus items={page?.items} label="새 DM 메시지" />}
       <div ref={scroller} onScroll={(event) => {
         const area = event.currentTarget;
         follow.current = area.scrollHeight - area.scrollTop - area.clientHeight < 60;
       }} className="min-h-48 max-h-[56vh] overflow-y-auto px-4 py-3">
         {error && <InlineNotification kind="error" lowContrast hideCloseButton title={error} />}
         {!page && !error && <InlineLoading description="메시지 불러오는 중" />}
-        {page?.items.length === 0 && <p className="py-5 text-sm text-[#525252]">{search ? "검색 결과가 없습니다." : "첫 메시지를 보내 보세요."}</p>}
+        {page?.items.length === 0 && <p className="py-5 text-sm text-(--cds-text-secondary)">{search ? "검색 결과가 없습니다." : "첫 메시지를 보내 보세요."}</p>}
         {page?.nextCursor && (
           <div className="flex justify-center pb-3"><Button size="sm" kind="ghost" disabled={loadingMore} onClick={() => void moreHistory()}>이전 메시지 더 보기</Button></div>
         )}
@@ -276,10 +278,10 @@ function ConversationTimeline({ id, path, search, controls, composer, onChanged,
             return <li key={message.id} className={`grid max-w-[min(85%,40rem)] gap-1 ${message.own ? "justify-self-end" : "justify-self-start"}`}>
               <div className={`flex flex-wrap items-baseline gap-x-2 text-xs ${message.own ? "justify-end" : ""}`}>
                 <span className="font-semibold">{message.own ? "나" : message.author}</span>
-                <time dateTime={message.createdAt} className="text-[#525252]">{dateTime(message.createdAt)}</time>
+                <time dateTime={message.createdAt} className="text-(--cds-text-secondary)">{dateTime(message.createdAt)}</time>
               </div>
-              <p className={`whitespace-pre-wrap break-words rounded-lg px-3 py-2 text-sm ${message.own ? "bg-[#d0e2ff]" : "bg-[#f4f4f4]"}`}>{message.body}</p>
-              {message.own && readBy.length > 0 && <span className="text-right text-xs text-[#525252]" title={readBy.join(", ")}>읽음 {readBy.length}</span>}
+              <p className={`whitespace-pre-wrap break-words rounded-lg px-3 py-2 text-sm ${message.own ? "bg-(--cds-highlight)" : "bg-(--cds-layer-01)"}`}>{message.body}</p>
+              {message.own && readBy.length > 0 && <span className="text-right text-xs text-(--cds-text-secondary)" title={readBy.join(", ")}>읽음 {readBy.length}</span>}
             </li>;
           })}
         </ol>
@@ -316,7 +318,7 @@ function MessageComposer({ id, onSent }: { id: string; onSent: () => void }) {
   }
 
   return (
-    <form className="grid gap-2 border-t border-[#e0e0e0] bg-[#f4f4f4] p-4" onSubmit={(event) => void send(event)}>
+    <form className="grid gap-2 border-t border-(--cds-border-subtle-00) bg-(--cds-layer-01) p-4" onSubmit={(event) => void send(event)}>
       {error && <InlineNotification kind="error" lowContrast hideCloseButton title={error} />}
       <TextArea id="dm-compose" labelText="메시지" placeholder="메시지 쓰기" value={body} rows={2} maxLength={4000}
         disabled={busy} onChange={(event) => setBody(event.target.value)} />

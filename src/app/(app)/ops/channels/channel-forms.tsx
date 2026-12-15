@@ -167,7 +167,7 @@ export function ChannelComposer({ channelId, parentId, onPosted }: { channelId: 
   }
 
   return (
-    <form onSubmit={(event) => void submit(event)} className="grid gap-3 border-t border-[#e0e0e0] bg-[#f4f4f4] p-4">
+    <form onSubmit={(event) => void submit(event)} className="grid gap-3 border-t border-(--cds-border-subtle-00) bg-(--cds-layer-01) p-4">
       {error && <InlineNotification kind="error" lowContrast hideCloseButton title={error} />}
       <TextArea id={parentId ? "work-channel-reply" : "work-channel-message"} labelText={label} value={body}
         rows={2} maxLength={4000} onChange={(e) => setBody(e.target.value)} placeholder={parentId ? "조치 내용이나 확인 결과를 남겨 주세요." : "팀에 공유할 내용을 적어 주세요."} />
@@ -175,19 +175,19 @@ export function ChannelComposer({ channelId, parentId, onPosted }: { channelId: 
         <ul className="flex flex-wrap gap-1" aria-label="선택한 멘션">
           {selected.map((person) => (
             <li key={person.id}>
-              <button type="button" className="rounded bg-[#d0e2ff] px-2 py-1 text-xs text-[#0043ce] hover:bg-[#a6c8ff]"
+              <button type="button" className="rounded bg-(--cds-highlight) px-2 py-1 text-xs text-(--cds-link-secondary) hover:bg-[#a6c8ff]"
                 aria-label={`${person.name} 멘션 빼기`} onClick={() => setSelected(selected.filter((item) => item.id !== person.id))}>@{person.name} ×</button>
             </li>
           ))}
         </ul>
       )}
       {mentionOpen && (
-        <div className="grid gap-2 border border-[#c6c6c6] bg-white p-3">
+        <div className="grid gap-2 border border-[#c6c6c6] bg-(--cds-background) p-3">
           <TextInput id={parentId ? "thread-mention-search" : "channel-mention-search"} labelText="멘션할 사람 찾기" value={query}
             onChange={(e) => { setPeople(null); setQuery(e.target.value); }} maxLength={50} />
           {people === null ? <InlineLoading description="담당자 찾는 중" /> : (
             <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
-              {people.length === 0 && <p className="text-sm text-[#525252]">찾은 담당자가 없습니다.</p>}
+              {people.length === 0 && <p className="text-sm text-(--cds-text-secondary)">찾은 담당자가 없습니다.</p>}
               {people.map((person) => (
                 <Button key={person.id} kind="ghost" size="sm" type="button" disabled={selected.length >= 20 || selected.some((item) => item.id === person.id)}
                   onClick={() => setSelected([...selected, person])}>@{person.name}</Button>

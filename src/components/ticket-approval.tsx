@@ -98,7 +98,7 @@ export function ApprovalSection({ ticketId, version, staff, onChanged }: { ticke
             사전 승인
           </h2>
           <Tag type={APPROVAL_STATE_TAGS[approval.state] ?? "gray"}>{APPROVAL_STATE_NAMES[approval.state] ?? approval.state}</Tag>
-          {approval.ticket.subtype ? <span className="text-sm text-[#525252]">{approval.ticket.subtype.name}</span> : null}
+          {approval.ticket.subtype ? <span className="text-sm text-(--cds-text-secondary)">{approval.ticket.subtype.name}</span> : null}
         </div>
         {approval.canDecide ? (
           <div className="flex gap-2">
@@ -119,12 +119,12 @@ export function ApprovalSection({ ticketId, version, staff, onChanged }: { ticke
       {latest ? (
         <div className="mt-3 text-sm">
           <p className="whitespace-pre-wrap break-words">{latest.summary}</p>
-          <p className="mt-1 text-xs text-[#525252]">
+          <p className="mt-1 text-xs text-(--cds-text-secondary)">
             승인자 {latest.approver.name} · {latest.requestedBy ? `${latest.requestedBy.name} 요청` : "접수할 때 자동 요청"} · {dateTime(latest.requestedAt)}
             {latest.status === "pending" ? ` · 판단 기한 ${dateTime(latest.dueAt)}` : ""}
           </p>
           {latest.decidedAt ? (
-            <p className="mt-1 text-xs text-[#525252]">
+            <p className="mt-1 text-xs text-(--cds-text-secondary)">
               {latest.status === "approved" ? "승인" : "거절"} · {latest.decidedBy?.name ?? ""} · {dateTime(latest.decidedAt)}
               {latest.reason ? ` · 사유: ${latest.reason}` : ""}
             </p>
@@ -151,12 +151,12 @@ export function ApprovalSection({ ticketId, version, staff, onChanged }: { ticke
           <summary className="cursor-pointer text-[#0f62fe]">이전 요청 {approval.requests.length - 1}건</summary>
           <ul className="mt-2">
             {approval.requests.slice(1).map((r) => (
-              <li key={r.id} className="border-b border-[#e0e0e0] py-1.5">
+              <li key={r.id} className="border-b border-(--cds-border-subtle-00) py-1.5">
                 <Tag size="sm" type={APPROVAL_STATE_TAGS[r.status] ?? "gray"}>
                   {APPROVAL_STATE_NAMES[r.status] ?? r.status}
                 </Tag>{" "}
                 <span className="break-words">{r.summary}</span>
-                <span className="block text-xs text-[#525252]">
+                <span className="block text-xs text-(--cds-text-secondary)">
                   {dateTime(r.requestedAt)}
                   {r.decidedBy ? ` · ${r.decidedBy.name} ${dateTime(r.decidedAt)}` : ""}
                   {r.reason ? ` · 사유: ${r.reason}` : ""}

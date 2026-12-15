@@ -172,7 +172,7 @@ const PURPOSE_NAMES: Record<string, string> = {
 
 /** 대화. 담당자 화면에서는 내부 메모를 노란 바탕과 표시로 공개 답변과 구분한다. */
 export function Conversation({ messages, staff }: { messages: Message[]; staff: boolean }) {
-  if (!messages.length) return <p className="bg-[#f4f4f4] px-4 py-6 text-center text-sm text-[#525252]">아직 주고받은 글이 없습니다.</p>;
+  if (!messages.length) return <p className="bg-[#f4f4f4] px-4 py-6 text-center text-sm text-(--cds-text-secondary)">아직 주고받은 글이 없습니다.</p>;
   return (
     <ol className="space-y-3">
       {messages.map((message) => {
@@ -196,7 +196,7 @@ export function Conversation({ messages, staff }: { messages: Message[]; staff: 
                   {PURPOSE_NAMES[message.purpose]}
                 </Tag>
               ) : null}
-              <span className="text-[#6f6f6f]">{dateTime(message.createdAt)}</span>
+              <span className="text-(--cds-text-secondary)">{dateTime(message.createdAt)}</span>
             </div>
             <p className="whitespace-pre-wrap break-words text-sm">{message.body}</p>
             <AttachmentLinks files={message.attachments} />
@@ -332,7 +332,7 @@ export function Timeline({ events, staff }: { events: TimelineEvent[]; staff: bo
           <li key={index} className="py-1">
             <span>{EVENT_NAMES[event.kind] ?? event.kind}</span>
             {extra ? <span className="ml-1">· {extra}</span> : null}
-            <span className="ml-2 text-[#6f6f6f]">
+            <span className="ml-2 text-(--cds-text-secondary)">
               {dateTime(event.occurredAt)}
               {event.actor ? ` · ${event.actor.name}` : ""}
             </span>
@@ -362,7 +362,7 @@ export function Facts({ items }: { items: [string, ReactNode][] }) {
     <dl className="text-sm">
       {items.map(([label, value]) => (
         <div key={label} className="py-1.5">
-          <dt className="text-xs text-[#6f6f6f]">{label}</dt>
+          <dt className="text-xs text-(--cds-text-secondary)">{label}</dt>
           <dd className="break-words">{value}</dd>
         </div>
       ))}
@@ -443,8 +443,8 @@ export function Participants({ ticket, staff, onChange }: { ticket: BaseDetail; 
           <li key={person.id} className="flex items-center justify-between gap-2 py-1">
             <span className="min-w-0 break-words">
               {person.name}
-              {person.role === "requester" ? <span className="ml-1 text-xs text-[#6f6f6f]">요청자</span> : null}
-              {staff && person.email ? <span className="block text-xs text-[#6f6f6f]">{person.email}</span> : null}
+              {person.role === "requester" ? <span className="ml-1 text-xs text-(--cds-text-secondary)">요청자</span> : null}
+              {staff && person.email ? <span className="block text-xs text-(--cds-text-secondary)">{person.email}</span> : null}
             </span>
             {person.removable ? (
               <Button kind="ghost" size="sm" onClick={() => void onChange(() => api<BaseDetail>("DELETE", `/tickets/${ticket.id}/participants/${person.id}`), `${person.name}님을 참여자에서 뺐습니다.`)}>
@@ -472,10 +472,10 @@ export function Participants({ ticket, staff, onChange }: { ticket: BaseDetail; 
             candidates.length ? (
               <ul className="mt-1 bg-white text-sm">
                 {candidates.map((person) => (
-                  <li key={person.id} className="flex items-center justify-between gap-2 border-b border-[#e0e0e0] px-2 py-1">
+                  <li key={person.id} className="flex items-center justify-between gap-2 border-b border-(--cds-border-subtle-00) px-2 py-1">
                     <span className="min-w-0 break-words">
                       {person.name}
-                      {person.email ? <span className="block text-xs text-[#6f6f6f]">{person.email}</span> : null}
+                      {person.email ? <span className="block text-xs text-(--cds-text-secondary)">{person.email}</span> : null}
                     </span>
                     <Button
                       kind="ghost"
@@ -493,7 +493,7 @@ export function Participants({ ticket, staff, onChange }: { ticket: BaseDetail; 
                 ))}
               </ul>
             ) : (
-              <p className="mt-1 text-xs text-[#525252]">{staff ? "넣을 수 있는 계정이 없습니다. 같은 고객사의 활성 계정만 넣을 수 있습니다." : "넣을 수 있는 계정이 없습니다. 같은 회사의 계정만 넣을 수 있습니다."}</p>
+              <p className="mt-1 text-xs text-(--cds-text-secondary)">{staff ? "넣을 수 있는 계정이 없습니다. 같은 고객사의 활성 계정만 넣을 수 있습니다." : "넣을 수 있는 계정이 없습니다. 같은 회사의 계정만 넣을 수 있습니다."}</p>
             )
           ) : null}
         </div>

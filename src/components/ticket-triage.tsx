@@ -91,7 +91,7 @@ export function TriagePanel({ ticket, teams, run }: { ticket: BaseDetail; teams:
     }
   }
 
-  if (!view) return <Panel title="AI 분류 추천">{loadError ? <p className="text-sm text-[#da1e28]">{loadError}</p> : <p className="text-sm text-[#525252]">불러오는 중…</p>}</Panel>;
+  if (!view) return <Panel title="AI 분류 추천">{loadError ? <p className="text-sm text-[#da1e28]">{loadError}</p> : <p className="text-sm text-(--cds-text-secondary)">불러오는 중…</p>}</Panel>;
   const editable = ticket.can.includes("edit");
   const recommendation = latest?.status === "succeeded" ? latest.recommendation : null;
 
@@ -107,9 +107,9 @@ export function TriagePanel({ ticket, teams, run }: { ticket: BaseDetail; teams:
       }
     >
       <Stack gap={4}>
-        {!view.enabled ? <p className="text-xs text-[#525252]">이 티켓에는 AI 추천을 쓰지 않습니다. 서버에 AI 설정이 없거나, 고객사 설정에서 껐거나, 고객사가 없는 티켓입니다.</p> : null}
+        {!view.enabled ? <p className="text-xs text-(--cds-text-secondary)">이 티켓에는 AI 추천을 쓰지 않습니다. 서버에 AI 설정이 없거나, 고객사 설정에서 껐거나, 고객사가 없는 티켓입니다.</p> : null}
         {requestError ? <InlineNotification kind="error" lowContrast title={requestError} onCloseButtonClick={() => setRequestError("")} /> : null}
-        <p className="text-xs text-[#525252]">지금 분류: {classText(view.current)}</p>
+        <p className="text-xs text-(--cds-text-secondary)">지금 분류: {classText(view.current)}</p>
 
         {latest ? (
           <div className="text-sm">
@@ -117,12 +117,12 @@ export function TriagePanel({ ticket, teams, run }: { ticket: BaseDetail; teams:
               <Tag size="sm" type={RUN_STATUS[latest.status]?.[1] ?? "gray"}>
                 {RUN_STATUS[latest.status]?.[0] ?? latest.status}
               </Tag>
-              <span className="text-xs text-[#6f6f6f]">
+              <span className="text-xs text-(--cds-text-secondary)">
                 {latest.requestedBy ? latest.requestedBy.name : "접수 때 자동"} · {dateTime(latest.createdAt)}
               </span>
             </div>
             {moving ? (
-              <p className="mt-2 text-xs text-[#525252]">
+              <p className="mt-2 text-xs text-(--cds-text-secondary)">
                 추천을 기다리는 중입니다. 몇 초마다 다시 확인합니다.{" "}
                 <button type="button" className="cds--link" onClick={() => void load()}>
                   지금 확인
@@ -132,28 +132,28 @@ export function TriagePanel({ ticket, teams, run }: { ticket: BaseDetail; teams:
             {latest.status === "failed" ? <p className="mt-2 text-xs text-[#da1e28]">{latest.error ?? "추천하지 못했습니다."} 수동으로 분류하면 됩니다.</p> : null}
             {recommendation ? (
               <div className="mt-2 border-l-4 border-[#8a3ffc] bg-white p-3">
-                <p className="text-xs text-[#6f6f6f]">참고값 · 수락하거나 고쳐 적용하기 전에는 티켓이 바뀌지 않습니다.</p>
+                <p className="text-xs text-(--cds-text-secondary)">참고값 · 수락하거나 고쳐 적용하기 전에는 티켓이 바뀌지 않습니다.</p>
                 <dl className="mt-1">
                   <div className="py-0.5">
-                    <dt className="inline text-xs text-[#6f6f6f]">유형 </dt>
+                    <dt className="inline text-xs text-(--cds-text-secondary)">유형 </dt>
                     <dd className="inline">{TYPE_NAMES[recommendation.type] ?? recommendation.type}</dd>
                   </div>
                   <div className="py-0.5">
-                    <dt className="inline text-xs text-[#6f6f6f]">팀 </dt>
+                    <dt className="inline text-xs text-(--cds-text-secondary)">팀 </dt>
                     <dd className="inline">{recommendation.team?.name ?? "추천 없음"}</dd>
                   </div>
                   <div className="py-0.5">
-                    <dt className="inline text-xs text-[#6f6f6f]">신뢰도 </dt>
+                    <dt className="inline text-xs text-(--cds-text-secondary)">신뢰도 </dt>
                     <dd className="inline tabular-nums">{Math.round(recommendation.confidence * 100)}%</dd>
                   </div>
                 </dl>
                 {recommendation.rationale ? <p className="mt-1 whitespace-pre-wrap break-words text-xs">{recommendation.rationale}</p> : null}
-                {redactionCount(latest.redactions) ? <p className="mt-1 text-xs text-[#6f6f6f]">보내기 전에 개인정보 {redactionCount(latest.redactions)}건을 가렸습니다.</p> : null}
+                {redactionCount(latest.redactions) ? <p className="mt-1 text-xs text-(--cds-text-secondary)">보내기 전에 개인정보 {redactionCount(latest.redactions)}건을 가렸습니다.</p> : null}
               </div>
             ) : null}
           </div>
         ) : (
-          <p className="text-sm text-[#525252]">아직 추천이 없습니다.</p>
+          <p className="text-sm text-(--cds-text-secondary)">아직 추천이 없습니다.</p>
         )}
 
         {editable && (recommendation || view.enabled) ? (
@@ -174,12 +174,12 @@ export function TriagePanel({ ticket, teams, run }: { ticket: BaseDetail; teams:
             <h3 className="mb-1 text-xs font-semibold">결정 기록</h3>
             <ul className="text-xs">
               {view.decisions.map((decision) => (
-                <li key={decision.id} className="border-b border-[#e0e0e0] py-1.5">
+                <li key={decision.id} className="border-b border-(--cds-border-subtle-00) py-1.5">
                   <p>
                     <span className="font-semibold">{ACTION_NAMES[decision.action] ?? decision.action}</span> · {classText(decision.before)} → {classText(decision.after)}
                   </p>
                   <p className="break-words text-[#393939]">{decision.reason}</p>
-                  <p className="text-[#6f6f6f]">
+                  <p className="text-(--cds-text-secondary)">
                     {decision.decidedBy.name} · {dateTime(decision.createdAt)}
                   </p>
                 </li>
@@ -281,7 +281,7 @@ function DecisionModal({
                 <SelectItem key={team.id} value={team.id} text={`${team.name}${team.id === current.team?.id ? " (지금)" : ""}`} />
               ))}
             </Select>
-            {!typeChanged && !teamChanged ? <p className="text-xs text-[#525252]">지금 분류와 같습니다. 유형이나 팀을 하나 이상 바꿔 주세요.</p> : null}
+            {!typeChanged && !teamChanged ? <p className="text-xs text-(--cds-text-secondary)">지금 분류와 같습니다. 유형이나 팀을 하나 이상 바꿔 주세요.</p> : null}
           </>
         )}
         <TextArea id="triage-reason" labelText="사유" helperText="결정 기록과 변경 이력에 남습니다." rows={3} maxCount={500} enableCounter value={reason} onChange={(e) => setReason(e.target.value)} />

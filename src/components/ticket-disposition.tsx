@@ -78,7 +78,7 @@ export function DispositionModal<T>({
       }}
     >
       <Stack gap={5}>
-        <p className="text-sm text-[#525252]">코드 배포 없이 해결하거나 종료할 때 씁니다. 근거는 내부 메모로, 고객 안내는 공개 답변으로 남습니다.</p>
+        <p className="text-sm text-(--cds-text-secondary)">코드 배포 없이 해결하거나 종료할 때 씁니다. 근거는 내부 메모로, 고객 안내는 공개 답변으로 남습니다.</p>
         {errorText ? <InlineNotification kind="error" lowContrast hideCloseButton title={errorText} role="alert" /> : null}
         <Select id="disposition-reason" labelText="사유" helperText={HELP[reason]} value={reason} onChange={(e) => setReason(e.target.value)}>
           <SelectItemGroup label={working ? "해결형 (해결로 바꿈)" : "해결형 (처리 중·답변 대기에서만)"}>
@@ -106,7 +106,7 @@ export function DispositionModal<T>({
           onChange={(e) => setEvidence(e.target.value)}
         />
         {silent ? (
-          <p className="text-sm text-[#525252]">무효 접수는 고객에게 안내하지 않고 알림도 보내지 않습니다.</p>
+          <p className="text-sm text-(--cds-text-secondary)">무효 접수는 고객에게 안내하지 않고 알림도 보내지 않습니다.</p>
         ) : (
           <TextArea
             id="disposition-message"

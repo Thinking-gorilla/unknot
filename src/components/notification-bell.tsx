@@ -45,7 +45,8 @@ export function NotificationBell({ staff }: { staff: boolean }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState("");
   const panel = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLDivElement>(null);
+  const buttonContainer = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   const count = useCallback(
     () =>
@@ -105,9 +106,16 @@ export function NotificationBell({ staff }: { staff: boolean }) {
     if (!open) return;
     const onClick = (event: MouseEvent) => {
       const target = event.target as Node;
-      if (!panel.current?.contains(target) && !button.current?.contains(target)) setOpen(false);
+      if (!panel.current?.contains(target) && !buttonContainer.current?.contains(target)) setOpen(false);
     };
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (panel.current?.contains(document.activeElement)) {
+        event.preventDefault();
+        trigger.current?.focus();
+      }
+      setOpen(false);
+    };
     document.addEventListener("mousedown", onClick);
     document.addEventListener("keydown", onKey);
     return () => {
@@ -144,10 +152,12 @@ export function NotificationBell({ staff }: { staff: boolean }) {
 
   return (
     <>
-      <div ref={button} className="relative">
+      <div ref={buttonContainer} className="relative">
         <HeaderGlobalAction
+          ref={trigger}
           aria-label={totalUnread ? `알림 (읽지 않은 ${totalUnread}건)` : "알림"}
           aria-expanded={open}
+          aria-controls={open ? "app-notification-panel" : undefined}
           isActive={open}
           onClick={() => {
             const next = !open;
@@ -158,49 +168,49 @@ export function NotificationBell({ staff }: { staff: boolean }) {
           <Notification size={20} />
         </HeaderGlobalAction>
         {totalUnread ? (
-          <span aria-hidden className="pointer-events-none absolute right-1.5 top-1.5 min-w-4 rounded-full bg-[#da1e28] px-1 text-center text-[10px] font-semibold leading-4 text-white">
+          <span aria-hidden className="cds--white pointer-events-none absolute right-1.5 top-1.5 min-w-4 rounded-full bg-(--cds-support-error) px-1 text-center text-[10px] font-semibold leading-4 text-(--cds-text-on-color)">
             {totalUnread > 99 ? "99+" : totalUnread}
           </span>
         ) : null}
       </div>
       {open ? (
-        <div ref={panel} role="dialog" aria-label="알림" className="absolute right-0 top-12 z-[8000] flex max-h-[calc(100vh-3rem)] w-[24rem] max-w-full flex-col border border-[#e0e0e0] bg-white shadow-lg">
-          <div className="flex items-center justify-between border-b border-[#e0e0e0] px-4 py-2">
-            <h2 className="text-sm font-semibold">알림 {unread ? <span className="font-normal text-[#525252]">· 읽지 않음 {unread}</span> : null}</h2>
+        <div id="app-notification-panel" ref={panel} role="dialog" aria-label="알림" className="cds--white absolute right-0 top-12 z-[8000] flex max-h-[calc(100dvh-3rem)] w-[24rem] max-w-full flex-col border border-(--cds-border-subtle-00) bg-(--cds-background) text-(--cds-text-primary) shadow-lg scheme-light">
+          <div className="flex items-center justify-between border-b border-(--cds-border-subtle-00) px-4 py-2">
+            <h2 className="text-sm font-semibold">알림 {unread ? <span className="font-normal text-(--cds-text-secondary)">· 읽지 않음 {unread}</span> : null}</h2>
             <Button kind="ghost" size="sm" disabled={!unread} onClick={() => void readAll()}>
               모두 읽음
             </Button>
           </div>
           {staff && (
-            <button type="button" className="border-b border-[#e0e0e0] px-4 py-3 text-left text-sm text-[#0043ce] hover:bg-[#edf5ff]"
+            <button type="button" className="border-b border-(--cds-border-subtle-00) px-4 py-3 text-left text-sm text-(--cds-link-secondary) hover:bg-(--cds-layer-hover-01)"
               onClick={() => { setOpen(false); router.push("/ops/channels?unread=true"); }}>
               채널 알림{channelUnread ? ` · 읽지 않음 ${channelUnread}` : ""}
             </button>
           )}
           {staff && (
-            <button type="button" className="border-b border-[#e0e0e0] px-4 py-3 text-left text-sm text-[#0043ce] hover:bg-[#edf5ff]"
+            <button type="button" className="border-b border-(--cds-border-subtle-00) px-4 py-3 text-left text-sm text-(--cds-link-secondary) hover:bg-(--cds-layer-hover-01)"
               onClick={() => { setOpen(false); router.push("/ops/dm"); }}>
               DM{directUnread ? ` · 읽지 않음 ${directUnread}` : ""}
             </button>
           )}
           <div className="overflow-y-auto">
-            {error ? <p className="px-4 py-3 text-sm text-[#da1e28]">{error}</p> : null}
+            {error ? <p className="px-4 py-3 text-sm text-(--cds-text-error)">{error}</p> : null}
             {!items && !error ? <InlineLoading className="px-4 py-3" description="불러오는 중" /> : null}
-            {items && items.length === 0 ? <p className="px-4 py-6 text-center text-sm text-[#525252]">알림이 없습니다.</p> : null}
+            {items && items.length === 0 ? <p className="px-4 py-6 text-center text-sm text-(--cds-text-secondary)">알림이 없습니다.</p> : null}
             <ul>
               {items?.map((item) => {
                 const title = item.ticket ? `${item.ticket.number} ${item.detail?.title ?? ""}` : (item.task?.title ?? item.detail?.title ?? repoNotice(item.detail));
                 return (
                   <li key={item.id}>
-                    <button type="button" className={`block w-full border-b border-[#e0e0e0] px-4 py-3 text-left hover:bg-[#e8e8e8] ${item.readAt ? "" : "bg-[#edf5ff]"}`} onClick={() => void choose(item)}>
+                    <button type="button" className={`block w-full border-b border-(--cds-border-subtle-00) px-4 py-3 text-left hover:bg-(--cds-layer-hover-01) ${item.readAt ? "" : "bg-(--cds-highlight)"}`} onClick={() => void choose(item)}>
                       <span className="flex items-center gap-2 text-sm">
-                        {item.readAt ? null : <span aria-label="읽지 않음" className="inline-block h-2 w-2 shrink-0 rounded-full bg-[#0f62fe]" />}
+                        {item.readAt ? null : <span aria-label="읽지 않음" className="inline-block h-2 w-2 shrink-0 rounded-full bg-(--cds-interactive)" />}
                         <span className={item.readAt ? "" : "font-semibold"}>{NOTIFICATION_NAMES[item.kind] ?? item.kind}</span>
-                        <span className="ml-auto shrink-0 text-xs text-[#6f6f6f]">{dateTime(item.createdAt)}</span>
+                        <span className="ml-auto shrink-0 text-xs text-(--cds-text-secondary)">{dateTime(item.createdAt)}</span>
                       </span>
                       {title ? <span className="mt-0.5 block truncate text-sm">{title}</span> : null}
-                      {item.kind === "mentioned" && item.detail?.by ? <span className="block text-xs text-[#525252]">{item.detail.by}님이 메모에서 언급했습니다.</span> : null}
-                      {item.detail?.excerpt ? <span className="mt-0.5 block truncate text-xs text-[#525252]">{item.detail.excerpt}</span> : null}
+                      {item.kind === "mentioned" && item.detail?.by ? <span className="block text-xs text-(--cds-text-secondary)">{item.detail.by}님이 메모에서 언급했습니다.</span> : null}
+                      {item.detail?.excerpt ? <span className="mt-0.5 block truncate text-xs text-(--cds-text-secondary)">{item.detail.excerpt}</span> : null}
                     </button>
                   </li>
                 );

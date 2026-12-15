@@ -32,23 +32,23 @@ export function OlaPanel({ ticketId, version }: { ticketId: string; version: num
 
   return (
     <Panel title="팀 처리 목표(OLA)">
-      <p className="mb-2 text-xs text-[#6f6f6f]">팀이 티켓을 맡은 구간마다 내부 목표를 잽니다. 고객 SLA와 따로 셉니다.</p>
+      <p className="mb-2 text-xs text-(--cds-text-secondary)">팀이 티켓을 맡은 구간마다 내부 목표를 잽니다. 고객 SLA와 따로 셉니다.</p>
       {error ? <p className="text-sm text-[#da1e28]">{error}</p> : null}
       {spans === null ? (
-        error ? null : <p className="text-sm text-[#525252]">불러오는 중…</p>
+        error ? null : <p className="text-sm text-(--cds-text-secondary)">불러오는 중…</p>
       ) : spans.length === 0 ? (
-        <p className="text-sm text-[#525252]">아직 팀이 맡은 구간이 없습니다.</p>
+        <p className="text-sm text-(--cds-text-secondary)">아직 팀이 맡은 구간이 없습니다.</p>
       ) : (
         <ol className="text-sm">
           {spans.map((span, index) => (
-            <li key={`${span.team.id}-${span.startedAt}-${index}`} className="border-b border-[#e0e0e0] py-2 last:border-b-0">
+            <li key={`${span.team.id}-${span.startedAt}-${index}`} className="border-b border-(--cds-border-subtle-00) py-2 last:border-b-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold">{span.team.name}</span>
                 <Tag size="sm" type={OLA_STATE_TAGS[span.state] ?? "gray"}>
                   {OLA_STATE_NAMES[span.state] ?? span.state}
                 </Tag>
               </div>
-              <dl className="mt-1 grid grid-cols-[4rem_1fr] gap-x-2 text-xs text-[#525252]">
+              <dl className="mt-1 grid grid-cols-[4rem_1fr] gap-x-2 text-xs text-(--cds-text-secondary)">
                 <dt>시작</dt>
                 <dd>{dateTime(span.startedAt)}</dd>
                 <dt>끝</dt>

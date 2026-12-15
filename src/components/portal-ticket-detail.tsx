@@ -34,7 +34,7 @@ export function PortalTicketDetail({ ticketId }: { ticketId: string }) {
         ← 내 티켓으로
       </Link>
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <span className="font-mono text-sm text-[#525252]">{ticket.number}</span>
+        <span className="font-mono text-sm text-(--cds-text-secondary)">{ticket.number}</span>
         <Tag type={CUSTOMER_STATUS_TAGS[status]}>{CUSTOMER_STATUS_NAMES[status]}</Tag>
       </div>
       <h1 className="mt-1 break-words text-2xl font-semibold">{ticket.title}</h1>
@@ -49,7 +49,7 @@ export function PortalTicketDetail({ ticketId }: { ticketId: string }) {
           <p className="font-semibold">해결했다고 안내드렸습니다.</p>
           {ticket.releasedVersion ? <p className="mt-1 text-sm">반영 버전 {ticket.releasedVersion}</p> : null}
           <p className="mt-1 text-sm">해결됐으면 확인을 눌러 주세요. 아직 문제가 남아 있으면 무엇이 남았는지 알려 주세요. 담당자가 이어서 처리합니다.</p>
-          <p className="mt-1 text-xs text-[#525252]">답이 없으면 정해진 기간이 지난 뒤 자동으로 종료될 수 있습니다.</p>
+          <p className="mt-1 text-xs text-(--cds-text-secondary)">답이 없으면 정해진 기간이 지난 뒤 자동으로 종료될 수 있습니다.</p>
           {can.includes("confirm") || can.includes("reopen") ? (
             <div className="mt-3 flex flex-wrap gap-2">
               {can.includes("confirm") ? (
@@ -92,7 +92,7 @@ export function PortalTicketDetail({ ticketId }: { ticketId: string }) {
                 modes={["public"]}
                 limits={options?.limits ?? null}
                 submitText={closed ? "다시 열기 요청 보내기" : "답변 보내기"}
-                notice={closed ? <p className="text-sm text-[#525252]">이 글은 다시 열기 요청으로 담당자에게 전달됩니다. 담당자가 확인한 뒤 다시 열거나 안내를 드립니다.</p> : null}
+                notice={closed ? <p className="text-sm text-(--cds-text-secondary)">이 글은 다시 열기 요청으로 담당자에게 전달됩니다. 담당자가 확인한 뒤 다시 열거나 안내를 드립니다.</p> : null}
                 onSent={(next, text) => void run(async () => (next as PortalDetail | null) ?? undefined, closed && text ? "다시 열기 요청을 보냈습니다." : text || undefined)}
               />
             </section>

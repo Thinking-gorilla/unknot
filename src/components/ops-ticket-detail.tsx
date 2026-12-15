@@ -148,7 +148,7 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
       <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-sm text-[#525252]">{ticket.number}</span>
+            <span className="font-mono text-sm text-(--cds-text-secondary)">{ticket.number}</span>
             <Tag type={STATUS_TAGS[ticket.status]}>{STATUS_NAMES[ticket.status]}</Tag>
             <Tag type={PRIORITY_TAGS[ticket.classification.priority]}>{PRIORITY_NAMES[ticket.classification.priority]}</Tag>
             {ticket.reopenRequestedAt ? <Tag type="red">재오픈 요청</Tag> : null}
@@ -176,11 +176,11 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
         </div>
       </div>
       {!ticket.assignee && (ticket.status === "in_progress" || ticket.status === "waiting_for_requester") ? (
-        <p className="mt-2 text-sm text-[#525252]">해결과 종료는 담당자가 정해진 뒤 그 담당자나 관리자가 합니다. 오른쪽에서 먼저 배정하세요.</p>
+        <p className="mt-2 text-sm text-(--cds-text-secondary)">해결과 종료는 담당자가 정해진 뒤 그 담당자나 관리자가 합니다. 오른쪽에서 먼저 배정하세요.</p>
       ) : ticket.assignee && !owner && !resolveBlocked && (ticket.status === "in_progress" || ticket.status === "waiting_for_requester" || ticket.status === "resolved") ? (
-        <p className="mt-2 text-sm text-[#525252]">해결·종료·재오픈은 담당자({ticket.assignee.name})나 관리자가 합니다.</p>
+        <p className="mt-2 text-sm text-(--cds-text-secondary)">해결·종료·재오픈은 담당자({ticket.assignee.name})나 관리자가 합니다.</p>
       ) : null}
-      {resolveBlocked && ticket.assignee ? <p className="mt-2 text-sm text-[#525252]">{resolveBlocked}</p> : null}
+      {resolveBlocked && ticket.assignee ? <p className="mt-2 text-sm text-(--cds-text-secondary)">{resolveBlocked}</p> : null}
       {ticket.reopenRequestedAt && ticket.status === "closed" ? (
         <InlineNotification
           className="mt-4"
@@ -215,7 +215,7 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
                 people={staff.people}
                 allowDraft
                 templates
-                notice={ticket.status === "closed" ? <p className="text-sm text-[#525252]">종료된 티켓에는 내부 메모만 남길 수 있습니다.</p> : null}
+                notice={ticket.status === "closed" ? <p className="text-sm text-(--cds-text-secondary)">종료된 티켓에는 내부 메모만 남길 수 있습니다.</p> : null}
                 onSent={(next, text) => void run(async () => (next as OpsDetail | null) ?? undefined, text || undefined)}
               />
             </section>
@@ -402,7 +402,7 @@ function Classification({
   return (
     <Panel title="분류·배정">
       <Stack gap={4}>
-        {!editable ? <p className="text-xs text-[#525252]">종료된 티켓은 분류와 배정을 바꿀 수 없습니다.</p> : null}
+        {!editable ? <p className="text-xs text-(--cds-text-secondary)">종료된 티켓은 분류와 배정을 바꿀 수 없습니다.</p> : null}
         <Select id="cls-type" size="sm" labelText="유형" disabled={!editable} value={form.type} onChange={(e) => set({ type: e.target.value })}>
           {Object.entries(TYPE_NAMES).map(([code, name]) => (
             <SelectItem key={code} value={code} text={name} />
@@ -432,7 +432,7 @@ function Classification({
           <Tag size="sm" type={PRIORITY_TAGS[nextPriority]}>
             {PRIORITY_NAMES[nextPriority]}
           </Tag>
-          {nextPriority !== ticket.classification.priority ? <span className="text-xs text-[#525252]"> 저장하면 바뀝니다 (지금 {PRIORITY_NAMES[ticket.classification.priority]})</span> : null}
+          {nextPriority !== ticket.classification.priority ? <span className="text-xs text-(--cds-text-secondary)"> 저장하면 바뀝니다 (지금 {PRIORITY_NAMES[ticket.classification.priority]})</span> : null}
         </div>
         <Select
           id="cls-team"
@@ -542,7 +542,7 @@ function TimeEntries({ ticket, run }: { ticket: OpsDetail; run: Run }) {
   return (
     <section className="mt-10">
       <h2 className="mb-1 text-lg font-semibold">투입시간</h2>
-      <p className="mb-3 text-sm text-[#525252]">합계 {minutesText(ticket.times.timeSpentMinutes)}. 취소한 기록은 합계에서 빠집니다.</p>
+      <p className="mb-3 text-sm text-(--cds-text-secondary)">합계 {minutesText(ticket.times.timeSpentMinutes)}. 취소한 기록은 합계에서 빠집니다.</p>
       {canLog ? (
         <form
           className="mb-4 flex flex-wrap items-end gap-3"
@@ -606,7 +606,7 @@ function TimeEntries({ ticket, run }: { ticket: OpsDetail; run: Run }) {
           </TableBody>
         </Table>
       ) : (
-        <p className="bg-[#f4f4f4] px-4 py-4 text-center text-sm text-[#525252]">기록이 없습니다.</p>
+        <p className="bg-[#f4f4f4] px-4 py-4 text-center text-sm text-(--cds-text-secondary)">기록이 없습니다.</p>
       )}
     </section>
   );
@@ -620,7 +620,7 @@ function Drafts({ ticket, run }: { ticket: OpsDetail; run: Run }) {
   return (
     <section className="mt-6 border border-[#8a3ffc] p-4">
       <h2 className="mb-1 text-base font-semibold">승인 대기 답변 초안 {ticket.drafts.length}건</h2>
-      <p className="mb-3 text-sm text-[#525252]">승인하면 공개 답변으로 요청자에게 보냅니다. 보내기 전에 고칠 수 있습니다.</p>
+      <p className="mb-3 text-sm text-(--cds-text-secondary)">승인하면 공개 답변으로 요청자에게 보냅니다. 보내기 전에 고칠 수 있습니다.</p>
       <ul className="space-y-3">
         {ticket.drafts.map((draft) => (
           <li key={draft.id} className="bg-[#f6f2ff] p-3">
@@ -631,7 +631,7 @@ function Drafts({ ticket, run }: { ticket: OpsDetail; run: Run }) {
                   API·MCP
                 </Tag>
               ) : null}
-              <span className="text-[#6f6f6f]">{dateTime(draft.createdAt)}</span>
+              <span className="text-(--cds-text-secondary)">{dateTime(draft.createdAt)}</span>
             </div>
             <p className="whitespace-pre-wrap break-words text-sm">{draft.body}</p>
             <div className="mt-2 flex gap-2">

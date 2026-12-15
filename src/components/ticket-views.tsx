@@ -136,9 +136,9 @@ export function SavedViews({ filterString, teams, onApply }: { filterString: str
   return (
     <div className="mb-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm text-[#525252]">저장 보기</span>
-        {views === null ? <span className="text-sm text-[#6f6f6f]">불러오는 중…</span> : null}
-        {views?.length === 0 ? <span className="text-sm text-[#6f6f6f]">아직 없습니다.</span> : null}
+        <span className="text-sm text-(--cds-text-secondary)">저장 보기</span>
+        {views === null ? <span className="text-sm text-(--cds-text-secondary)">불러오는 중…</span> : null}
+        {views?.length === 0 ? <span className="text-sm text-(--cds-text-secondary)">아직 없습니다.</span> : null}
         {views?.map((view) => (
           <Button
             key={view.id}
@@ -158,7 +158,7 @@ export function SavedViews({ filterString, teams, onApply }: { filterString: str
       </div>
       {active?.canEdit ? (
         <div className="mt-1 flex flex-wrap items-center gap-1 text-sm">
-          <span className="text-[#525252]">‘{active.name}’ 보기 적용 중</span>
+          <span className="text-(--cds-text-secondary)">‘{active.name}’ 보기 적용 중</span>
           <Button kind="ghost" size="sm" disabled={busy} onClick={() => setEditor({ view: active })}>
             이름 바꾸기
           </Button>
@@ -167,7 +167,7 @@ export function SavedViews({ filterString, teams, onApply }: { filterString: str
           </Button>
         </div>
       ) : active ? (
-        <p className="mt-1 text-sm text-[#525252]">‘{active.name}’ 보기 적용 중 · {active.team?.name} 팀 보기입니다.</p>
+        <p className="mt-1 text-sm text-(--cds-text-secondary)">‘{active.name}’ 보기 적용 중 · {active.team?.name} 팀 보기입니다.</p>
       ) : null}
       {!active && views?.some((v) => v.canEdit) ? (
         <EditableOverwrite views={views.filter((v) => v.canEdit)} busy={busy} onOverwrite={(view) => void overwrite(view)} />
@@ -316,11 +316,11 @@ function ViewEditor({
                 ))}
               </Select>
             ) : null}
-            {teams.length === 0 ? <p className="text-xs text-[#6f6f6f]">속한 팀이 없어 팀 보기는 만들 수 없습니다.</p> : null}
+            {teams.length === 0 ? <p className="text-xs text-(--cds-text-secondary)">속한 팀이 없어 팀 보기는 만들 수 없습니다.</p> : null}
             <div className="text-sm">
               <p className="cds--label">저장할 조건</p>
               {empty ? (
-                <p className="text-[#525252]">조건 없음 (전체 티켓)</p>
+                <p className="text-(--cds-text-secondary)">조건 없음 (전체 티켓)</p>
               ) : (
                 <div className="flex flex-wrap gap-1">
                   {Object.entries(toParams(filters)).map(([key, value]) => (
@@ -331,7 +331,7 @@ function ViewEditor({
                 </div>
               )}
               {unsaved.length ? <p className="mt-2 text-xs text-[#8a3800]">접수일·해결일 조건은 날마다 달라 저장하지 않습니다.</p> : null}
-              <p className="mt-2 text-xs text-[#6f6f6f]">보기를 열 때마다 그 사람의 권한으로 목록을 다시 계산합니다.</p>
+              <p className="mt-2 text-xs text-(--cds-text-secondary)">보기를 열 때마다 그 사람의 권한으로 목록을 다시 계산합니다.</p>
             </div>
           </>
         )}
@@ -362,7 +362,7 @@ export function BulkTeamModal({ tickets, teams, onClose }: { tickets: BulkTicket
         <p className="mb-3 text-sm" role="status">
           {teamName} 팀으로 배정 {result.summary.assigned}건 · 이미 그 팀 {result.summary.unchanged}건 · 실패 {result.summary.failed}건
         </p>
-        {result.summary.failed ? <p className="mb-3 text-xs text-[#525252]">실패한 티켓은 목록을 새로 고친 뒤 다시 골라 배정하세요.</p> : null}
+        {result.summary.failed ? <p className="mb-3 text-xs text-(--cds-text-secondary)">실패한 티켓은 목록을 새로 고친 뒤 다시 골라 배정하세요.</p> : null}
         <div className="max-h-96 overflow-y-auto">
           <Table size="sm" aria-label="일괄 배정 결과">
             <TableHead>
@@ -430,12 +430,12 @@ export function BulkTeamModal({ tickets, teams, onClose }: { tickets: BulkTicket
             ))}
           </Select>
         )}
-        <p className="text-sm text-[#525252]">건마다 따로 처리합니다. 다른 사람이 먼저 바꾼 티켓이나 종료된 티켓은 건너뛰고 나머지를 배정합니다.</p>
+        <p className="text-sm text-(--cds-text-secondary)">건마다 따로 처리합니다. 다른 사람이 먼저 바꾼 티켓이나 종료된 티켓은 건너뛰고 나머지를 배정합니다.</p>
         <ul className="max-h-40 overflow-y-auto text-sm">
           {tickets.map((t) => (
             <li key={t.id} className="truncate">
               <span className="font-mono">{t.number}</span> {t.title}
-              {t.team ? <span className="text-xs text-[#6f6f6f]"> · 지금 {t.team.name}</span> : null}
+              {t.team ? <span className="text-xs text-(--cds-text-secondary)"> · 지금 {t.team.name}</span> : null}
             </li>
           ))}
         </ul>

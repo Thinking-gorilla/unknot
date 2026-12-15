@@ -92,7 +92,7 @@ function FactGrid({ items }: { items: [string, ReactNode][] }) {
     <dl className="grid gap-x-6 text-sm sm:grid-cols-2">
       {items.map(([label, value]) => (
         <div key={label} className="py-1">
-          <dt className="text-xs text-[#6f6f6f]">{label}</dt>
+          <dt className="text-xs text-(--cds-text-secondary)">{label}</dt>
           <dd className="break-words">{value}</dd>
         </div>
       ))}
@@ -191,7 +191,7 @@ export function DevelopmentSection({ ticket, run, reload, primary }: { ticket: D
         />
       ) : null}
       {dev.resolutionPath === "code_change" ? (
-        <p className="mb-3 text-sm text-[#525252]">
+        <p className="mb-3 text-sm text-(--cds-text-secondary)">
           코드 변경 티켓입니다. 해결하려면 아래 QA와{transfers.length > 1 ? " 이관한 저장소마다의" : ""} 운영 배포 확인을 채워야 합니다.
         </p>
       ) : null}
@@ -203,7 +203,7 @@ export function DevelopmentSection({ ticket, run, reload, primary }: { ticket: D
           ))}
         </div>
       ) : (
-        <p className="bg-[#f4f4f4] px-4 py-4 text-sm text-[#525252]">
+        <p className="bg-[#f4f4f4] px-4 py-4 text-sm text-(--cds-text-secondary)">
           GitHub로 이관하지 않았습니다.{" "}
           {canTransfer
             ? "코드 수정이 필요하면 GitHub 이슈로 이관하세요."
@@ -226,7 +226,7 @@ export function DevelopmentSection({ ticket, run, reload, primary }: { ticket: D
                 </Tag>
                 {row.repository ? <span className="font-mono text-xs">{row.repository}</span> : null}
                 {row.issueNumber ? <span className="font-mono">#{row.issueNumber}</span> : null}
-                <span className="text-[#6f6f6f]">{dateTime(row.createdAt)}</span>
+                <span className="text-(--cds-text-secondary)">{dateTime(row.createdAt)}</span>
               </li>
             ))}
           </ul>
@@ -256,7 +256,7 @@ function TransferCard({ ticketId, transfer, label, run }: { ticketId: string; tr
   const command = (name: string, body?: Record<string, unknown>) => api("POST", `/tickets/${ticketId}/github-transfers/${transfer.id}/${RECOVERY_PATHS[name]}`, body ? { body } : {});
   return (
     <>
-        <div className="border border-[#e0e0e0] p-4">
+        <div className="border border-(--cds-border-subtle-00) p-4">
           <div className="flex flex-wrap items-center gap-2">
             {label ? <span className="font-semibold">{label}</span> : null}
             <Tag type={TRANSFER_STATUS_TAGS[transfer.status] ?? "gray"}>{TRANSFER_STATUS_NAMES[transfer.status] ?? transfer.status}</Tag>
@@ -276,7 +276,7 @@ function TransferCard({ ticketId, transfer, label, run }: { ticketId: string; tr
             ) : null}
           </div>
           <p className="mt-2 break-words text-sm font-semibold">{transfer.title}</p>
-          {statusHelp(transfer) ? <p className="mt-1 text-sm text-[#525252]">{statusHelp(transfer)}</p> : null}
+          {statusHelp(transfer) ? <p className="mt-1 text-sm text-(--cds-text-secondary)">{statusHelp(transfer)}</p> : null}
 
           {transfer.errorKind || transfer.errorMessage ? (
             <InlineNotification
@@ -309,7 +309,7 @@ function TransferCard({ ticketId, transfer, label, run }: { ticketId: string; tr
               {transfer.pullRequests.length ? (
                 <ul className="text-sm">
                   {transfer.pullRequests.map((pull) => (
-                    <li key={pull.number} className="flex flex-wrap items-center gap-2 border-b border-[#e0e0e0] py-1.5">
+                    <li key={pull.number} className="flex flex-wrap items-center gap-2 border-b border-(--cds-border-subtle-00) py-1.5">
                       <ExternalLink href={pull.url}>
                         <span className="font-mono">#{pull.number}</span>
                       </ExternalLink>
@@ -322,12 +322,12 @@ function TransferCard({ ticketId, transfer, label, run }: { ticketId: string; tr
                           초안
                         </Tag>
                       ) : null}
-                      {pull.mergedAt ? <span className="text-xs text-[#6f6f6f]">병합 {dateTime(pull.mergedAt)}</span> : null}
+                      {pull.mergedAt ? <span className="text-xs text-(--cds-text-secondary)">병합 {dateTime(pull.mergedAt)}</span> : null}
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="text-sm text-[#525252]">이 이슈를 닫는 PR이 아직 없습니다. PR 본문에 &quot;Closes #{transfer.issue.number}&quot;처럼 적으면 연결됩니다.</p>
+                <p className="text-sm text-(--cds-text-secondary)">이 이슈를 닫는 PR이 아직 없습니다. PR 본문에 &quot;Closes #{transfer.issue.number}&quot;처럼 적으면 연결됩니다.</p>
               )}
             </div>
           ) : null}
@@ -508,14 +508,14 @@ function TransferModal({
               <InlineNotification kind="warning" lowContrast hideCloseButton title="공개 저장소입니다. 누구나 이 이슈를 볼 수 있습니다." subtitle="원본 티켓은 번호만 적고 링크는 넣지 않습니다." />
             ) : null}
             <div>
-              <p className="text-xs text-[#6f6f6f]">이슈 제목</p>
+              <p className="text-xs text-(--cds-text-secondary)">이슈 제목</p>
               <p className="break-words font-semibold">{preview.title}</p>
             </div>
             <div>
-              <p className="mb-1 text-xs text-[#6f6f6f]">이슈 본문 (이대로 보냅니다)</p>
-              <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border border-[#e0e0e0] bg-[#f4f4f4] p-3 font-mono text-xs">{preview.body}</pre>
+              <p className="mb-1 text-xs text-(--cds-text-secondary)">이슈 본문 (이대로 보냅니다)</p>
+              <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border border-(--cds-border-subtle-00) bg-[#f4f4f4] p-3 font-mono text-xs">{preview.body}</pre>
             </div>
-            <p className="text-xs text-[#525252]">
+            <p className="text-xs text-(--cds-text-secondary)">
               고객 연락처, 고객사 이름, 내부 메모, 첨부는 보내지 않습니다. 마지막 줄의 식별표는 이관할 때 채워집니다. 이 미리보기는 {dateTime(preview.expiresAt)}까지 유효합니다.
             </p>
           </>
@@ -614,7 +614,7 @@ const isHttp = (value: string) => /^https?:\/\/\S+$/i.test(value.trim());
 const localInput = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
 
 function Check({ ok, children }: { ok: boolean; children: ReactNode }) {
-  return <span className={ok ? "font-semibold text-[#198038]" : "text-[#6f6f6f]"}>{ok ? "✓" : "○"} {children}</span>;
+  return <span className={ok ? "font-semibold text-[#198038]" : "text-(--cds-text-secondary)"}>{ok ? "✓" : "○"} {children}</span>;
 }
 
 /**
@@ -692,13 +692,13 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
           <Check ok={set.ready.deploy}>운영 반영</Check>
         </div>
       </div>
-      <p className="mb-3 text-sm text-[#525252]">
+      <p className="mb-3 text-sm text-(--cds-text-secondary)">
         변경 집합 버전 {set.version} · 항목 {set.items}건.{" "}
         {set.ready.deploy ? "해결 조건을 채웠습니다." : `해결하려면 ${missingText(missing)}${missingRepos.length ? `(${missingRepos.join(", ")})` : ""}이 필요합니다.`} 변경 집합이 바뀌면 버전이 오르고 QA와 운영 반영 확인을 다시 해야 합니다.
       </p>
-      {!open ? <p className="mb-3 text-sm text-[#525252]">해결·종료된 티켓은 기록을 바꿀 수 없습니다. 다시 열면 새 버전으로 다시 확인합니다.</p> : null}
+      {!open ? <p className="mb-3 text-sm text-(--cds-text-secondary)">해결·종료된 티켓은 기록을 바꿀 수 없습니다. 다시 열면 새 버전으로 다시 확인합니다.</p> : null}
 
-      <div className="border border-[#e0e0e0] p-4">
+      <div className="border border-(--cds-border-subtle-00) p-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">변경 집합</h3>
           {can.includes("add_reference") ? (
@@ -708,11 +708,11 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
           ) : null}
         </div>
         {set.pullRequests.length === 0 && set.refs.length === 0 ? (
-          <p className="text-sm text-[#525252]">비어 있습니다. 연결된 이슈를 닫는 PR이 병합되면 자동으로 들어오고, 커밋이나 릴리스를 참조로 더할 수도 있습니다.</p>
+          <p className="text-sm text-(--cds-text-secondary)">비어 있습니다. 연결된 이슈를 닫는 PR이 병합되면 자동으로 들어오고, 커밋이나 릴리스를 참조로 더할 수도 있습니다.</p>
         ) : (
           <ul className="text-sm">
             {set.pullRequests.map((pull) => (
-              <li key={`${pull.repository.id}-${pull.number}`} className="flex flex-wrap items-center gap-2 border-b border-[#e0e0e0] py-1.5">
+              <li key={`${pull.repository.id}-${pull.number}`} className="flex flex-wrap items-center gap-2 border-b border-(--cds-border-subtle-00) py-1.5">
                 {multi ? (
                   <Tag size="sm" type="cool-gray" title={pull.repository.fullName}>
                     {pull.repository.label}
@@ -724,10 +724,10 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
                   </ExternalLink>{" "}
                   {pull.title}
                 </span>
-                {pull.mergeCommitSha ? <span className="font-mono text-xs text-[#6f6f6f]">{pull.mergeCommitSha.slice(0, 7)}</span> : null}
-                {pull.mergedAt ? <span className="text-xs text-[#6f6f6f]">병합 {dateTime(pull.mergedAt)}</span> : null}
+                {pull.mergeCommitSha ? <span className="font-mono text-xs text-(--cds-text-secondary)">{pull.mergeCommitSha.slice(0, 7)}</span> : null}
+                {pull.mergedAt ? <span className="text-xs text-(--cds-text-secondary)">병합 {dateTime(pull.mergedAt)}</span> : null}
                 {pull.excluded ? (
-                  <span className="text-xs text-[#525252]">
+                  <span className="text-xs text-(--cds-text-secondary)">
                     제외 · {pull.excluded.by.name} · {dateTime(pull.excluded.at)}
                     {pull.excluded.reason ? ` · ${pull.excluded.reason}` : ""}
                   </span>
@@ -739,7 +739,7 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
               </li>
             ))}
             {set.refs.map((ref) => (
-              <li key={ref.id} className="flex flex-wrap items-center gap-2 border-b border-[#e0e0e0] py-1.5">
+              <li key={ref.id} className="flex flex-wrap items-center gap-2 border-b border-(--cds-border-subtle-00) py-1.5">
                 {multi ? (
                   <Tag size="sm" type="cool-gray" title={ref.repository.fullName}>
                     {ref.repository.label}
@@ -749,7 +749,7 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
                   {REF_KIND_NAMES[ref.kind] ?? ref.kind}
                 </Tag>
                 <span className="break-all font-mono">{ref.reference}</span>
-                <span className="text-xs text-[#525252]">
+                <span className="text-xs text-(--cds-text-secondary)">
                   {ref.reason} · {ref.addedBy.name} · {dateTime(ref.createdAt)}
                 </span>
               </li>
@@ -759,7 +759,7 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
       </div>
 
       <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <div className="border border-[#e0e0e0] p-4">
+        <div className="border border-(--cds-border-subtle-00) p-4">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold">최신 QA</h3>
             {can.includes("record_qa") ? (
@@ -768,7 +768,7 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
               </Button>
             ) : null}
           </div>
-          {open && !can.includes("record_qa") && set.items === 0 ? <p className="mb-2 text-xs text-[#525252]">변경 집합이 비어 있어 QA를 기록할 수 없습니다.</p> : null}
+          {open && !can.includes("record_qa") && set.items === 0 ? <p className="mb-2 text-xs text-(--cds-text-secondary)">변경 집합이 비어 있어 QA를 기록할 수 없습니다.</p> : null}
           {qa ? (
             <div className="text-sm">
               <div className="flex flex-wrap items-center gap-2">
@@ -796,26 +796,26 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
                   </a>
                 </p>
               ) : null}
-              {snapshot.length ? <p className="mt-1 text-xs text-[#6f6f6f]">기록 당시 항목: {snapshot.join(", ")}</p> : null}
-              <p className="mt-1 text-xs text-[#6f6f6f]">
+              {snapshot.length ? <p className="mt-1 text-xs text-(--cds-text-secondary)">기록 당시 항목: {snapshot.join(", ")}</p> : null}
+              <p className="mt-1 text-xs text-(--cds-text-secondary)">
                 {qa.recordedBy.name} · {dateTime(qa.recordedAt)}
               </p>
             </div>
           ) : (
-            <p className="text-sm text-[#525252]">아직 기록이 없습니다.</p>
+            <p className="text-sm text-(--cds-text-secondary)">아직 기록이 없습니다.</p>
           )}
         </div>
 
-        <div className="border border-[#e0e0e0] p-4">
+        <div className="border border-(--cds-border-subtle-00) p-4">
           <div className="mb-2">
             <h3 className="text-sm font-semibold">운영 반영 확인{set.repositories.length > 1 ? ` · 저장소 ${set.repositories.length}개` : ""}</h3>
-            {set.repositories.length > 1 ? <p className="text-xs text-[#525252]">변경이 들어간 저장소마다 운영 반영을 확인해야 해결할 수 있습니다.</p> : null}
+            {set.repositories.length > 1 ? <p className="text-xs text-(--cds-text-secondary)">변경이 들어간 저장소마다 운영 반영을 확인해야 해결할 수 있습니다.</p> : null}
           </div>
-          {deployBlocked ? <p className="mb-2 text-xs text-[#525252]">{deployBlocked}</p> : null}
-          {set.repositories.length === 0 ? <p className="text-sm text-[#525252]">변경 집합이 비어 있습니다.</p> : null}
+          {deployBlocked ? <p className="mb-2 text-xs text-(--cds-text-secondary)">{deployBlocked}</p> : null}
+          {set.repositories.length === 0 ? <p className="text-sm text-(--cds-text-secondary)">변경 집합이 비어 있습니다.</p> : null}
           <ul className="flex flex-col gap-3">
             {set.repositories.map((repo) => (
-              <li key={repo.id} className={set.repositories.length > 1 ? "border-t border-[#e0e0e0] pt-3 first:border-t-0 first:pt-0" : ""}>
+              <li key={repo.id} className={set.repositories.length > 1 ? "border-t border-(--cds-border-subtle-00) pt-3 first:border-t-0 first:pt-0" : ""}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="flex flex-wrap items-center gap-2 text-sm">
                     {set.repositories.length > 1 || multi ? <span className="font-semibold">{repo.label}</span> : null}
@@ -830,7 +830,7 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
                 {repo.verification ? (
                   <VerificationText verification={repo.verification} />
                 ) : (
-                  <p className="mt-1 text-sm text-[#525252]">{qa ? "최신 QA에 대한 확인이 없습니다." : "QA 통과 뒤에 기록합니다."}</p>
+                  <p className="mt-1 text-sm text-(--cds-text-secondary)">{qa ? "최신 QA에 대한 확인이 없습니다." : "QA 통과 뒤에 기록합니다."}</p>
                 )}
               </li>
             ))}
@@ -902,7 +902,7 @@ function VerificationText({ verification }: { verification: VerificationView }) 
           {DEPLOY_RESULT_NAMES[verification.result] ?? verification.result}
         </Tag>
         <span className="font-mono">{verification.versionRef}</span>
-        {verification.source === "manual" ? <span className="text-xs text-[#6f6f6f]">수동 확인</span> : <span className="text-xs text-[#6f6f6f]">배포 기록 근거</span>}
+        {verification.source === "manual" ? <span className="text-xs text-(--cds-text-secondary)">수동 확인</span> : <span className="text-xs text-(--cds-text-secondary)">배포 기록 근거</span>}
         {verification.rolledBack ? (
           <Tag size="sm" type="red">
             반영 취소됨
@@ -1092,14 +1092,14 @@ function DeployModal({
       ) : null}
       {mode === "record" ? (
         <>
-          <p className="text-xs text-[#525252]">
+          <p className="text-xs text-(--cds-text-secondary)">
             운영 환경에 성공했고 롤백되지 않은, QA 기록 뒤의 배포만 고를 수 있습니다. 변경 집합의 PR 병합 커밋이 모두 그 배포에 포함돼야 하며 서버가 GitHub에서 확인합니다. 반영 버전과 확인 시각은 배포 기록의 값을 씁니다.
           </p>
           {loadError ? <InlineNotification kind="error" lowContrast hideCloseButton title={loadError} /> : null}
           {!candidates ? (
             loadError ? null : <SkeletonText paragraph lineCount={3} />
           ) : candidates.length === 0 ? (
-            <p className="bg-[#f4f4f4] px-4 py-4 text-center text-sm text-[#525252]">고를 수 있는 운영 배포가 없습니다. GitHub에서 운영에 배포한 뒤 다시 열거나 직접 입력하세요.</p>
+            <p className="bg-[#f4f4f4] px-4 py-4 text-center text-sm text-(--cds-text-secondary)">고를 수 있는 운영 배포가 없습니다. GitHub에서 운영에 배포한 뒤 다시 열거나 직접 입력하세요.</p>
           ) : (
             <RadioButtonGroup legendText="운영 배포 (최근 순)" name="deploy-record" orientation="vertical" valueSelected={choice} onChange={(value) => setChoice(String(value))}>
               {candidates.map((record) => (
@@ -1117,7 +1117,7 @@ function DeployModal({
         <InlineNotification kind="warning" lowContrast hideCloseButton title="이 QA를 기록한 사람은 직접 입력으로 확인할 수 없습니다." subtitle="저장소 배포 기록을 고르거나 다른 담당자에게 확인을 맡기세요." />
       ) : (
         <>
-          <p className="text-xs text-[#525252]">직접 입력은 QA를 기록한 사람이 아닌 다른 사람이 합니다.</p>
+          <p className="text-xs text-(--cds-text-secondary)">직접 입력은 QA를 기록한 사람이 아닌 다른 사람이 합니다.</p>
           <TextInput id="deploy-version" labelText="반영 버전" helperText="배포한 버전이나 태그, 커밋" maxLength={100} value={form.versionRef} onChange={(e) => set({ versionRef: e.target.value })} />
           <TextInput
             id="deploy-at"

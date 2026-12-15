@@ -34,7 +34,7 @@ const relationError = (failure: unknown) => {
 
 function Row({ rel, onRemove, busy, label }: { rel: Rel; onRemove(): void; busy: boolean; label?: string }) {
   return (
-    <li className="flex flex-wrap items-center gap-2 border-b border-[#e0e0e0] py-2 last:border-b-0">
+    <li className="flex flex-wrap items-center gap-2 border-b border-(--cds-border-subtle-00) py-2 last:border-b-0">
       {label ? (
         <Tag size="sm" type="purple">
           {label}
@@ -47,7 +47,7 @@ function Row({ rel, onRemove, busy, label }: { rel: Rel; onRemove(): void; busy:
       <Tag size="sm" type={STATUS_TAGS[rel.ticket.status] ?? "gray"}>
         {STATUS_NAMES[rel.ticket.status] ?? rel.ticket.status}
       </Tag>
-      {rel.ticket.customer ? <span className="text-xs text-[#6f6f6f]">{rel.ticket.customer.name}</span> : null}
+      {rel.ticket.customer ? <span className="text-xs text-(--cds-text-secondary)">{rel.ticket.customer.name}</span> : null}
       <Button kind="ghost" size="sm" disabled={busy} onClick={onRemove}>
         빼기
       </Button>
@@ -131,7 +131,7 @@ export function RelationsSection({
       </div>
       {error ? <InlineNotification className="mb-3" kind="error" lowContrast title={error} role="alert" onCloseButtonClick={() => setError("")} /> : null}
       {relations === null ? (
-        <p className="text-sm text-[#525252]">불러오는 중…</p>
+        <p className="text-sm text-(--cds-text-secondary)">불러오는 중…</p>
       ) : (
         <>
           {relations.primary ? (
@@ -143,10 +143,10 @@ export function RelationsSection({
                 </Link>
                 입니다.
               </p>
-              <p className="mt-1 text-[#525252]">GitHub 이관은 대표 티켓에서 합니다. 이 티켓의 대화와 안내는 따로 이어집니다.</p>
+              <p className="mt-1 text-(--cds-text-secondary)">GitHub 이관은 대표 티켓에서 합니다. 이 티켓의 대화와 안내는 따로 이어집니다.</p>
             </div>
           ) : null}
-          {empty && !relations.hidden ? <p className="text-sm text-[#525252]">연결한 티켓이 없습니다. 같은 문제로 들어온 요청이면 대표를 지정해 이관을 한곳에서 하세요.</p> : null}
+          {empty && !relations.hidden ? <p className="text-sm text-(--cds-text-secondary)">연결한 티켓이 없습니다. 같은 문제로 들어온 요청이면 대표를 지정해 이관을 한곳에서 하세요.</p> : null}
           <ul>
             {relations.primary ? <Row rel={relations.primary} label="대표" busy={busy} onRemove={() => void remove(relations.primary!)} /> : null}
             {relations.duplicates.map((rel) => (
@@ -156,12 +156,12 @@ export function RelationsSection({
               <Row key={rel.relationId} rel={rel} label="관련" busy={busy} onRemove={() => void remove(rel)} />
             ))}
           </ul>
-          {relations.duplicates.length ? <p className="mt-2 text-xs text-[#6f6f6f]">이 티켓이 대표입니다. 중복 티켓의 이관도 여기서 합니다.</p> : null}
-          {relations.hidden ? <p className="mt-2 text-sm text-[#525252]">권한 밖 연결 {relations.hidden}건 · 내가 볼 수 없는 고객사의 티켓과도 연결돼 있습니다.</p> : null}
+          {relations.duplicates.length ? <p className="mt-2 text-xs text-(--cds-text-secondary)">이 티켓이 대표입니다. 중복 티켓의 이관도 여기서 합니다.</p> : null}
+          {relations.hidden ? <p className="mt-2 text-sm text-(--cds-text-secondary)">권한 밖 연결 {relations.hidden}건 · 내가 볼 수 없는 고객사의 티켓과도 연결돼 있습니다.</p> : null}
         </>
       )}
       {adding ? (
-        <div className="mt-4 border border-[#e0e0e0] p-4">
+        <div className="mt-4 border border-(--cds-border-subtle-00) p-4">
           <RadioButtonGroup legendText="연결 방식" name="relation-kind" valueSelected={kind} onChange={(value) => setKind(value === "duplicate" ? "duplicate" : "related")}>
             <RadioButton id="relation-related" labelText="관련 티켓" value="related" />
             <RadioButton id="relation-duplicate" labelText={`같은 문제 (고른 티켓이 대표, ${number} 티켓은 중복)`} value="duplicate" />
@@ -180,18 +180,18 @@ export function RelationsSection({
               찾기
             </Button>
           </form>
-          {hits?.length === 0 ? <p className="mt-2 text-sm text-[#525252]">찾은 티켓이 없습니다.</p> : null}
+          {hits?.length === 0 ? <p className="mt-2 text-sm text-(--cds-text-secondary)">찾은 티켓이 없습니다.</p> : null}
           {hits?.length ? (
             <ul className="mt-2">
               {hits.map((hit) => (
-                <li key={hit.id} className="flex flex-wrap items-center gap-2 border-b border-[#e0e0e0] py-1.5 text-sm">
+                <li key={hit.id} className="flex flex-wrap items-center gap-2 border-b border-(--cds-border-subtle-00) py-1.5 text-sm">
                   <span className="font-mono">{hit.number}</span>
                   <span className="min-w-0 flex-1 break-words">{hit.title}</span>
                   <Tag size="sm" type={STATUS_TAGS[hit.status] ?? "gray"}>
                     {STATUS_NAMES[hit.status] ?? hit.status}
                   </Tag>
                   {linkedIds.has(hit.id) ? (
-                    <span className="text-xs text-[#6f6f6f]">연결됨</span>
+                    <span className="text-xs text-(--cds-text-secondary)">연결됨</span>
                   ) : (
                     <Button kind="ghost" size="sm" disabled={busy} onClick={() => void add(hit)}>
                       {kind === "duplicate" ? "대표로 지정" : "연결"}

@@ -122,7 +122,7 @@ export function TicketList({ scope, basePath, scopes }: { scope: "mine" | "compa
         </TableBody>
       </Table>
       {state === "ready" && items.length === 0 ? (
-        <p className="border-b border-[#e0e0e0] bg-[#f4f4f4] px-4 py-8 text-center text-sm text-[#525252]">
+        <p className="border-b border-(--cds-border-subtle-00) bg-[#f4f4f4] px-4 py-8 text-center text-sm text-(--cds-text-secondary)">
           {applied || status ? "조건에 맞는 티켓이 없습니다." : "아직 티켓이 없습니다."}
         </p>
       ) : null}

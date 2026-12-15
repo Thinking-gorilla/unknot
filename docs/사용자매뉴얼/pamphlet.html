@@ -39,18 +39,19 @@ h2{font-size:12.5pt;color:var(--strong);letter-spacing:-.01em;margin:0 0 2.5mm}
 .tile.loop{border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
 .tiles .tile:not(:last-child)::after{content:"";position:absolute;right:-2.6mm;top:50%;width:2.2mm;height:2.2mm;border-top:1.5px solid var(--strong);border-right:1.5px solid var(--strong);transform:translate(0,-50%) rotate(45deg)}
 .loopline{display:block;width:100%;height:auto;margin-top:.5mm}
+.loop-note{display:none}
 .legend{display:flex;gap:6mm;font-size:8.3pt;color:var(--muted);margin-top:1mm}
 .legend i{display:inline-block;width:3.2mm;height:3.2mm;border-radius:2px;vertical-align:-.5mm;margin-right:1.4mm;border:1px solid var(--line)}
 .legend .g{background:#f4f3ee;border-color:#c9c8c1}
 .legend .l{background:var(--brand-soft);border-color:var(--brand)}
 .split{margin-top:4mm;display:grid;grid-template-columns:1fr 1fr;gap:4mm}
 .box{border:1px solid var(--line);border-radius:6px;padding:3mm 4.5mm}
-.box h3{font-size:10.5pt;color:var(--strong);margin-bottom:1.5mm}
+.box h2{font-size:10.5pt;color:var(--strong);margin-bottom:1.5mm}
 .box ul{margin:0;padding-left:4.2mm}
 .box li{margin:.5mm 0}
-.box.un h3::before,.box.gh h3::before{content:"";display:inline-block;width:2.6mm;height:2.6mm;border-radius:1px;margin-right:2mm;vertical-align:.2mm}
-.box.un h3::before{background:var(--brand)}
-.box.gh h3::before{background:var(--strong)}
+.box.un h2::before,.box.gh h2::before{content:"";display:inline-block;width:2.6mm;height:2.6mm;border-radius:1px;margin-right:2mm;vertical-align:.2mm}
+.box.un h2::before{background:var(--brand)}
+.box.gh h2::before{background:var(--strong)}
 figure{margin:5mm 0 0}
 figure img{display:block;width:100%;border:1px solid var(--line);border-radius:6px}
 figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
@@ -74,7 +75,7 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 
 .dhead{display:flex;align-items:center;gap:3.2mm;margin-top:4mm}
 .dhead .no{display:inline-flex;flex:none;width:11mm;height:11mm;border-radius:50%;background:var(--strong);color:#fff;font-weight:800;font-size:15pt;align-items:center;justify-content:center}
-.dhead h1{margin:0;font-size:19pt}
+.dhead h2{margin:0;font-size:19pt;line-height:1.18;letter-spacing:-.03em}
 .dhead .who{margin-left:auto;font-size:8.6pt;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:1mm 3mm}
 .goal{margin-top:2.4mm;font-size:10pt;color:#3d3c35}
 .where{margin-top:1.6mm;font-size:8.6pt;color:var(--muted)}
@@ -88,13 +89,14 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 .fig h3,.tip h3{font-size:9.6pt;color:var(--strong);margin:0 0 1.4mm}
 .pts{list-style:none;margin:1.6mm 0 0;padding:0;font-size:8.4pt;line-height:1.45}
 .pts li{display:flex;gap:1.8mm;margin:.7mm 0}
-.pts li i{flex:none;font-style:normal;width:4.4mm;height:4.4mm;border-radius:50%;background:#ff5a1f;color:#fff;font-weight:700;font-size:7.4pt;display:inline-flex;align-items:center;justify-content:center;margin-top:.3mm}
+.pts li i{flex:none;font-style:normal;width:4.4mm;height:4.4mm;border-radius:50%;background:var(--brand-ink);color:#fff;font-weight:700;font-size:7.4pt;display:inline-flex;align-items:center;justify-content:center;margin-top:.3mm}
 .fig.wide .pts{columns:2;column-gap:5mm}
 .fig.wide .pts li{break-inside:avoid}
 .tip{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:3mm 3.6mm}
 .tip ol{margin:0;padding-left:4.4mm;font-size:8.5pt;line-height:1.5}
 .tip li{margin:.6mm 0}
 .after{margin-top:3.6mm}
+.after h3{font-size:12.5pt;color:var(--strong);letter-spacing:-.01em;margin:0 0 2.5mm}
 .after ol{margin:1mm 0 0;padding-left:4.6mm;font-size:8.8pt}
 .ends{margin-top:3.6mm;display:grid;grid-template-columns:1fr 1fr;gap:3.2mm}
 .ends p{border-radius:6px;padding:2.4mm 3.4mm;font-size:8.5pt;line-height:1.5}
@@ -106,7 +108,26 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 .stepnav span{width:5mm;height:1.4mm;border-radius:1mm;background:var(--line)}
 .stepnav span.on{background:var(--brand)}
 @media print{body{background:#fff}.bar{display:none}.sheet{margin:0;box-shadow:none;break-after:page}.sheet:last-child{break-after:auto}}
-@media screen and (max-width:820px){.sheet{transform-origin:top left}}
+@media screen and (max-width:820px){
+  body{font-size:1rem;overflow-wrap:anywhere}
+  .bar{padding:12px 16px;gap:8px 16px;flex-wrap:wrap}
+  .bar button{min-height:44px}
+  .sheet{width:100%;height:auto;overflow:visible;padding:clamp(14px,4vw,28px);box-shadow:none}
+  h1{font-size:clamp(1.5rem,4vw,2rem)}
+  .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .tiles .tile::after,.loopline{display:none}
+  .loop-note{display:block;margin-top:.75rem;font-size:.875rem;color:var(--brand-ink)}
+  .legend,.foot,.dhead{flex-wrap:wrap;gap:.5rem 1rem}
+  .foot{margin-top:1.25rem}
+  .fig img{max-height:none;height:auto}
+  .fig.wide .pts{columns:auto}
+  .tile p,.fig h3,.tip h3,.pts,.tip ol,.step ul,.step .done,.where,.after ol,.ends p,.prep .box,.note{font-size:.9375rem}
+}
+@media screen and (max-width:560px){
+  .answer,.split,.steps,.prep,.row,.ends{grid-template-columns:minmax(0,1fr)}
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dhead .who{margin-left:0}
+}
 </style>
 </head>
 <body>
@@ -132,16 +153,17 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
       <path d="M550 2 V30 Q550 36 544 36 H256 Q250 36 250 30 V8" fill="none" stroke="#f54e00" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ah)"/>
       <text x="400" y="27" text-anchor="middle" font-size="10" fill="#b83a00" font-weight="700">출시 뒤 새 버그 문의 → 다시 수정으로</text>
     </svg>
+    <p class="loop-note">출시 뒤 새 버그 문의는 3단계 수정으로 다시 이어집니다.</p>
     <div class="legend"><span><i></i>unknot에서 진행</span><span><i class="g"></i>GitHub와 함께 진행 (아래 회색 띠)</span><span><i class="l"></i>다음 순환의 출발점</span></div>
   </div>
 
   <div class="split">
-    <div class="box un"><h3>unknot에서 하는 일</h3><ul>
+    <div class="box un"><h2>unknot에서 하는 일</h2><ul>
       <li>프로젝트, 작업, 주기(출시 묶음)를 관리합니다.</li>
       <li>고객 문의를 티켓으로 받아 분류하고 개발로 넘깁니다.</li>
       <li>QA 결과와 운영 배포 확인을 기록합니다.</li>
       <li>고객에게 해결을 알리고 확인을 받습니다.</li></ul></div>
-    <div class="box gh"><h3>GitHub에서 하는 일</h3><ul>
+    <div class="box gh"><h2>GitHub에서 하는 일</h2><ul>
       <li>개발자가 이슈와 PR로 코드를 고칩니다.</li>
       <li>PR마다 자동 빌드·테스트를 돌립니다.</li>
       <li>배포를 실행합니다. 결과는 unknot에 자동으로 기록됩니다.</li>
@@ -183,9 +205,9 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 
 <section class="sheet" aria-label="1. 프로젝트 등록">
   <div class="head"><span class="brand">un<span>knot</span></span><small style="display:flex;align-items:center">1단계 / 6<span class="stepnav"><span class="on"></span><span></span><span></span><span></span><span></span><span></span></span></small></div>
-  <div class="dhead"><span class="no">1</span><h1>프로젝트 등록</h1><span class="who">담당자 · 관리자</span></div>
+  <div class="dhead"><span class="no">1</span><h2>프로젝트 등록</h2><span class="who">담당자 · 관리자</span></div>
   <p class="goal">출시할 앱 하나를 프로젝트 하나로 만들고, 함께 일할 사람과 GitHub 저장소를 묶습니다.</p>
-  <p class="where">상단 메뉴 <b>프로젝트</b> → 오른쪽 위 <b>새 프로젝트</b></p>
+  <p class="where">왼쪽 메뉴 <b>개발·배포 → 프로젝트</b> → 오른쪽 위 <b>새 프로젝트</b></p>
   <div class="row"><figure class="fig"><h3>새 프로젝트 만들기</h3><a href="images/pamphlet/p1-new.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p1-new.jpg" alt="새 프로젝트 만들기"></a>
 <ol class="pts"><li><i>1</i><span><b>이름</b>: 앱이나 출시를 알아볼 이름입니다. 예: 쇼핑몰 앱 2.0</span></li><li><i>2</i><span><b>목표</b>: 이번 출시로 이루려는 것을 한 줄로 적습니다.</span></li><li><i>3</i><span><b>목표일</b>: 출시 예정일입니다. 개요와 간트에 보입니다.</span></li><li><i>4</i><span><b>등록</b>: 만든 사람이 프로젝트 담당자가 되고, <b>주기 1</b>이 계획 단계로 시작합니다.</span></li></ol></figure><figure class="fig"><h3>구성원 편집</h3><a href="images/pamphlet/p1-members.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p1-members.jpg" alt="구성원 편집"></a>
 <ol class="pts"><li><i>1</i><span><b>담당자</b>: 프로젝트 설정, 구성원, 주기 완료까지 할 수 있습니다. 한 명 이상 있어야 합니다.</span></li><li><i>2</i><span><b>구성원</b>: 작업과 티켓을 프로젝트에 잇고, 주기 단계를 바꿀 수 있습니다. 개발, QA, 운영 담당을 넣어 둡니다.</span></li></ol></figure></div>
@@ -198,7 +220,7 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 
 <section class="sheet" aria-label="2. 개발">
   <div class="head"><span class="brand">un<span>knot</span></span><small style="display:flex;align-items:center">2단계 / 6<span class="stepnav"><span></span><span class="on"></span><span></span><span></span><span></span><span></span></span></small></div>
-  <div class="dhead"><span class="no">2</span><h1>개발</h1><span class="who">프로젝트 구성원 · 개발자(GitHub)</span></div>
+  <div class="dhead"><span class="no">2</span><h2>개발</h2><span class="who">프로젝트 구성원 · 개발자(GitHub)</span></div>
   <p class="goal">출시 범위를 작업으로 나누고, 실제 개발은 GitHub 이슈로 진행합니다. 이슈를 닫으면 unknot의 작업이 완료됩니다.</p>
   <p class="where">프로젝트 화면 아래 <b>작업 보드</b> · <b>간트</b></p>
   <div class="row one"><figure class="fig wide" style="--mh:58mm"><h3>작업 보드</h3><a href="images/pamphlet/p2-board.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p2-board.jpg" alt="작업 보드"></a>
@@ -213,7 +235,7 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 
 <section class="sheet" aria-label="3. 수정">
   <div class="head"><span class="brand">un<span>knot</span></span><small style="display:flex;align-items:center">3단계 / 6<span class="stepnav"><span></span><span></span><span class="on"></span><span></span><span></span><span></span></span></small></div>
-  <div class="dhead"><span class="no">3</span><h1>수정</h1><span class="who">지원 담당자 → 개발자</span></div>
+  <div class="dhead"><span class="no">3</span><h2>수정</h2><span class="who">지원 담당자 → 개발자</span></div>
   <p class="goal">고객이 알려 온 버그를 개발팀의 GitHub 이슈로 넘기고, 고친 PR이 그 티켓에 자동으로 기록되게 합니다.</p>
   <p class="where">티켓 화면 → 오른쪽 <b>분류·배정</b>에서 프로젝트·주기 지정 → 본문 <b>개발</b> 항목의 <b>GitHub 이슈로 이관</b></p>
   <div class="row one"><figure class="fig wide"><h3>이관 미리보기: 이슈 제목과 개발용 요약을 적고 미리보기를 누른 화면</h3><a href="images/pamphlet/p3-transfer.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p3-transfer.jpg" alt="이관 미리보기: 이슈 제목과 개발용 요약을 적고 미리보기를 누른 화면"></a>
@@ -227,7 +249,7 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 
 <section class="sheet" aria-label="4. 테스트">
   <div class="head"><span class="brand">un<span>knot</span></span><small style="display:flex;align-items:center">4단계 / 6<span class="stepnav"><span></span><span></span><span></span><span class="on"></span><span></span><span></span></span></small></div>
-  <div class="dhead"><span class="no">4</span><h1>테스트</h1><span class="who">GitHub 자동 검사 · QA 담당</span></div>
+  <div class="dhead"><span class="no">4</span><h2>테스트</h2><span class="who">GitHub 자동 검사 · QA 담당</span></div>
   <p class="goal">자동 빌드·테스트는 GitHub가 돌리고, 사람이 확인한 결과는 티켓에 ‘QA 결과’로 남깁니다.</p>
   <p class="where">티켓 화면 → <b>QA·운영 배포 확인</b> · <b>개발 이벤트</b></p>
   <div class="row"><figure class="fig"><h3>QA·운영 배포 확인</h3><a href="images/pamphlet/p4-qa.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p4-qa.jpg" alt="QA·운영 배포 확인"></a>
@@ -242,7 +264,7 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 
 <section class="sheet" aria-label="5. 배포">
   <div class="head"><span class="brand">un<span>knot</span></span><small style="display:flex;align-items:center">5단계 / 6<span class="stepnav"><span></span><span></span><span></span><span></span><span class="on"></span><span></span></span></small></div>
-  <div class="dhead"><span class="no">5</span><h1>배포</h1><span class="who">GitHub 배포 · 운영 담당</span></div>
+  <div class="dhead"><span class="no">5</span><h2>배포</h2><span class="who">GitHub 배포 · 운영 담당</span></div>
   <p class="goal">배포는 GitHub에서 실행합니다. unknot은 결과를 받아 기록하고, 운영 담당이 ‘이 배포에 고친 내용이 들어갔다’고 확인합니다. 브랜치를 고르고 노트를 작성하는 방법은 <a href='lessons/11-releases.html'>11장 릴리스와 배포</a>를 보세요.</p>
   <p class="where">프로젝트 화면 → <b>배포 이력</b> 탭 · 티켓 화면 → <b>운영 반영 확인</b></p>
   <div class="row one"><figure class="fig wide" style="--mh:34mm"><h3>배포 이력: GitHub가 알려 준 배포 기록</h3><a href="images/pamphlet/p5-deploys.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p5-deploys.jpg" alt="배포 이력: GitHub가 알려 준 배포 기록"></a>
@@ -258,14 +280,14 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 
 <section class="sheet" aria-label="6. 고객 문의">
   <div class="head"><span class="brand">un<span>knot</span></span><small style="display:flex;align-items:center">6단계 / 6<span class="stepnav"><span></span><span></span><span></span><span></span><span></span><span class="on"></span></span></small></div>
-  <div class="dhead"><span class="no">6</span><h1>고객 문의</h1><span class="who">지원 담당자 · 고객</span></div>
+  <div class="dhead"><span class="no">6</span><h2>고객 문의</h2><span class="who">지원 담당자 · 고객</span></div>
   <p class="goal">고친 내용을 고객에게 알리고 확인을 받습니다. 출시 뒤 들어온 새 문의는 다시 3번 수정으로 이어집니다.</p>
   <p class="where">티켓 화면 위쪽 <b>해결</b> · 고객은 포털 <b>내 티켓</b></p>
   <div class="row one"><figure class="fig wide"><h3>고객이 보는 화면: 해결 안내를 받은 티켓</h3><a href="images/pamphlet/p6-resolved.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p6-resolved.jpg" alt="고객이 보는 화면: 해결 안내를 받은 티켓"></a>
 <ol class="pts"><li><i>1</i><span><b>반영 버전</b>: 담당자가 해결 안내에 적은 버전(2.0.0)이 보입니다. 고객은 이 버전으로 업데이트해 확인합니다.</span></li><li><i>2</i><span><b>해결됐어요</b>: 고객이 누르면 티켓이 종료됩니다.</span></li><li><i>3</i><span><b>아직 해결되지 않았어요</b>: 남은 문제를 적어 다시 처리를 요청합니다. 답이 없으면 정해진 기간 뒤 자동으로 종료될 수 있습니다.</span></li></ol></figure></div>
   <div class="row one"><figure class="fig wide"><h3>고객 포털의 내 티켓</h3><a href="images/pamphlet/p6-list.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p6-list.jpg" alt="고객 포털의 내 티켓"></a>
 <ol class="pts"><li><i>1</i><span><b>요청 등록</b>: 출시 뒤 새로 생긴 문제는 여기서 접수합니다. 공개 양식, 사이트 문의 창, 지원 메일로도 들어옵니다.</span></li><li><i>2</i><span><b>해결됨</b>: 해결 안내를 받은 티켓입니다. 고객 확인을 기다립니다.</span></li><li><i>3</i><span><b>처리 중</b>: 아직 고치는 중인 티켓입니다. 개발, QA, 배포가 진행돼도 고객에게는 이렇게 보입니다.</span></li></ol></figure></div>
-  <div class="after"><h2>담당자가 마무리하는 일</h2><ol><li>담당자는 티켓의 <b>해결</b>을 눌러 해결 안내(공개 답변)와 <b>반영 버전</b>을 적고 <b>해결로 바꾸기</b>를 누릅니다.</li><li>주기의 티켓이 모두 종료되면 주기 단계가 <b>완료 가능</b>이 되고, 프로젝트 담당자가 <b>주기 완료</b>를 눌러 다음 주기를 엽니다.</li><li>새 버그 문의는 분류에서 같은 프로젝트와 다음 주기로 넣고 3번 수정부터 다시 진행합니다.</li></ol></div>
+  <div class="after"><h3>담당자가 마무리하는 일</h3><ol><li>담당자는 티켓의 <b>해결</b>을 눌러 해결 안내(공개 답변)와 <b>반영 버전</b>을 적고 <b>해결로 바꾸기</b>를 누릅니다.</li><li>주기의 티켓이 모두 종료되면 주기 단계가 <b>완료 가능</b>이 되고, 프로젝트 담당자가 <b>주기 완료</b>를 눌러 다음 주기를 엽니다.</li><li>새 버그 문의는 분류에서 같은 프로젝트와 다음 주기로 넣고 3번 수정부터 다시 진행합니다.</li></ol></div>
   <div class="ends"><p class="ok">고객 티켓이 ‘종료’가 되고, 주기 기록에 무엇을 언제 내보냈고 누구에게 알렸는지 남습니다.</p><p class="no">QA 통과와 운영 반영 확인이 없으면 코드 변경 티켓은 해결로 바꿀 수 없습니다. 해결 안내는 고객에게 그대로 보이므로 내부 용어 없이 적습니다.</p></div>
   <div class="foot"><span>출시 뒤 새 버그 문의는 3. 수정으로 다시 이어집니다</span><span>unknot 사용 안내서 · 8/8</span></div>
 </section>

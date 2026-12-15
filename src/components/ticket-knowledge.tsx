@@ -93,13 +93,13 @@ function StaffLinks({ ticketId }: { ticketId: string }) {
     >
       {error ? <InlineNotification className="mb-2" kind="error" lowContrast hideCloseButton title={error} /> : null}
       {items === null ? (
-        error ? null : <p className="text-sm text-[#525252]">불러오는 중…</p>
+        error ? null : <p className="text-sm text-(--cds-text-secondary)">불러오는 중…</p>
       ) : items.length === 0 ? (
-        <p className="text-sm text-[#525252]">연결한 문서가 없습니다. 답변에 쓴 FAQ나 처리 절차를 연결해 두세요.</p>
+        <p className="text-sm text-(--cds-text-secondary)">연결한 문서가 없습니다. 답변에 쓴 FAQ나 처리 절차를 연결해 두세요.</p>
       ) : (
         <ul className="text-sm">
           {items.map((item) => (
-            <li key={item.id} className="border-b border-[#e0e0e0] py-1.5 last:border-b-0">
+            <li key={item.id} className="border-b border-(--cds-border-subtle-00) py-1.5 last:border-b-0">
               <div className="flex items-start justify-between gap-2">
                 <Link className="cds--link min-w-0 break-words" href={`/ops/knowledge?article=${item.id}`}>
                   {item.title}
@@ -120,7 +120,7 @@ function StaffLinks({ ticketId }: { ticketId: string }) {
           ))}
         </ul>
       )}
-      {items?.some((i) => i.audience === "public" && i.status === "published") ? <p className="mt-2 text-xs text-[#6f6f6f]">게시된 공개 FAQ는 고객 화면에도 보입니다.</p> : null}
+      {items?.some((i) => i.audience === "public" && i.status === "published") ? <p className="mt-2 text-xs text-(--cds-text-secondary)">게시된 공개 FAQ는 고객 화면에도 보입니다.</p> : null}
       {adding ? (
         <div className="mt-3 border-t border-[#c6c6c6] pt-3">
           <form
@@ -137,19 +137,19 @@ function StaffLinks({ ticketId }: { ticketId: string }) {
               찾기
             </Button>
           </form>
-          {hits && hits.length === 0 ? <p className="mt-2 text-xs text-[#525252]">찾은 문서가 없습니다.</p> : null}
+          {hits && hits.length === 0 ? <p className="mt-2 text-xs text-(--cds-text-secondary)">찾은 문서가 없습니다.</p> : null}
           {hits?.length ? (
             <ul className="mt-2 text-sm">
               {hits.map((hit) => (
                 <li key={hit.id} className="flex items-center justify-between gap-2 py-1">
                   <span className="min-w-0 break-words">
                     {hit.title}
-                    <span className="block text-xs text-[#6f6f6f]">
+                    <span className="block text-xs text-(--cds-text-secondary)">
                       {AUDIENCE_NAMES[hit.audience] ?? hit.audience} · {ARTICLE_STATUS_NAMES[hit.status] ?? hit.status}
                     </span>
                   </span>
                   {linked.has(hit.id) ? (
-                    <span className="text-xs text-[#6f6f6f]">연결됨</span>
+                    <span className="text-xs text-(--cds-text-secondary)">연결됨</span>
                   ) : (
                     <Button kind="ghost" size="sm" disabled={busy} onClick={() => void change("PUT", hit.id)}>
                       연결

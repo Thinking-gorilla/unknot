@@ -45,10 +45,10 @@ export function SlaPanel({ ticketId, version }: { ticketId: string; version: num
     <Panel title="SLA">
       {error ? <p className="text-sm text-[#da1e28]">{error}</p> : null}
       {!view && !error ? <InlineLoading description="읽는 중" /> : null}
-      {view && !view.policy ? <p className="text-sm text-[#525252]">이 티켓에는 SLA 기한이 없습니다. 접수 때 맞는 고객 SLA 정책이 없었습니다.</p> : null}
+      {view && !view.policy ? <p className="text-sm text-(--cds-text-secondary)">이 티켓에는 SLA 기한이 없습니다. 접수 때 맞는 고객 SLA 정책이 없었습니다.</p> : null}
       {view?.policy ? (
         <>
-          <p className="mb-2 text-xs text-[#6f6f6f]">
+          <p className="mb-2 text-xs text-(--cds-text-secondary)">
             {view.policy.name} · 정책 버전 {view.policy.version}
             {view.timezone ? ` · ${view.timezone} 기준` : ""}
           </p>
@@ -60,34 +60,34 @@ export function SlaPanel({ ticketId, version }: { ticketId: string; version: num
                   <Tag size="sm" type={SLA_STATE_TAGS[d.state] ?? "gray"}>
                     {SLA_STATE_NAMES[d.state] ?? d.state}
                   </Tag>
-                  <span className="text-xs text-[#6f6f6f]">목표 {businessMinutesText(d.targetMinutes)}</span>
+                  <span className="text-xs text-(--cds-text-secondary)">목표 {businessMinutesText(d.targetMinutes)}</span>
                 </div>
                 <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
                   <div>
-                    <dt className="text-xs text-[#6f6f6f]">기한</dt>
+                    <dt className="text-xs text-(--cds-text-secondary)">기한</dt>
                     <dd>{dateTimeIn(d.dueAt, view.timezone)}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-[#6f6f6f]">{d.state === "met" ? "충족" : d.state === "paused" ? "멈춘 시각" : "남은 업무시간"}</dt>
+                    <dt className="text-xs text-(--cds-text-secondary)">{d.state === "met" ? "충족" : d.state === "paused" ? "멈춘 시각" : "남은 업무시간"}</dt>
                     <dd className={d.state === "breached" ? "font-semibold text-[#da1e28]" : undefined}>
                       {d.state === "met" ? dateTimeIn(d.metAt, view.timezone) : d.state === "breached" ? "기한 지남" : d.state === "paused" ? dateTimeIn(d.pausedAt, view.timezone) : businessMinutesText(d.remainingMinutes)}
                     </dd>
                   </div>
                   {d.state === "paused" ? (
                     <div>
-                      <dt className="text-xs text-[#6f6f6f]">멈추기 전 남은 시간</dt>
+                      <dt className="text-xs text-(--cds-text-secondary)">멈추기 전 남은 시간</dt>
                       <dd>{businessMinutesText(d.remainingMinutes)}</dd>
                     </div>
                   ) : null}
                   <div>
-                    <dt className="text-xs text-[#6f6f6f]">멈춘 시간 합계</dt>
+                    <dt className="text-xs text-(--cds-text-secondary)">멈춘 시간 합계</dt>
                     <dd>{d.pausedMinutes ? businessMinutesText(d.pausedMinutes) : "없음"}</dd>
                   </div>
                 </dl>
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-[#6f6f6f]">남은 시간은 영업시간만 셉니다. 답변 대기 중에는 정책에 따라 기한이 멈춥니다.</p>
+          <p className="mt-2 text-xs text-(--cds-text-secondary)">남은 시간은 영업시간만 셉니다. 답변 대기 중에는 정책에 따라 기한이 멈춥니다.</p>
         </>
       ) : null}
     </Panel>

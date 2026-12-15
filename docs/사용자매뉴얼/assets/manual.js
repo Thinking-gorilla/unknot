@@ -1,22 +1,27 @@
 // 화면 캡처를 누르면 크게 보여 준다. 시작 페이지에서는 흐름 지도를 다룬다.
 (function () {
-  var box = document.createElement("div");
+  var box = document.createElement("dialog");
   box.className = "lightbox";
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-label", "화면 크게 보기");
-  box.innerHTML = '<p>아무 곳이나 누르거나 Esc 키를 누르면 닫힙니다.</p><img alt="">';
+  box.innerHTML = '<div class="lightbox-body"><button type="button" autofocus>닫기</button><img alt=""></div>';
   document.body.appendChild(box);
   var big = box.querySelector("img");
-  function close() { box.classList.remove("open"); }
-  box.addEventListener("click", close);
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+  var opener;
+  box.querySelector("button").addEventListener("click", function () { box.close(); });
+  box.addEventListener("click", function (e) { if (e.target === box) box.close(); });
+  box.addEventListener("close", function () {
+    if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+    opener = null;
+  });
   document.addEventListener("click", function (e) {
     var btn = e.target.closest(".shot button");
-    if (!btn) return;
+    if (!btn || box.open) return;
     var img = btn.querySelector("img");
-    big.src = img.src;
+    opener = btn;
+    big.src = img.currentSrc || img.src;
     big.alt = img.alt;
-    box.classList.add("open");
+    box.showModal();
     box.scrollTop = 0;
   });
 

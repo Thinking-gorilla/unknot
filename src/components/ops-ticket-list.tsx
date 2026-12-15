@@ -176,7 +176,7 @@ export function OpsTicketList() {
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <span className="text-sm text-[#525252]">바로 보기</span>
+        <span className="text-sm text-(--cds-text-secondary)">바로 보기</span>
         {VIEWS.map((view) => (
           <button
             key={view.label}
@@ -285,7 +285,7 @@ export function OpsTicketList() {
             </Button>
           </>
         ) : (
-          <span className="text-[#525252]">티켓을 골라 담당 팀을 한 번에 배정할 수 있습니다(최대 {BULK_LIMIT}건).</span>
+          <span className="text-(--cds-text-secondary)">티켓을 골라 담당 팀을 한 번에 배정할 수 있습니다(최대 {BULK_LIMIT}건).</span>
         )}
       </div>
       <div className="overflow-x-auto">
@@ -339,7 +339,7 @@ export function OpsTicketList() {
                   <Link className="cds--link" href={`/ops/tickets/${item.id}`}>
                     {item.title}
                   </Link>
-                  <div className="text-xs text-[#6f6f6f]">{TYPE_NAMES[item.type]}</div>
+                  <div className="text-xs text-(--cds-text-secondary)">{TYPE_NAMES[item.type]}</div>
                 </TableCell>
                 <TableCell>
                   <Tag type={PRIORITY_TAGS[item.priority]} size="sm">
@@ -373,7 +373,7 @@ export function OpsTicketList() {
         </Table>
       </div>
       {state === "ready" && items.length === 0 ? (
-        <p className="border-b border-[#e0e0e0] bg-[#f4f4f4] px-4 py-8 text-center text-sm text-[#525252]">{chips.length ? "조건에 맞는 티켓이 없습니다." : "아직 티켓이 없습니다."}</p>
+        <p className="border-b border-(--cds-border-subtle-00) bg-[#f4f4f4] px-4 py-8 text-center text-sm text-(--cds-text-secondary)">{chips.length ? "조건에 맞는 티켓이 없습니다." : "아직 티켓이 없습니다."}</p>
       ) : null}
       {cursor ? (
         <div className="mt-4">

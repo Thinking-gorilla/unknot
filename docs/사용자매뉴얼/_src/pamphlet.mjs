@@ -88,7 +88,7 @@ const DETAIL = [
     name: "프로젝트 등록",
     who: "담당자 · 관리자",
     goal: "출시할 앱 하나를 프로젝트 하나로 만들고, 함께 일할 사람과 GitHub 저장소를 묶습니다.",
-    where: "상단 메뉴 <b>프로젝트</b> → 오른쪽 위 <b>새 프로젝트</b>",
+    where: "왼쪽 메뉴 <b>개발·배포 → 프로젝트</b> → 오른쪽 위 <b>새 프로젝트</b>",
     rows: [
       [
         { img: "p1-new", title: "새 프로젝트 만들기", pts: [
@@ -307,18 +307,19 @@ h2{font-size:12.5pt;color:var(--strong);letter-spacing:-.01em;margin:0 0 2.5mm}
 .tile.loop{border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
 .tiles .tile:not(:last-child)::after{content:"";position:absolute;right:-2.6mm;top:50%;width:2.2mm;height:2.2mm;border-top:1.5px solid var(--strong);border-right:1.5px solid var(--strong);transform:translate(0,-50%) rotate(45deg)}
 .loopline{display:block;width:100%;height:auto;margin-top:.5mm}
+.loop-note{display:none}
 .legend{display:flex;gap:6mm;font-size:8.3pt;color:var(--muted);margin-top:1mm}
 .legend i{display:inline-block;width:3.2mm;height:3.2mm;border-radius:2px;vertical-align:-.5mm;margin-right:1.4mm;border:1px solid var(--line)}
 .legend .g{background:#f4f3ee;border-color:#c9c8c1}
 .legend .l{background:var(--brand-soft);border-color:var(--brand)}
 .split{margin-top:4mm;display:grid;grid-template-columns:1fr 1fr;gap:4mm}
 .box{border:1px solid var(--line);border-radius:6px;padding:3mm 4.5mm}
-.box h3{font-size:10.5pt;color:var(--strong);margin-bottom:1.5mm}
+.box h2{font-size:10.5pt;color:var(--strong);margin-bottom:1.5mm}
 .box ul{margin:0;padding-left:4.2mm}
 .box li{margin:.5mm 0}
-.box.un h3::before,.box.gh h3::before{content:"";display:inline-block;width:2.6mm;height:2.6mm;border-radius:1px;margin-right:2mm;vertical-align:.2mm}
-.box.un h3::before{background:var(--brand)}
-.box.gh h3::before{background:var(--strong)}
+.box.un h2::before,.box.gh h2::before{content:"";display:inline-block;width:2.6mm;height:2.6mm;border-radius:1px;margin-right:2mm;vertical-align:.2mm}
+.box.un h2::before{background:var(--brand)}
+.box.gh h2::before{background:var(--strong)}
 figure{margin:5mm 0 0}
 figure img{display:block;width:100%;border:1px solid var(--line);border-radius:6px}
 figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
@@ -342,7 +343,7 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 
 .dhead{display:flex;align-items:center;gap:3.2mm;margin-top:4mm}
 .dhead .no{display:inline-flex;flex:none;width:11mm;height:11mm;border-radius:50%;background:var(--strong);color:#fff;font-weight:800;font-size:15pt;align-items:center;justify-content:center}
-.dhead h1{margin:0;font-size:19pt}
+.dhead h2{margin:0;font-size:19pt;line-height:1.18;letter-spacing:-.03em}
 .dhead .who{margin-left:auto;font-size:8.6pt;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:1mm 3mm}
 .goal{margin-top:2.4mm;font-size:10pt;color:#3d3c35}
 .where{margin-top:1.6mm;font-size:8.6pt;color:var(--muted)}
@@ -356,13 +357,14 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 .fig h3,.tip h3{font-size:9.6pt;color:var(--strong);margin:0 0 1.4mm}
 .pts{list-style:none;margin:1.6mm 0 0;padding:0;font-size:8.4pt;line-height:1.45}
 .pts li{display:flex;gap:1.8mm;margin:.7mm 0}
-.pts li i{flex:none;font-style:normal;width:4.4mm;height:4.4mm;border-radius:50%;background:#ff5a1f;color:#fff;font-weight:700;font-size:7.4pt;display:inline-flex;align-items:center;justify-content:center;margin-top:.3mm}
+.pts li i{flex:none;font-style:normal;width:4.4mm;height:4.4mm;border-radius:50%;background:var(--brand-ink);color:#fff;font-weight:700;font-size:7.4pt;display:inline-flex;align-items:center;justify-content:center;margin-top:.3mm}
 .fig.wide .pts{columns:2;column-gap:5mm}
 .fig.wide .pts li{break-inside:avoid}
 .tip{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:3mm 3.6mm}
 .tip ol{margin:0;padding-left:4.4mm;font-size:8.5pt;line-height:1.5}
 .tip li{margin:.6mm 0}
 .after{margin-top:3.6mm}
+.after h3{font-size:12.5pt;color:var(--strong);letter-spacing:-.01em;margin:0 0 2.5mm}
 .after ol{margin:1mm 0 0;padding-left:4.6mm;font-size:8.8pt}
 .ends{margin-top:3.6mm;display:grid;grid-template-columns:1fr 1fr;gap:3.2mm}
 .ends p{border-radius:6px;padding:2.4mm 3.4mm;font-size:8.5pt;line-height:1.5}
@@ -374,7 +376,26 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 .stepnav span{width:5mm;height:1.4mm;border-radius:1mm;background:var(--line)}
 .stepnav span.on{background:var(--brand)}
 @media print{body{background:#fff}.bar{display:none}.sheet{margin:0;box-shadow:none;break-after:page}.sheet:last-child{break-after:auto}}
-@media screen and (max-width:820px){.sheet{transform-origin:top left}}
+@media screen and (max-width:820px){
+  body{font-size:1rem;overflow-wrap:anywhere}
+  .bar{padding:12px 16px;gap:8px 16px;flex-wrap:wrap}
+  .bar button{min-height:44px}
+  .sheet{width:100%;height:auto;overflow:visible;padding:clamp(14px,4vw,28px);box-shadow:none}
+  h1{font-size:clamp(1.5rem,4vw,2rem)}
+  .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .tiles .tile::after,.loopline{display:none}
+  .loop-note{display:block;margin-top:.75rem;font-size:.875rem;color:var(--brand-ink)}
+  .legend,.foot,.dhead{flex-wrap:wrap;gap:.5rem 1rem}
+  .foot{margin-top:1.25rem}
+  .fig img{max-height:none;height:auto}
+  .fig.wide .pts{columns:auto}
+  .tile p,.fig h3,.tip h3,.pts,.tip ol,.step ul,.step .done,.where,.after ol,.ends p,.prep .box,.note{font-size:.9375rem}
+}
+@media screen and (max-width:560px){
+  .answer,.split,.steps,.prep,.row,.ends{grid-template-columns:minmax(0,1fr)}
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dhead .who{margin-left:0}
+}
 `;
 
 
@@ -389,11 +410,11 @@ function detailSheet(d) {
   const nav = DETAIL.map((x) => `<span${x.n === d.n ? ' class="on"' : ""}></span>`).join("");
   return `<section class="sheet" aria-label="${d.n}. ${d.name}">
   <div class="head"><span class="brand">un<span>knot</span></span><small style="display:flex;align-items:center">${d.n}단계 / 6<span class="stepnav">${nav}</span></small></div>
-  <div class="dhead"><span class="no">${d.n}</span><h1>${d.name}</h1><span class="who">${d.who}</span></div>
+  <div class="dhead"><span class="no">${d.n}</span><h2>${d.name}</h2><span class="who">${d.who}</span></div>
   <p class="goal">${d.goal}</p>
   <p class="where">${d.where}</p>
   ${d.rows.map((r) => `<div class="row${r.length === 1 ? " one" : ""}">${r.map(fig).join("")}</div>`).join("\n  ")}
-  ${d.after ? `<div class="after"><h2>담당자가 마무리하는 일</h2><ol>${d.after.map((a) => `<li>${a}</li>`).join("")}</ol></div>` : ""}
+  ${d.after ? `<div class="after"><h3>담당자가 마무리하는 일</h3><ol>${d.after.map((a) => `<li>${a}</li>`).join("")}</ol></div>` : ""}
   <div class="ends"><p class="ok">${d.done}</p><p class="no">${d.warn}</p></div>
   <div class="foot"><span>${d.n < 6 ? `다음: ${d.n + 1}. ${DETAIL[d.n].name}` : "출시 뒤 새 버그 문의는 3. 수정으로 다시 이어집니다"}</span><span>unknot 사용 안내서 · ${d.n + 2}/${TOTAL}</span></div>
 </section>`;
@@ -437,16 +458,17 @@ export function pamphletPage() {
       <path d="M550 2 V30 Q550 36 544 36 H256 Q250 36 250 30 V8" fill="none" stroke="#f54e00" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ah)"/>
       <text x="400" y="27" text-anchor="middle" font-size="10" fill="#b83a00" font-weight="700">출시 뒤 새 버그 문의 → 다시 수정으로</text>
     </svg>
+    <p class="loop-note">출시 뒤 새 버그 문의는 3단계 수정으로 다시 이어집니다.</p>
     <div class="legend"><span><i></i>unknot에서 진행</span><span><i class="g"></i>GitHub와 함께 진행 (아래 회색 띠)</span><span><i class="l"></i>다음 순환의 출발점</span></div>
   </div>
 
   <div class="split">
-    <div class="box un"><h3>unknot에서 하는 일</h3><ul>
+    <div class="box un"><h2>unknot에서 하는 일</h2><ul>
       <li>프로젝트, 작업, 주기(출시 묶음)를 관리합니다.</li>
       <li>고객 문의를 티켓으로 받아 분류하고 개발로 넘깁니다.</li>
       <li>QA 결과와 운영 배포 확인을 기록합니다.</li>
       <li>고객에게 해결을 알리고 확인을 받습니다.</li></ul></div>
-    <div class="box gh"><h3>GitHub에서 하는 일</h3><ul>
+    <div class="box gh"><h2>GitHub에서 하는 일</h2><ul>
       <li>개발자가 이슈와 PR로 코드를 고칩니다.</li>
       <li>PR마다 자동 빌드·테스트를 돌립니다.</li>
       <li>배포를 실행합니다. 결과는 unknot에 자동으로 기록됩니다.</li>

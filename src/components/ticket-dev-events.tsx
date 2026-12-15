@@ -36,9 +36,9 @@ const Ext = ({ href, children }: { href: string | null; children: ReactNode }) =
 
 function Block({ title, empty, children }: { title: string; empty: string | null; children: ReactNode }) {
   return (
-    <div className="border border-[#e0e0e0] p-4">
+    <div className="border border-(--cds-border-subtle-00) p-4">
       <h3 className="mb-2 text-sm font-semibold">{title}</h3>
-      {empty ? <p className="text-sm text-[#525252]">{empty}</p> : children}
+      {empty ? <p className="text-sm text-(--cds-text-secondary)">{empty}</p> : children}
     </div>
   );
 }
@@ -68,7 +68,7 @@ export function DevelopmentEvents({ ticketId, version }: { ticketId: string; ver
   return (
     <section className="mt-10">
       <h2 className="mb-1 text-lg font-semibold">개발 이벤트</h2>
-      <p className="mb-3 text-sm text-[#525252]">GitHub에서 받은 기록입니다. unknot은 배포를 실행하거나 승인하지 않습니다.</p>
+      <p className="mb-3 text-sm text-(--cds-text-secondary)">GitHub에서 받은 기록입니다. unknot은 배포를 실행하거나 승인하지 않습니다.</p>
       {error ? <InlineNotification kind="error" lowContrast hideCloseButton title="개발 이벤트를 읽지 못했습니다." subtitle={error} /> : null}
       {!events ? (
         error ? null : <SkeletonText paragraph lineCount={4} />
@@ -78,12 +78,12 @@ export function DevelopmentEvents({ ticketId, version }: { ticketId: string; ver
             <Block title="GitHub Project 등록" empty={events.projectItems.length ? null : "등록한 Project가 없습니다. 프로젝트에 GitHub Project를 지정하면 이관한 이슈를 등록합니다."}>
               <ul className="text-sm">
                 {events.projectItems.map((item) => (
-                  <li key={item.githubProjectId} className="flex flex-wrap items-center gap-2 border-b border-[#e0e0e0] py-1.5">
+                  <li key={item.githubProjectId} className="flex flex-wrap items-center gap-2 border-b border-(--cds-border-subtle-00) py-1.5">
                     <span className="break-all font-mono text-xs">{item.githubProjectId}</span>
                     <Tag size="sm" type={PROJECT_ITEM_STATUS_TAGS[item.status] ?? "gray"}>
                       {PROJECT_ITEM_STATUS_NAMES[item.status] ?? item.status}
                     </Tag>
-                    {item.registeredAt ? <span className="text-xs text-[#6f6f6f]">{dateTime(item.registeredAt)}</span> : null}
+                    {item.registeredAt ? <span className="text-xs text-(--cds-text-secondary)">{dateTime(item.registeredAt)}</span> : null}
                     {item.error ? <span className="w-full text-xs text-[#a2191f]">{item.error}</span> : null}
                   </li>
                 ))}
@@ -92,8 +92,8 @@ export function DevelopmentEvents({ ticketId, version }: { ticketId: string; ver
             <Block title="PR 검사(CI)" empty={events.checks.length ? null : "연결 PR의 검사 결과가 아직 없습니다."}>
               <ul className="text-sm">
                 {events.checks.map((check) => (
-                  <li key={`${check.prNumber}-${check.name}`} className="flex flex-wrap items-center gap-2 border-b border-[#e0e0e0] py-1.5">
-                    <span className="font-mono text-xs text-[#525252]">PR #{check.prNumber}</span>
+                  <li key={`${check.prNumber}-${check.name}`} className="flex flex-wrap items-center gap-2 border-b border-(--cds-border-subtle-00) py-1.5">
+                    <span className="font-mono text-xs text-(--cds-text-secondary)">PR #{check.prNumber}</span>
                     <Ext href={check.url}>{check.name}</Ext>
                     {check.status === "completed" && check.conclusion ? (
                       <Tag size="sm" type={CHECK_CONCLUSION_TAGS[check.conclusion] ?? "gray"}>
@@ -104,7 +104,7 @@ export function DevelopmentEvents({ ticketId, version }: { ticketId: string; ver
                         {CHECK_STATUS_NAMES[check.status] ?? check.status}
                       </Tag>
                     )}
-                    <span className="text-xs text-[#6f6f6f]">{dateTime(check.eventAt)}</span>
+                    <span className="text-xs text-(--cds-text-secondary)">{dateTime(check.eventAt)}</span>
                   </li>
                 ))}
               </ul>
@@ -113,7 +113,7 @@ export function DevelopmentEvents({ ticketId, version }: { ticketId: string; ver
           <Block title="릴리스·배포 기록" empty={events.records.length ? null : "이 티켓의 PR이 포함된 릴리스나 배포 기록이 아직 없습니다."}>
             <ul className="text-sm">
               {events.records.map((record) => (
-                <li key={record.id} className="flex flex-wrap items-center gap-2 border-b border-[#e0e0e0] py-1.5">
+                <li key={record.id} className="flex flex-wrap items-center gap-2 border-b border-(--cds-border-subtle-00) py-1.5">
                   <span className="w-12 font-semibold">{DEPLOYMENT_KIND_NAMES[record.kind] ?? record.kind}</span>
                   <Tag size="sm" type={DEPLOYMENT_RESULT_TAGS[record.result] ?? "gray"}>
                     {DEPLOYMENT_RESULT_NAMES[record.result] ?? record.result}
@@ -129,8 +129,8 @@ export function DevelopmentEvents({ ticketId, version }: { ticketId: string; ver
                     </Tag>
                   ) : null}
                   <Ext href={record.url}>{record.version ?? shortSha(record.commitSha)}</Ext>
-                  {record.version && record.commitSha ? <span className="font-mono text-xs text-[#6f6f6f]">{shortSha(record.commitSha)}</span> : null}
-                  <span className="text-xs text-[#6f6f6f]">{dateTime(record.occurredAt)}</span>
+                  {record.version && record.commitSha ? <span className="font-mono text-xs text-(--cds-text-secondary)">{shortSha(record.commitSha)}</span> : null}
+                  <span className="text-xs text-(--cds-text-secondary)">{dateTime(record.occurredAt)}</span>
                   {record.rolledBackAt ? (
                     <Tag size="sm" type="red">
                       {`롤백됨 ${dateTime(record.rolledBackAt)}`}
