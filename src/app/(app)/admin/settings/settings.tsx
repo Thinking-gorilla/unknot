@@ -7,6 +7,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { useReauth } from "@/components/reauth";
 import { GithubAccounts } from "./github-accounts";
+import { ChannelsTab } from "./channels-tab";
 import { MailboxesTab } from "./mailboxes-tab";
 import { MonitoringTab } from "./monitoring-tab";
 import { PoliciesTab } from "./policies-tab";
@@ -1368,7 +1369,7 @@ function GitHubTab({ guarded, returned }: { guarded: Guard; returned?: GitHubRet
   );
 }
 
-const TAB_KEYS = ["users", "customers", "request-config", "forms", "mailboxes", "projects", "teams", "rules", "calendars", "sla", "policies", "integrations", "monitoring", "github", "organization"];
+const TAB_KEYS = ["users", "customers", "request-config", "forms", "mailboxes", "projects", "teams", "rules", "calendars", "sla", "policies", "integrations", "channels", "monitoring", "github", "organization"];
 
 export function Settings({ tab, githubReturn }: { tab?: string; githubReturn?: GitHubReturn } = {}) {
   const { guarded, dialog } = useReauth();
@@ -1390,6 +1391,7 @@ export function Settings({ tab, githubReturn }: { tab?: string; githubReturn?: G
     <SlaPoliciesTab key="sla" customers={active} />,
     <PoliciesTab key="policies" customers={active} />,
     <IntegrationsTab key="integrations" customers={active} guarded={guarded} />,
+    <ChannelsTab key="channels" guarded={guarded} />,
     <MonitoringTab key="monitoring" customers={active} guarded={guarded} />,
     <GitHubTab key="github" guarded={guarded} returned={githubReturn} />,
     <OrganizationTab key="organization" guarded={guarded} />,
@@ -1410,6 +1412,7 @@ export function Settings({ tab, githubReturn }: { tab?: string; githubReturn?: G
           <Tab>고객 SLA 정책</Tab>
           <Tab>처리 정책</Tab>
           <Tab>연동</Tab>
+          <Tab>알림 채널</Tab>
           <Tab>모니터링 소스</Tab>
           <Tab>GitHub</Tab>
           <Tab>조직</Tab>

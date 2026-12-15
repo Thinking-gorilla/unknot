@@ -282,6 +282,21 @@ erDiagram
     deployment_records ||--o{ cycle_releases : "근거 배포(같은 저장소)"
 ```
 
+## 5m. 답변 템플릿과 외부 알림 채널 (v0.27)
+
+리포트는 새 테이블이 없다. 답변 템플릿은 조직 공용이거나 한 사람의 것이다. 외부 알림 채널은 조직이 등록하고, 알림을 만들 때 채널마다 발송 기록이 하나씩 생긴다.
+
+```mermaid
+erDiagram
+    organizations ||--o{ reply_templates : "공용·개인 답변 템플릿"
+    users ||--o{ reply_templates : "개인 템플릿의 주인"
+    organizations ||--o{ notification_channels : "외부 알림 채널"
+    teams ||--o{ notification_channels : "팀으로 거르기(선택)"
+    projects ||--o{ notification_channels : "프로젝트로 거르기(선택)"
+    notification_channels ||--o{ channel_deliveries : "발송 기록"
+    tickets ||--o{ channel_deliveries : "티켓 알림"
+```
+
 ## 6. 뒤 단계에 추가할 영역
 
 각 단계를 시작하기 전에 이 문서 묶음(01~05, 스키마, API 명세)에 그 단계의 테이블과 API를 먼저 쓰고, 그다음에 구현한다. 아래 테이블 이름은 예정이며 그 단계의 설계에서 확정한다. 근거는 [기술 설계서](../TECH-DESIGN.md) §3·§6·§7·§10이다.
@@ -300,3 +315,4 @@ erDiagram
 | M10 ✅ | 포털·대기열(테이블 정의서 17장에서 확정) | request_type_settings, ticket_views | organizations에 request_config_version. 유형별 기본 팀은 assignment_rules를 쓴다. 일괄 배정은 저장 테이블 없이 티켓 이력에 남긴다 |
 | M11 ✅ | 관계·종료·승인(테이블 정의서 18장에서 확정. 해결 제안은 별도 테이블 없이 해결 상태와 `resolved_at`으로 보고, 무응답 종료 정책은 `resolution_policies`에 둔다) | ticket_relations, ticket_dispositions, resolution_policies, ola_policies, ola_spans, approval_policies, approval_requests | — (ticket_events·알림 종류 확장) |
 | v0.26 | 프로젝트 다중 저장소(테이블 정의서 19장에서 확정) | project_repositories, project_repository_owners, cycle_releases | change_set_refs·deploy_verifications에 repository_id. projects의 저장소·가져오기 컬럼과 cycles의 근거 컬럼은 옮긴 뒤 다음 배포에서 지운다. github_repositories·deployment_records에 복합 유일 제약 |
+| v0.27 | 서비스 리포트·답변 템플릿·외부 알림 채널(테이블 정의서 20장에서 확정). 리포트는 새 테이블 없이 기존 테이블을 읽는다 | reply_templates, notification_channels, channel_deliveries | tickets에 리포트용 인덱스 둘. audit_logs.target_type에 reply_template·notification_channel |

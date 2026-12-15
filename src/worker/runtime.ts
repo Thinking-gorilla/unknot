@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { createDatabase } from "@/server/db/client";
 import { workerHeartbeats } from "@/server/db/schema";
 import {
+  CHANNEL_QUEUE,
   CLEANUP_THROTTLES_QUEUE,
   CLEANUP_UPLOADS_QUEUE,
   GITHUB_RETRY,
@@ -24,6 +25,8 @@ import {
   executorOf,
 } from "@/server/integrations/queue";
 import type { GitHub } from "@/server/integrations/github";
+import { createOutbound, type Outbound } from "@/server/integrations/outbound";
+import { cleanupChannelDeliveries, deliverChannel } from "@/server/services/channels";
 import { cleanupGitHub, markWebhookFailed, processTransfer, processWebhook } from "@/server/services/github";
 import type { App } from "@/server/app";
 import type { Env } from "@/server/env";
@@ -55,6 +58,8 @@ export type WorkerOptions = {
   /** GitHub App 연동. 없으면 이관 작업은 설정 오류로 끝나고 웹훅은 무시한다. */
   github?: GitHub | null;
   ai?: TriageModel | null;
+  /** 외부 알림 채널로 보내는 요청. 없으면 실제 요청을 보낸다. */
+  outbound?: Outbound;
 };
 
 /**
@@ -96,6 +101,7 @@ export async function startWorker(options: WorkerOptions) {
   await boss.work(CLEANUP_THROTTLES_QUEUE, async () => {
     await cleanupExpired(db);
     await cleanupGitHub(db);
+    await cleanupChannelDeliveries(db);
   });
   await boss.schedule(CLEANUP_UPLOADS_QUEUE, "7 * * * *");
   await boss.schedule(CLEANUP_THROTTLES_QUEUE, "23 3 * * *");
@@ -107,6 +113,7 @@ export async function startWorker(options: WorkerOptions) {
     now: () => new Date(),
     github: options.github ?? null,
     ai: options.ai ?? null,
+    outbound: options.outbound ?? createOutbound(),
     env: options.env ?? { AUTH_SECRET: options.mail?.secret ?? "", APP_URL: options.mail?.appUrl ?? "" },
     queue: {
       sendMail: async (tx: Db, deliveryId: string) => void (await boss.send(MAIL_QUEUE, { deliveryId }, { ...MAIL_RETRY, db: executorOf(tx) })),
@@ -147,6 +154,10 @@ export async function startWorker(options: WorkerOptions) {
   await boss.createQueue(SLA_SWEEP_QUEUE);
   await boss.work(SLA_SWEEP_QUEUE, async () => void (await sweepSla(sweepApp)));
   await boss.schedule(SLA_SWEEP_QUEUE, "*/5 * * * *");
+
+  // 외부 알림 채널 발송(코드·상태 정의서 20.3). 일시 오류는 던져서 다시 시도한다.
+  await boss.createQueue(CHANNEL_QUEUE);
+  await boss.work<{ deliveryId: string }>(CHANNEL_QUEUE, async ([job]) => void (await deliverChannel(sweepApp, job.data.deliveryId, job.retryCount)));
 
   // 메일 수신(코드·상태 정의서 13.2).
   await boss.createQueue(MAIL_INBOUND_QUEUE);

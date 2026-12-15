@@ -6,6 +6,7 @@ import { readEnv, type Env } from "./env";
 import { createBotCheck, type BotCheck } from "./integrations/bot-check";
 import { createGitHub, type GitHub } from "./integrations/github";
 import { createTriageModel, type TriageModel } from "./integrations/ai";
+import { createOutbound, type Outbound } from "./integrations/outbound";
 import { createQueue, type Queue } from "./integrations/queue";
 import { createStorage, type Storage } from "./integrations/storage";
 
@@ -22,6 +23,8 @@ export type App = {
   github: GitHub | null;
   /** AI 분류 추천. 서버에 설정이 없으면 null. */
   ai: TriageModel | null;
+  /** 외부 알림 채널로 보내는 요청. 시험은 기록만 하는 가짜로 바꾼다. */
+  outbound: Outbound;
   now: () => Date;
 };
 
@@ -37,6 +40,7 @@ export function createApp(parts: { db: Database; pool: Pool; env: Env } & Partia
     botCheck: parts.botCheck ?? createBotCheck(env),
     github: parts.github !== undefined ? parts.github : createGitHub(env),
     ai: parts.ai !== undefined ? parts.ai : createTriageModel(env),
+    outbound: parts.outbound ?? createOutbound(),
     now: parts.now ?? (() => new Date()),
   };
 }
@@ -45,5 +49,7 @@ const holder = globalThis as unknown as { __unknotApp?: App };
 
 export function getApp(): App {
   holder.__unknotApp ??= createApp({ db: getDb(), pool: getPool(), env: readEnv() });
+  // 개발 서버가 코드를 다시 읽어도 전역 앱은 그대로 남는다. 뒤에 더한 연동이 비어 있으면 채운다.
+  holder.__unknotApp.outbound ??= createOutbound();
   return holder.__unknotApp;
 }

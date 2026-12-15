@@ -37,6 +37,7 @@ import { audit, securityEvent, type AuditBy } from "./audit";
 import { afterCursor, cursorTime, iso, pageOf } from "./paging";
 import { customerInScope, staffCustomerScope, ticketScope } from "./scope";
 import { adminIds, notify, teamMemberIds } from "./notify";
+import { dispatchChannels } from "./channels";
 import { defaultAssignment, PRIORITIES } from "./triage";
 import { developmentOf, TRANSFER_ATTENTION } from "./development";
 import { autoTriage } from "./triage-run";
@@ -206,6 +207,8 @@ export async function routeNewTicket(app: App, tx: Db, ticket: typeof tickets.$i
   const ref = { ...ticket };
   if (assigneeUserId) {
     await notify(app, tx, { kind: "ticket_assigned", organizationId: ticket.organizationId, userIds: [assigneeUserId], ticket: ref, detail: {} });
+    // 규칙으로 바로 배정된 티켓도 채널에는 새 요청으로 알린다(사람에게는 배정 알림만 간다).
+    await dispatchChannels(app, tx, { kind: "ticket_created", organizationId: ticket.organizationId, ticket: ref, detail: {} });
   } else {
     const team = await teamMemberIds(tx, teamId);
     const ids = team.length ? team : await adminIds(tx, ticket.organizationId);

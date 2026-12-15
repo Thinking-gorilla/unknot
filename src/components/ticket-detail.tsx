@@ -516,6 +516,8 @@ export function Composer(props: {
   limits: UploadLimits | null;
   people?: Mentionable[];
   allowDraft?: boolean;
+  /** 담당자 화면: 공개 답변에 답변 템플릿을 골라 넣는다(F-28). */
+  templates?: boolean;
   submitText?: string;
   notice?: ReactNode;
   onSent(ticket: BaseDetail | null, text: string): void;
@@ -622,6 +624,12 @@ export function Composer(props: {
           />
         ) : null}
         {error ? <InlineNotification kind="error" lowContrast title={error} role="alert" onCloseButtonClick={() => setError("")} /> : null}
+        {props.templates && !internal ? (
+          <TemplatePicker
+            ticketId={props.ticketId}
+            onInsert={(text) => setBody((current) => (current.trim() ? `${current.replace(/\s+$/, "")}\n\n${text}` : text))}
+          />
+        ) : null}
         <TextArea
           id={`composer-${props.ticketId}`}
           labelText={internal ? "내부 메모" : "답변"}
@@ -669,6 +677,72 @@ export function Composer(props: {
           ) : null}
         </div>
       </Stack>
+    </div>
+  );
+}
+
+type TemplateItem = { id: string; scope: "shared" | "personal"; name: string; body: string };
+
+/**
+ * 답변 템플릿 고르기(F-28, SCR-50). 고르면 서버가 그 티켓의 값으로 채운 본문을 작성 칸에 넣는다.
+ * 보내지는 않는다. 채우지 못한 항목은 알려 주고 담당자가 직접 고치게 한다.
+ */
+function TemplatePicker({ ticketId, onInsert }: { ticketId: string; onInsert(text: string): void }) {
+  const [items, setItems] = useState<TemplateItem[] | null>(null);
+  const [unresolved, setUnresolved] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  // 고른 뒤 찾기 칸을 비우려고 다시 그린다.
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    let live = true;
+    api<{ items: TemplateItem[] }>("GET", "/reply-templates", { redirectOnAuth: false }).then(
+      (page) => live && setItems(page.items),
+      (failure) => live && setError(failureLine(failure)),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  async function pick(item: TemplateItem | null | undefined) {
+    if (!item) return;
+    setError("");
+    try {
+      const filled = await api<{ body: string; unresolved: string[] }>("POST", `/tickets/${ticketId}/reply-templates/${item.id}/render`);
+      onInsert(filled.body);
+      setUnresolved(filled.unresolved);
+      setRound((n) => n + 1);
+    } catch (failure) {
+      setError(failureLine(failure));
+    }
+  }
+
+  return (
+    <div>
+      <ComboBox<TemplateItem>
+        key={round}
+        id={`template-${ticketId}`}
+        titleText="답변 템플릿"
+        helperText={items && !items.length ? "저장한 템플릿이 없습니다. 답변 템플릿 화면에서 만들 수 있습니다." : "고르면 이 티켓의 값으로 채워 작성 칸에 넣습니다. 쓴 글이 있으면 뒤에 붙습니다."}
+        placeholder={items ? "이름으로 찾기" : "불러오는 중"}
+        items={items ?? []}
+        disabled={!items?.length}
+        itemToString={(item) => (item ? `${item.scope === "shared" ? "[공용]" : "[개인]"} ${item.name}` : "")}
+        selectedItem={null}
+        shouldFilterItem={({ item, inputValue }) => !inputValue || item.name.toLowerCase().includes(inputValue.toLowerCase())}
+        onChange={({ selectedItem }) => void pick(selectedItem)}
+      />
+      {unresolved.length ? (
+        <InlineNotification
+          className="mt-2"
+          kind="warning"
+          lowContrast
+          title={`채워지지 않은 항목: ${unresolved.join(", ")}`}
+          subtitle="보내기 전에 {{ }} 부분을 직접 고쳐 주세요."
+          onCloseButtonClick={() => setUnresolved([])}
+        />
+      ) : null}
+      {error ? <InlineNotification className="mt-2" kind="error" lowContrast title={error} role="alert" onCloseButtonClick={() => setError("")} /> : null}
     </div>
   );
 }

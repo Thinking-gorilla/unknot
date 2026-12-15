@@ -16,6 +16,8 @@ export const GITHUB_RETRY = { retryLimit: 5, retryDelay: 60, retryBackoff: true 
 export const TRIAGE_QUEUE = "triage.run";
 export const TRIAGE_RETRY = { retryLimit: 3, retryDelay: 30, retryBackoff: true } as const;
 export const MAIL_RETRY = { retryLimit: 5, retryDelay: 60, retryBackoff: true } as const;
+export const CHANNEL_QUEUE = "channel.deliver";
+export const CHANNEL_RETRY = { retryLimit: 5, retryDelay: 60, retryBackoff: true } as const;
 
 export type RetryPolicy = { retryLimit: number; retryDelay: number; retryBackoff: boolean };
 export type SendOptions = { startAfter?: number; retry?: RetryPolicy };

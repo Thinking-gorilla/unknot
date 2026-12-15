@@ -1,5 +1,6 @@
 import { createApp, type App } from "@/server/app";
 import { readEnv } from "@/server/env";
+import { urlShape, type Outbound, type PostResult } from "@/server/integrations/outbound";
 import type { Storage } from "@/server/integrations/storage";
 import { APP_URL, openTestDb, TEST_SECRET, TEST_URL } from "./db";
 
@@ -25,17 +26,39 @@ export function memoryStorage() {
   return { storage, files };
 }
 
+export type SentRequest = { url: string; body: string; headers: Record<string, string> };
+
+/** 요청을 기록만 하는 외부 수신처. 호스트가 internal.test 면 내부망으로 풀린 것처럼 거절한다. */
+export function recordingOutbound() {
+  const sent: SentRequest[] = [];
+  const state: { reply: PostResult } = { reply: { ok: true, status: 200 } };
+  const outbound: Outbound = {
+    check: async (url) => {
+      const shape = urlShape(url);
+      if (shape !== "ok") return shape;
+      return new URL(url).hostname === "internal.test" ? "not_allowed" : "ok";
+    },
+    post: async (url, body, headers) => {
+      sent.push({ url, body, headers });
+      return state.reply;
+    },
+  };
+  return { outbound, sent, state };
+}
+
 /** 시험 앱. DB와 인증·큐는 진짜를 쓰고, 저장소·봇 방지·시계만 바꾼다. 라우트가 쓰는 전역 앱 자리에 넣는다. */
 export function createTestApp() {
   const { db, pool, close } = openTestDb();
   const memory = memoryStorage();
   const clock = { offset: 0 };
+  const channel = recordingOutbound();
   const app: App = createApp({
     db,
     pool,
     env: readEnv({ ...process.env, DATABASE_URL: TEST_URL, AUTH_SECRET: TEST_SECRET, APP_URL } as NodeJS.ProcessEnv),
     storage: memory.storage,
     botCheck: { siteKey: "test-site-key", verify: async (token) => token === "human" },
+    outbound: channel.outbound,
     now: () => new Date(Date.now() + clock.offset),
   });
   (globalThis as unknown as { __unknotApp?: App }).__unknotApp = app;
@@ -43,6 +66,8 @@ export function createTestApp() {
     app,
     db,
     files: memory.files,
+    /** 외부 알림 채널로 나간 요청과 다음 응답. */
+    channel,
     /** 시계를 앞으로 돌린다. */
     advance: (ms: number) => void (clock.offset += ms),
     close: async () => {

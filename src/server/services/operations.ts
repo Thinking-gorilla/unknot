@@ -17,6 +17,7 @@ import { fail } from "../http/errors";
 import { uuid } from "../http/input";
 import { WORKER_STALE_MS } from "../health";
 import { audit } from "./audit";
+import { channelHealth } from "./channels";
 import { heldInbound } from "./inbound-mail";
 import { iso } from "./paging";
 import { ticketNumber } from "./tickets";
@@ -94,6 +95,7 @@ export async function operationsOverview(app: App, actor: Actor) {
 
   return {
     worker,
+    channels: await channelHealth(app, org),
     mail: {
       failed: mailCount.n,
       items: mailRows.map((m) => ({ id: m.publicId, kind: m.kind, toEmail: m.toEmail, attempts: m.attempts, lastError: m.lastError, createdAt: iso(m.createdAt) })),

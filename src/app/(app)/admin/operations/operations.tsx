@@ -9,6 +9,7 @@ import { api, ApiFailure, dateTime, failureText, HOLD_REASON_NAMES, MAIL_KIND_NA
 
 type Overview = {
   worker: { lastSeenAt: string | null; healthy: boolean };
+  channels?: { failed24h: number; disabled: { id: string; name: string; autoDisabledAt: string; lastError: string | null }[] };
   mail: { failed: number; items: { id: string; kind: string; toEmail: string; attempts: number; lastError: string | null; createdAt: string }[] };
   transfers: {
     attention: number;
@@ -92,6 +93,7 @@ export function Operations() {
   if (!data) return error ? <InlineNotification kind="error" lowContrast hideCloseButton title={error} role="alert" /> : <SkeletonText paragraph lineCount={8} />;
   const { worker, mail, transfers, webhooks, triage, permissions } = data;
   const inbound = data.inboundMail ?? { held: 0, items: [] };
+  const channels = data.channels ?? { failed24h: 0, disabled: [] };
 
   return (
     <div className="flex flex-col gap-8">
@@ -113,6 +115,7 @@ export function Operations() {
         <Summary title="수신 메일 보류" value={inbound.held} ok={inbound.held === 0} note="검토해 다시 처리할 메일" />
         <Summary title="웹훅 실패" value={webhooks.failed} ok={webhooks.failed === 0} />
         <Summary title="AI 추천 실패" value={triage.failed24h} ok={triage.failed24h === 0} note="최근 24시간" />
+        <Summary title="알림 채널 실패" value={channels.failed24h} ok={channels.failed24h === 0 && channels.disabled.length === 0} note={channels.disabled.length ? `자동으로 꺼진 채널 ${channels.disabled.length}개` : "최근 24시간"} />
       </div>
       {!worker.healthy ? (
         <InlineNotification
@@ -262,6 +265,34 @@ export function Operations() {
             ))}
           </TableBody>
         </Table>
+      </Section>
+
+      <Section title="자동으로 꺼진 알림 채널" count={channels.disabled.length} empty="자동으로 꺼진 알림 채널이 없습니다.">
+        <Table size="md" aria-label="자동으로 꺼진 알림 채널">
+          <TableHead>
+            <TableRow>
+              <TableHeader>채널</TableHeader>
+              <TableHeader>꺼진 시각</TableHeader>
+              <TableHeader>마지막 오류</TableHeader>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {channels.disabled.map((row) => (
+              <TableRow key={row.id}>
+                <TableCell>{row.name}</TableCell>
+                <TableCell className="whitespace-nowrap">{dateTime(row.autoDisabledAt)}</TableCell>
+                <TableCell className="break-words">{row.lastError ?? "—"}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <p className="mt-2 text-xs text-[#525252]">
+          보내기가 10번 이어서 실패해 껐습니다. 받는 주소를 확인하고{" "}
+          <Link className="cds--link" href="/admin/settings?tab=channels">
+            운영 설정 › 알림 채널
+          </Link>
+          에서 시험 발송으로 확인한 뒤 다시 켜 주세요.
+        </p>
       </Section>
 
       <Section title="웹훅 처리 실패" count={webhooks.failed} empty="처리에 실패한 웹훅이 없습니다.">

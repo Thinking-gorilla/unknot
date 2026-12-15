@@ -31,10 +31,12 @@ const EVERYONE = ["admin", "agent", "member", "customer", "customer_admin"];
 /** group 이 있으면 위쪽 메뉴에서 그 이름의 펼침 메뉴로 묶는다. 직원 메뉴가 한 줄에 넘치지 않게 한다. */
 const NAV: { href: string; label: string; roles: string[]; group?: { label: string; roles: string[] } }[] = [
   { href: "/ops/dashboard", label: "운영 현황", roles: STAFF },
+  { href: "/ops/reports", label: "리포트", roles: STAFF },
   { href: "/ops/tickets", label: "티켓", roles: STAFF },
   { href: "/ops/projects", label: "프로젝트", roles: STAFF },
   { href: "/ops/problems", label: "문제 관리", roles: STAFF },
   { href: "/ops/knowledge", label: "지식 문서", roles: STAFF },
+  { href: "/ops/reply-templates", label: "답변 템플릿", roles: STAFF },
   { href: "/portal/tickets", label: "내 티켓", roles: EVERYONE, group: { label: "내 요청", roles: STAFF } },
   { href: "/portal/tickets/new", label: "요청 등록", roles: EVERYONE, group: { label: "내 요청", roles: STAFF } },
   { href: "/portal/faq", label: "자주 묻는 질문", roles: ["member", "customer", "customer_admin"] },

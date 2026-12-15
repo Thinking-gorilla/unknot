@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { App } from "../app";
 import {
   checkRuns,
@@ -8,6 +8,7 @@ import {
   githubRepositories,
   githubTransfers,
   projectItems,
+  projectRepositories,
   projects,
   pullRequestLinks,
   ticketEvents,
@@ -18,6 +19,7 @@ import {
 import { GitHubError } from "../integrations/github";
 import { GITHUB_PROJECT_ITEM_QUEUE } from "../integrations/queue";
 import type { Db } from "./accounts";
+import { dispatchChannels } from "./channels";
 import { repoOwners } from "./development";
 import { notify } from "./notify";
 import { iso } from "./paging";
@@ -186,6 +188,7 @@ async function saveRecord(app: App, repo: Repo, values: NewRecord, ticketIds: nu
  */
 async function notifyOwners(app: App, tx: Db, repo: Repo, row: Record_) {
   if (!row.isProduction || (row.kind !== "deployment" && row.kind !== "rollback")) return;
+  await notifyChannels(app, tx, repo, row);
   const owners = await repoOwners(tx, repo.id);
   if (!owners.length) return;
   // 받는 사람마다 처음 찾은 연결의 프로젝트·이름표로 보낸다. 같은 연결끼리 묶어 한 번에 보낸다.
@@ -214,6 +217,36 @@ async function notifyOwners(app: App, tx: Db, repo: Repo, row: Record_) {
       },
     });
   }
+}
+
+/**
+ * 외부 알림 채널(코드·상태 정의서 20.3): 저장소 담당자가 없어도 보낸다. 기록마다 채널에 한 번이다.
+ * 프로젝트로 거르는 채널은 그 저장소를 쓰는 프로젝트일 때만 받는다.
+ */
+async function notifyChannels(app: App, tx: Db, repo: Repo, row: Record_) {
+  const links = await tx
+    .select({ projectId: projects.id, projectPublicId: projects.publicId, projectName: projects.name, label: projectRepositories.label })
+    .from(projectRepositories)
+    .innerJoin(projects, eq(projects.id, projectRepositories.projectId))
+    .where(and(eq(projectRepositories.repositoryId, repo.id), isNull(projectRepositories.removedAt)))
+    .orderBy(asc(projectRepositories.id));
+  if (!links.length) return;
+  await dispatchChannels(app, tx, {
+    kind: "repository_deployment",
+    organizationId: repo.organizationId,
+    projectIds: links.map((l) => l.projectId),
+    dedupeKey: `repository_deployment:${row.publicId}`,
+    detail: {
+      projectId: links[0].projectPublicId,
+      projectName: links[0].projectName,
+      label: links[0].label,
+      fullName: repo.fullName,
+      environment: row.environment,
+      version: row.releaseVersion,
+      result: row.result,
+      kind: row.kind,
+    },
+  });
 }
 
 /** 워커: 배포 계열 웹훅 하나를 처리한다. 반환값은 처리 결과. */

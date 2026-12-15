@@ -3,6 +3,7 @@ import type { App } from "../app";
 import type { Actor } from "../auth/actor";
 import { mailDeliveries, notifications, notificationSettings, tickets, users, type NotificationKind } from "../db/schema";
 import type { Db } from "./accounts";
+import { dispatchChannels } from "./channels";
 import { ticketScope } from "./scope";
 
 /** 직원이 메일을 끌 수 있는 알림(코드·상태 정의서 9.5). 나머지는 고객 안내라 끌 수 없다. */
@@ -91,6 +92,8 @@ export async function notify(app: App, tx: Db, notice: Notice) {
   if (notice.replyEmail && notice.ticket && !STAFF_KINDS.includes(notice.kind)) {
     await queueTicketMail(app, tx, notice, notice.replyEmail, { ...detail, audience: "guest" });
   }
+  // 외부 알림 채널(코드·상태 정의서 20.3). 저장소 배포는 기록마다 한 번만 보내야 해서 부르는 쪽이 직접 보낸다.
+  if (notice.kind !== "repository_deployment") await dispatchChannels(app, tx, notice);
 }
 
 async function queueTicketMail(app: App, tx: Db, notice: Notice, toEmail: string, detail: Record<string, unknown>) {

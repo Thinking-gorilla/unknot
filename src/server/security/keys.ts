@@ -38,6 +38,28 @@ export function openCursor<T>(secret: string, cursor: string): T | null {
   }
 }
 
+/**
+ * DB에 두는 비밀 값(외부 알림 채널의 주소·서명 비밀값)을 암호화한다. 용도마다 다른 키를 뽑는다.
+ * AUTH_SECRET 을 바꾸면 열 수 없다.
+ */
+export function sealSecret(secret: string, purpose: string, plain: string) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", Buffer.from(hkdfSync("sha256", secret, "", purpose, 32)), iv);
+  const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
+}
+
+export function openSecret(secret: string, purpose: string, sealed: string): string | null {
+  try {
+    const raw = Buffer.from(sealed, "base64url");
+    const decipher = createDecipheriv("aes-256-gcm", Buffer.from(hkdfSync("sha256", secret, "", purpose, 32)), raw.subarray(0, 12));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
+}
+
 /** 발신지: IPv4는 주소 하나, IPv6는 앞 64비트를 한 발신지로 본다. */
 export function normalizeSource(ip: string | null | undefined) {
   const value = (ip ?? "").trim().replace(/^::ffff:/i, "");

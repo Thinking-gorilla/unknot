@@ -214,6 +214,7 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
                 limits={options?.limits ?? null}
                 people={staff.people}
                 allowDraft
+                templates
                 notice={ticket.status === "closed" ? <p className="text-sm text-[#525252]">종료된 티켓에는 내부 메모만 남길 수 있습니다.</p> : null}
                 onSent={(next, text) => void run(async () => (next as OpsDetail | null) ?? undefined, text || undefined)}
               />

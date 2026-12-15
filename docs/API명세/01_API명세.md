@@ -723,6 +723,11 @@ M1에서 상세에 `queue: { "oldestWaitingSeconds": 12, "failed": 0 }`을 더�
 | 26 | 한 티켓을 저장소마다 이관하고 운영 반영은 저장소마다 확인한다. QA는 티켓 전체에 하나다 (v0.26, 사용자 결정: 2단계까지) | 코드·상태 정의서 19.3·19.4 | QA도 저장소마다 받으려면 `qa_results`에 저장소를 더한다 |
 | 27 | 저장소 담당자에게 운영 배포·롤백의 성공과 실패를 모두 알린다(사용자 결정). 테스트 환경 배포는 알리지 않는다 (v0.26) | 코드·상태 정의서 19.6 | 테스트 환경도 보내려면 조건만 넓힌다 |
 | 28 | **[가정]** `repository_assigned`·`repository_deployment`는 티켓이 없는 알림이라 앱 안 알림으로만 보내고 메일은 보내지 않는다(`task_assigned`와 같다). 한 사람이 같은 저장소의 담당을 여러 프로젝트에서 맡아도 사건마다 한 번만 받는다 (v0.26) | 코드·상태 정의서 19.6 | 메일도 보내려면 알림 메일 서식에 저장소 알림을 더한다 |
+| 29 | **[가정]** 리포트는 관리자·담당자가 자기 티켓 조회 범위로 본다. 고객사에 보내는 리포트와 토큰·MCP·CLI 접근은 넣지 않는다. 시간 값은 달력 시간(분)이고 업무시간 기준은 SLA 준수율로 본다 (v0.27) | 24.1, 코드·상태 정의서 20.1 | 고객사 리포트는 고객사 관리자용 화면과 권한을 따로 설계한다 |
+| 30 | **[가정]** 재오픈율은 기간에 해결된 티켓 가운데 한 번이라도 다시 열린 적이 있는 티켓의 비율이다(`reopen_count > 0`). 추이는 62일까지 일별, 넘으면 주별이다 (v0.27) | 코드·상태 정의서 20.1 | 재오픈 시각 기준으로 바꾸려면 `ticket_events`의 상태 변경을 센다 |
+| 31 | **[가정]** 공용 답변 템플릿은 관리자만 만들고 고친다. 담당자는 개인 템플릿을 쓴다. 채움 항목은 여섯 가지다 (v0.27) | 24.2, 코드·상태 정의서 20.2 | 담당자도 공용을 고치게 하려면 권한 검사만 넓힌다 |
+| 32 | **[가정]** 외부 알림 채널은 Slack 호환 웹훅과 서명한 JSON 두 형식이다. 팀이 함께 봐야 하는 여덟 종류만 보내고 개인 알림은 보내지 않는다. 고객사 이름·연락처·본문은 보내지 않는다 (v0.27) | 24.3, 코드·상태 정의서 20.3 | 종류를 늘리려면 `CHANNEL_EVENTS`와 제약을 함께 바꾼다 |
+| 33 | **[가정]** 채널은 연속 10회 실패하면 자동으로 끄고, 발송 기록은 30일 보존한다. 조직마다 20개까지다 (v0.27) | 코드·상태 정의서 20.3·20.4 | 값만 바꾼다 |
 
 ### 9.2 구현 전에 확인할 것
 
@@ -1785,3 +1790,93 @@ tasks: [{ id, projectId, title, status, assignee, dueDate, linkedAt }], hiddenTa
 - prod 계획에 `fromStage: {id, version}`을 보내면 stage 범위를 기준으로 보존한다. 범위가 다르면 `promotionReason`이 필요하다.
 - `GET /releases/{releaseId}`는 연결 가능한 GitHub 배포 기록과 해당 환경의 마지막 성공 기록을 반환한다. `POST /releases/{releaseId}`는 `expectedVersion`과 함께 `check`, `qa`, `deployment`, `merge_back` 동작을 받는다.
 - `GET /projects/{projectId}/release-groups`는 그룹별 저장소의 stage·prod 배포 상태를 반환한다.
+
+## 24. 서비스 리포트, 답변 템플릿, 외부 알림 채널 (v0.27, 2026-12-14)
+
+테이블은 [테이블 정의서](../DB설계서/02_테이블정의서.md) 20장, 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 20장이다. 이 장의 경로는 모두 세션 전용이고 토큰으로 부를 수 없다.
+
+### 24.1 서비스 리포트 (SCR-49)
+
+| 요청 | 권한 | 입력 | 성공 |
+|---|---|---|---|
+| `GET /reports/service` | 관리자, 담당자 | `from`, `to`(`YYYY-MM-DD`), `team`, `customer`, `type`(쉼표로 여러 값), `groupBy`(`team`·`assignee`·`customer`·`type`·`priority`·`channel`, 기본 `team`) | 200 · 리포트 |
+| `GET /reports/service/export` | 같음 | 같음 | 200 · `text/csv`. 묶어 보기 표 |
+
+```json
+{
+  "computedAt": "2026-12-14T05:00:00.000Z",
+  "timezone": "Asia/Seoul",
+  "period": { "from": "2026-11-15", "to": "2026-12-14", "days": 30 },
+  "totals": { "created": 120, "resolved": 104, "reopened": 6, "reopenRate": 0.058 },
+  "firstResponse": { "count": 110, "medianMinutes": 42, "averageMinutes": 95, "p90Minutes": 240 },
+  "resolution": { "count": 104, "medianMinutes": 1310, "averageMinutes": 2890, "p90Minutes": 7200, "averageWaitingMinutes": 310 },
+  "sla": {
+    "response": { "decided": 108, "met": 99, "rate": 0.917 },
+    "resolution": { "decided": 101, "met": 88, "rate": 0.871 }
+  },
+  "devLeadTime": { "count": 18, "medianMinutes": 4320 },
+  "trend": { "bucket": "day", "items": [{ "start": "2026-11-15", "created": 4, "resolved": 3 }] },
+  "groupBy": "team",
+  "groups": [
+    { "key": "…팀 ID", "name": "지원팀", "created": 80, "resolved": 71, "firstResponseMedianMinutes": 38, "resolutionMedianMinutes": 1200, "slaDecided": 150, "slaMet": 138, "slaRate": 0.92 }
+  ]
+}
+```
+
+- 날짜는 조직 시간대 기준이고 양쪽을 포함한다. `from`이 `to`보다 늦거나 기간이 366일을 넘으면 422 `to`/`NOT_ALLOWED`, 날짜 모양이 틀리면 422 `INVALID_FORMAT`.
+- 분모가 0인 비율과 시간 값은 `null`이다.
+- `groups`의 `key`는 팀·담당자·고객사면 공개 ID, 나머지는 코드 값이다. 값이 없는 묶음은 `key: null`, `name: null`이다. 접수가 많은 순으로 준다.
+- `slaDecided`·`slaMet`은 첫 응답과 해결 기한을 합친 수다.
+- 고객, 고객사 관리자, 직원 요청자는 403 `ACTION_NOT_ALLOWED`.
+
+### 24.2 답변 템플릿 (SCR-50, 답변 작성)
+
+| 요청 | 권한 | 입력 | 성공 |
+|---|---|---|---|
+| `GET /reply-templates?archived=` | 관리자, 담당자 | `archived`(기본 false. true면 보관한 것도) | 200 · `{ items: [템플릿], limits: { shared, personal, name, body }, variables: ["요청자", …], canManageShared }` 공용 먼저, 그다음 이름 순 |
+| `POST /reply-templates` | 공용은 관리자, 개인은 관리자·담당자 | `scope`, `name`, `body` | 201 · 템플릿 |
+| `PATCH /reply-templates/{id}` | 공용은 관리자, 개인은 주인 | `expectedVersion`, `name`, `body` | 200 · 템플릿 |
+| `POST /reply-templates/{id}/archive` | 같음 | — | 200 · 템플릿 |
+| `POST /reply-templates/{id}/restore` | 같음 | — | 200 · 템플릿 |
+| `POST /tickets/{ticketId}/reply-templates/{id}/render` | 그 티켓을 볼 수 있는 관리자·담당자 | — | 200 · `{ body, unresolved: ["요청자"] }` |
+
+```json
+{ "id": "…", "scope": "shared", "name": "접수 안내", "body": "{{요청자}}님, 안녕하세요. …",
+  "version": 3, "updatedBy": { "name": "관리자" }, "updatedAt": "…", "archivedAt": null, "can": ["edit", "archive"] }
+```
+
+- 다른 사람의 개인 템플릿은 목록에 없고, ID로 불러도 404 `RESOURCE_NOT_FOUND`다.
+- `render`는 저장하지 않는다. 답변은 기존 `POST /tickets/{id}/messages`로 담당자가 보낸다.
+- 오류: 코드·상태 정의서 20.2.
+
+### 24.3 외부 알림 채널 (SCR-31 운영 설정)
+
+모두 관리자 전용이다. ★는 최근 재인증이 필요하다.
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /admin/notification-channels` | — | 200 · `{ items: [채널], events: [보낼 수 있는 종류], limit: 20 }` 보관하지 않은 것, 이름 순 |
+| `POST /admin/notification-channels` ★ | `name`, `format`, `url`, `events`, `teamId`(선택), `projectId`(선택) | 201 · 채널. `json` 형식이면 `secret`을 이번 한 번만 준다 |
+| `PATCH /admin/notification-channels/{id}` (★ `url`을 보낼 때) | `expectedVersion`, `name`, `url`, `events`, `teamId`, `projectId`, `isActive` | 200 · 채널. `isActive: true`면 연속 실패 횟수와 자동 끔 표시를 지운다 |
+| `POST /admin/notification-channels/{id}/rotate-secret` ★ | — | 200 · `{ secret }` (`json` 형식만) |
+| `POST /admin/notification-channels/{id}/test` | — | 202 · `{ deliveryId }` |
+| `POST /admin/notification-channels/{id}/archive` | — | 200 · 채널 |
+| `GET /admin/notification-channels/{id}/deliveries` | `limit`(기본 20, 최대 50) | 200 · `{ items: [{ id, kind, ticket: { id, number } \| null, status, attempts, lastError, createdAt, sentAt }] }` 최근 것부터 |
+
+```json
+{ "id": "…", "name": "지원팀 알림", "format": "slack", "urlHost": "hooks.slack.com",
+  "events": ["sla_breached", "transfer_failed"], "team": { "id": "…", "name": "지원팀" }, "project": null,
+  "isActive": true, "autoDisabledAt": null, "consecutiveFailures": 0,
+  "lastSentAt": "…", "lastFailedAt": null, "lastError": null, "version": 2, "archivedAt": null }
+```
+
+- 주소(`url`)와 비밀값은 어떤 응답에도 다시 나오지 않는다. 고치려면 새 값을 넣는다.
+- 주소 검사에 걸리면 422 `url`/`NOT_ALLOWED`(https가 아님, IP 주소, 내부망으로 풀림) 또는 `url`/`INVALID_FORMAT`.
+- 운영 점검(`GET /admin/operations`, 16.2)에 `channels: { failed24h, disabled: [{ id, name, autoDisabledAt, lastError }] }`를 더한다.
+
+### 24.4 워커 작업
+
+| 큐 | 하는 일 | 재시도 |
+|---|---|---|
+| `channel.deliver` | 발송 기록 한 건을 채널 주소로 보낸다. 성공하면 `sent`, 끝내 실패하면 `failed`와 연속 실패 +1 | 5회, 60초부터 늘어남 |
+| 기존 정리 작업 | 30일 지난 `channel_deliveries` 삭제 | — |
