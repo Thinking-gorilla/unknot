@@ -1,6 +1,6 @@
 // unknot 사용자 매뉴얼 페이지 생성기.
 // 사용: node docs/사용자매뉴얼/_src/build.mjs
-// 내용은 lessons.mjs, 시작·개요 페이지는 pages.mjs 에 있다. 이 파일은 공통 틀만 만든다.
+// 강의 목록은 lessons.mjs, 시작·개요 페이지는 pages.mjs 에 있다. 이 파일은 공통 틀만 만든다.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,9 +23,12 @@ ${s.done ? `<p class="done"><span>${s.done}</span></p>` : ""}
 </section>`,
     )
     .join("\n");
+  const heading = L.who
+    ? `<p class="eyebrow">${L.no}장 · ${L.who}</p>
+<h1>${L.title}</h1>`
+    : `<h1>${L.no}장. ${L.title}</h1>`;
   const body = `
-<p class="eyebrow">${L.no}장 · ${L.who}</p>
-<h1>${L.title}</h1>
+${heading}
 <p class="lead">${L.lead}</p>
 <div class="badges">${L.roles.map((r) => `<span class="badge person">${r}</span>`).join("")}<span class="badge">걸리는 시간 ${L.time}</span></div>
 

@@ -1,6 +1,7 @@
-// 강의 10장의 내용. 캡처 번호(①②③)와 points 순서가 맞아야 한다.
+// 강의 1~3장과 전체 목차. 캡처 번호(①②③)와 points 순서가 맞아야 한다.
 import { shot, points, S } from "./helpers.mjs";
 import { STAFF_LESSONS } from "./lessons-staff.mjs";
+import { RECENT_LESSONS } from "./lessons-recent.mjs";
 
 export const LESSONS = [
   // ───────────────────────── 1장 ─────────────────────────
@@ -20,8 +21,8 @@ export const LESSONS = [
     steps: [
       {
         title: "로그인하기",
-        intro: "브라우저에서 회사가 알려 준 unknot 주소를 열면 로그인 화면이 나옵니다.",
-        body: `${shot("login", "로그인 화면", "로그인 화면", "narrow")}
+        intro: "회사에서 받은 unknot 주소를 열면 로그인 양식 위에 파란 리본 로고가 보입니다.",
+        body: `${shot("login", "로그인 화면 예시", "로그인 화면 · 로고 적용 전 캡처", "narrow")}
 ${points([
   "<b>이메일</b>: 초대받은 메일 주소를 그대로 적습니다.",
   "<b>비밀번호</b>: 오른쪽 눈 모양을 누르면 입력한 글자를 확인할 수 있습니다.",
@@ -42,8 +43,8 @@ ${points([
       },
       {
         title: "화면 맨 위 줄 읽기",
-        intro: "어느 화면에 있든 맨 위 줄은 같습니다. 왼쪽은 이동 메뉴, 오른쪽은 내 정보와 알림입니다.",
-        body: `${shot("header-menu", "고객의 위쪽 메뉴", "고객에게 보이는 메뉴", "mid")}
+        intro: "왼쪽 위의 unknot 로고를 누르면 역할에 맞는 첫 화면으로 돌아갑니다. 로고 옆에는 이동 메뉴가 있고, 오른쪽에는 내 정보와 알림이 있습니다.",
+        body: `${shot("header-menu", "고객의 위쪽 메뉴 예시", "고객에게 보이는 메뉴 · 로고 적용 전 캡처", "mid")}
 ${points(["<b>메뉴</b>: 고객은 <b>내 티켓</b>, <b>요청 등록</b>, <b>자주 묻는 질문</b> 세 가지를 봅니다. 담당자와 관리자는 운영 현황, 티켓, 프로젝트 같은 업무 메뉴가 있고, 내가 직접 요청을 낼 때는 <b>내 요청</b> 메뉴를 씁니다."])}
 ${shot("header-tools", "위쪽 오른편 도구", "오른쪽 도구 모음", "narrow")}
 ${points([
@@ -231,4 +232,5 @@ ${points([
     checks: [`티켓이 ${S.wait}일 때 일을 다시 움직이게 하려면 누가 무엇을 해야 하나요?`, "해결 안내를 받았는데 문제가 그대로면 어떤 버튼을 누르나요?", "동료도 이 티켓 소식을 받게 하려면 어디에 넣나요?"],
   },
   ...STAFF_LESSONS,
+  ...RECENT_LESSONS,
 ];

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>15. 로컬 시험 환경으로 설정과 업무 흐름 연습하기 · unknot 사용 안내서</title>
+<link rel="stylesheet" href="../assets/manual.css">
+</head>
+<body>
+<header class="top"><div class="top-in"><a class="brand" href="../index.html"><img src="../images/unknot-logo.png" width="96" height="32" alt="unknot"> <span>사용 안내서</span></a><nav aria-label="매뉴얼 메뉴"><a href="../index.html">처음 화면</a><a href="../overview.html">시스템 개요</a><a href="../lessons/02-request.html">고객</a><a href="../lessons/04-dashboard.html">담당자</a><a href="../lessons/09-admin-people.html" aria-current="page">관리자</a><a href="../launch.html">도입·활용</a></nav></div></header>
+<main class="page">
+
+<h1>15장. 로컬 시험 환경으로 설정과 업무 흐름 연습하기</h1>
+<p class="lead">저장소의 스크립트로 웹, 워커, 데이터베이스, 메일 확인 화면, 첨부 저장소를 함께 시작합니다.</p>
+<div class="badges"><span class="badge person">개발자</span><span class="badge person">운영 담당자</span><span class="badge">걸리는 시간 10분</span></div>
+
+<div class="primer">
+  <div class="card"><h2>먼저 알아 두기</h2><p>이 장은 소스가 있는 컴퓨터에서 명령을 실행하는 사람을 위한 안내입니다. 시험용 계정과 예시 데이터를 써서 접수, 답변, 첨부, 메일을 연습할 수 있습니다. GitHub나 외부 알림을 시험할 때는 별도의 시험용 연동을 준비합니다.</p></div>
+  <div class="card"><h2>이럴 때 읽으세요</h2><ul class="clean"><li>팀원이 새 기능을 연습할 환경이 필요할 때</li><li>메일 발송이나 첨부 저장을 컴퓨터에서 먼저 확인할 때</li></ul>
+  <h3>준비할 것</h3><ul class="clean"><li>unknot 소스 저장소</li><li>실행 중인 Docker와 Docker Compose, 터미널의 curl</li></ul></div>
+</div>
+
+<ol class="toc"><li><a href="#s1">1. 시험 환경 시작하고 로그인하기</a></li><li><a href="#s2">2. 예시 티켓과 메일로 흐름 확인하기</a></li><li><a href="#s3">3. 상태 확인·종료·초기화하기</a></li></ol>
+
+<section class="step" id="s1">
+<div class="step-head"><span class="step-no">1</span><div><h2>시험 환경 시작하고 로그인하기</h2><p>터미널에서 unknot 소스 저장소의 최상위 폴더로 이동합니다.</p></div></div>
+<pre><code>./test-env.sh</code></pre>
+<p>처음 실행하면 이미지를 빌드합니다. <b>시험 환경이 준비되었습니다.</b>가 나오면 기본 주소 <code>http://localhost:18080/login</code>에서 시험 관리자 <code>admin@unknot.test</code>와 암호 <code>unknot-dev-password-1</code>로 로그인합니다. 이 계정은 로컬 시험에 사용합니다.</p>
+<p>포트가 이미 쓰이는 경우 <code>UNKNOT_TEST_PORT=18081 ./test-env.sh</code>처럼 다른 포트를 지정합니다. DB, Mailpit, 첨부 저장소의 포트는 각각 <code>UNKNOT_TEST_DB_PORT</code>, <code>UNKNOT_TEST_MAIL_PORT</code>, <code>UNKNOT_TEST_STORAGE_PORT</code>로 지정합니다. 자동으로 브라우저를 열지 않으려면 <code>UNKNOT_TEST_NO_BROWSER=1</code>을 붙입니다.</p>
+<p class="done"><span>시험 계정으로 로그인하고 티켓 목록을 엽니다.</span></p>
+</section>
+<section class="step" id="s2">
+<div class="step-head"><span class="step-no">2</span><div><h2>예시 티켓과 메일로 흐름 확인하기</h2><p>예시 데이터가 필요하면 시험 환경을 켠 상태에서 아래 명령을 실행합니다.</p></div></div>
+<pre><code>./test-env.sh demo</code></pre>
+<p><a href="02-request.html">고객 요청 등록</a>과 <a href="06-handle.html">담당자 답변</a>을 연습합니다. 메일은 기본 주소 <code>http://127.0.0.1:18025</code>의 Mailpit에서 확인합니다. 첨부를 넣은 티켓에서 파일을 다시 열어 저장과 다운로드를 확인할 수 있습니다.</p>
+
+</section>
+<section class="step" id="s3">
+<div class="step-head"><span class="step-no">3</span><div><h2>상태 확인·종료·초기화하기</h2><p>명령에 따라 시험 데이터 보존 여부가 달라집니다.</p></div></div>
+<div class="table-scroll" tabindex="0" role="region" aria-label="시험 환경 명령"><table class="simple">
+<thead><tr><th scope="col">명령</th><th scope="col">처리</th></tr></thead>
+<tbody>
+<tr><td><code>./test-env.sh status</code></td><td>서비스 상태를 확인합니다.</td></tr>
+<tr><td><code>./test-env.sh logs</code></td><td>웹과 워커 로그를 봅니다. <kbd>Ctrl</kbd>+<kbd>C</kbd>로 로그 보기를 끝냅니다.</td></tr>
+<tr><td><code>./test-env.sh stop</code></td><td>환경을 종료하고 시험 DB와 첨부를 보존합니다.</td></tr>
+<tr><td><code>./test-env.sh reset</code></td><td>확인 입력을 받고 시험 DB와 첨부를 지운 뒤 다시 시작합니다.</td></tr>
+</tbody>
+</table></div>
+
+</section>
+
+<h2>자주 하는 실수</h2>
+<div class="pairs"><div class="pair"><div class="bad"><small>이렇게 하면 곤란해요</small>오늘 만든 시험 데이터를 내일도 써야 하는데 reset을 실행한다.</div><div class="good"><small>이렇게 하세요</small>작업을 마칠 때는 stop을 쓰고, 초기 상태부터 연습할 때 reset을 선택합니다.</div></div><div class="pair"><div class="bad"><small>이렇게 하면 곤란해요</small>메일이 안 보일 때 주소만 다시 확인한다.</div><div class="good"><small>이렇게 하세요</small>Mailpit에서 수신함을 보고, 시험 서비스 상태와 워커 로그도 확인합니다.</div></div></div>
+
+<h2>스스로 확인해 보기</h2>
+<p class="muted">아래 질문에 바로 답할 수 있으면 이 장을 이해한 것입니다.</p>
+<ul class="checks"><li>웹과 메일 확인 화면의 기본 주소는 무엇인가요?</li><li>어떤 종료 명령을 쓰면 시험 데이터와 첨부가 보존되나요?</li></ul>
+
+<nav class="pager" aria-label="앞뒤 장"><a href="14-notification-channels.html"><small>이전 장</small>14. 외부 알림 채널 구성하고 발송 확인하기</a><a href="../index.html" style="text-align:right"><small>마지막 장입니다</small>처음 화면으로</a></nav>
+<footer class="foot">unknot 사용 안내서 · 화면은 연습용 예시 자료로 찍었습니다. 실제 회사·사람 이름과 관계없습니다.</footer>
+</main>
+<script src="../assets/manual.js"></script>
+</body>
+</html>

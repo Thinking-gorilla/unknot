@@ -17,6 +17,7 @@ import {
   SideNavMenuItem,
   SkipToContent,
 } from "@carbon/react";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { NotificationBell } from "@/components/notification-bell";
@@ -90,8 +91,16 @@ export function Shell({ viewer, children }: { viewer: ShellViewer; children: Rea
         {/* 헤더 안쪽을 본문과 같은 폭(max-w-7xl)과 좌우 여백으로 맞춘다. 아래 경계선은 화면 끝까지 둔다. */}
         <div className="relative mx-auto flex h-full w-full max-w-7xl items-center md:px-4">
           <HeaderMenuButton aria-label={drawer ? "메뉴 닫기" : "메뉴 열기"} aria-expanded={drawer} isActive={drawer} onClick={() => setDrawer((v) => !v)} />
-          <HeaderName href="/" prefix="" className="md:pl-4!">
-            unknot
+          <HeaderName href="/" prefix="" className="shrink-0 px-1.5 min-[360px]:px-2 sm:px-4">
+            <Image
+              src="/unknot-logo.png"
+              alt="unknot 홈"
+              width={108}
+              height={36}
+              sizes="(max-width: 359px) 64px, (max-width: 639px) 84px, 108px"
+              className="block h-auto w-16 min-[360px]:w-[84px] sm:w-[108px]"
+              loading="eager"
+            />
           </HeaderName>
           <HeaderNavigation aria-label="주 메뉴">
             {entries.map((entry) =>

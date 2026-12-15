@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="assets/manual.css">
 </head>
 <body>
-<header class="top"><div class="top-in"><a class="brand" href="index.html">unknot 사용 안내서</a><nav aria-label="매뉴얼 메뉴"><a href="index.html">처음 화면</a><a href="overview.html">시스템 개요</a><a href="lessons/02-request.html">고객</a><a href="lessons/04-dashboard.html">담당자</a><a href="lessons/09-admin-people.html">관리자</a><a href="launch.html" aria-current="page">도입·활용</a></nav></div></header>
+<header class="top"><div class="top-in"><a class="brand" href="index.html"><img src="images/unknot-logo.png" width="96" height="32" alt="unknot"> <span>사용 안내서</span></a><nav aria-label="매뉴얼 메뉴"><a href="index.html">처음 화면</a><a href="overview.html">시스템 개요</a><a href="lessons/02-request.html">고객</a><a href="lessons/04-dashboard.html">담당자</a><a href="lessons/09-admin-people.html">관리자</a><a href="launch.html" aria-current="page">도입·활용</a></nav></div></header>
 <main class="page">
 
 <h1>unknot 도입하고 활용하기</h1>
@@ -61,7 +61,7 @@
 <li><b>받는 메일</b>: 지원 메일 주소로 온 메일이 티켓이 되게 연결합니다. 메일 접수를 쓸 때만 필요합니다.</li>
 <li><b>첨부 파일 저장소</b>: 요청에 붙인 화면 캡처와 문서를 보관할 곳입니다.</li>
 <li><b>봇 방지</b>: 로그인 없이 쓰는 공개 양식에 ‘사람인지 확인’ 상자를 붙입니다.</li>
-<li><b>GitHub 연결</b>: 개발 이관을 쓸 때만 필요합니다. 연결할 조직과 저장소를 개발팀과 함께 정합니다.</li>
+<li><b>GitHub 연결</b>: 개발 이관을 쓸 때만 필요합니다. 연결할 조직과 저장소를 개발팀과 함께 정합니다. 저장소의 dev·stage·prod 브랜치와 배포 절차는 <a href="lessons/11-releases.html">11장 릴리스와 배포</a>를 따릅니다.</li>
 <li><b>백업과 복구</b>: 백업을 실제로 되살려 보는 시험까지 한 번 해 둡니다.</li>
 </ul>
 <p class="done"><span>관리 > 운영 점검에서 워커가 ‘정상’이고 실패 숫자가 모두 0이면 준비가 끝난 것입니다 (<a href="lessons/10-admin-policy.html">10장</a>).</span></p>
@@ -92,7 +92,7 @@
 <tbody>
 <tr><td>미배정 티켓이 오래 남는지</td><td>운영 현황의 미배정 수 (<a href="lessons/04-dashboard.html">4장</a>)</td><td>기본 배정 규칙이 빠졌거나 팀이 잘못 정해졌습니다.</td></tr>
 <tr><td>SLA 임박·초과가 얼마나 나오는지</td><td>운영 현황, 티켓 목록의 SLA 초과 바로 보기</td><td>기한이 실제보다 짧거나 영업시간이 맞지 않습니다.</td></tr>
-<tr><td>접수·해결 건수의 흐름</td><td>운영 현황의 오늘 접수·해결, 최근 7일 추이</td><td>접수가 해결보다 계속 많으면 사람이나 범위를 조정합니다.</td></tr>
+<tr><td>접수·해결 건수의 흐름</td><td>운영 현황의 오늘 접수·해결, <a href="lessons/12-reports.html">서비스 리포트</a>의 기간별 추이</td><td>접수가 해결보다 계속 많으면 사람이나 범위를 조정합니다.</td></tr>
 <tr><td>담당자에게 일이 몰리는지</td><td>운영 현황의 담당자별 보유 건수</td><td>배정 규칙이나 팀 구성을 나눕니다.</td></tr>
 <tr><td>투입시간을 적고 있는지</td><td>티켓 화면의 투입시간 (<a href="lessons/06-handle.html">6장</a>)</td><td>적지 않으면 실제 작업량을 알 수 없습니다. 담당자에게 다시 안내합니다.</td></tr>
 <tr><td>메일·이관 실패가 있는지</td><td>관리 > 운영 점검, 수신 기록</td><td>같은 실패가 반복되면 시스템 담당에게 알립니다.</td></tr>

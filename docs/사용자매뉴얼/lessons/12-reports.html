@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>12. 서비스 리포트로 기간별 성과 확인하기 · unknot 사용 안내서</title>
+<link rel="stylesheet" href="../assets/manual.css">
+</head>
+<body>
+<header class="top"><div class="top-in"><a class="brand" href="../index.html"><img src="../images/unknot-logo.png" width="96" height="32" alt="unknot"> <span>사용 안내서</span></a><nav aria-label="매뉴얼 메뉴"><a href="../index.html">처음 화면</a><a href="../overview.html">시스템 개요</a><a href="../lessons/02-request.html">고객</a><a href="../lessons/04-dashboard.html" aria-current="page">담당자</a><a href="../lessons/09-admin-people.html">관리자</a><a href="../launch.html">도입·활용</a></nav></div></header>
+<main class="page">
+
+<h1>12장. 서비스 리포트로 기간별 성과 확인하기</h1>
+<p class="lead">접수·해결 건수, 처리 시간, SLA 준수율을 기간별로 살펴보고 팀 회의에 쓸 표를 내려받습니다.</p>
+<div class="badges"><span class="badge person">담당자</span><span class="badge person">관리자</span><span class="badge">걸리는 시간 10분</span></div>
+
+<div class="primer">
+  <div class="card"><h2>먼저 알아 두기</h2><p><a href="04-dashboard.html">운영 현황</a>에서 당장 챙길 티켓을 찾습니다. <b>리포트</b>에서는 지난주나 지난달에 접수, 답변, 해결이 얼마나 이뤄졌는지 확인합니다. 리포트에는 내 계정에서 조회할 수 있는 티켓이 집계됩니다.</p></div>
+  <div class="card"><h2>이럴 때 읽으세요</h2><ul class="clean"><li>주간·월간 운영 회의를 준비할 때</li><li>어느 팀이나 유형에서 처리 시간이 길어졌는지 볼 때</li></ul>
+  <h3>준비할 것</h3><ul class="clean"><li>비교할 기간과 조직의 기준 시간대</li><li>필요한 팀·고객사·유형에 대한 티켓 조회 권한</li></ul></div>
+</div>
+
+<ol class="toc"><li><a href="#s1">1. 기간과 조회 범위 정하기</a></li><li><a href="#s2">2. 처리 시간과 SLA 준수율 함께 읽기</a></li><li><a href="#s3">3. 팀이나 유형별로 비교하고 파일 받기</a></li></ol>
+
+<section class="step" id="s1">
+<div class="step-head"><span class="step-no">1</span><div><h2>기간과 조회 범위 정하기</h2><p>위쪽 메뉴의 <b>리포트</b>를 엽니다.</p></div></div>
+<ol class="clean">
+<li>최근 7일·30일·90일을 고르거나 시작일과 끝일을 입력합니다. 두 날짜를 포함해 최대 366일까지 조회할 수 있습니다.</li>
+<li>필요하면 팀·고객사·유형을 고릅니다. 화면에 표시되는 기간과 조직 시간대를 확인합니다.</li>
+<li>접수 건수는 기간 중 접수된 티켓, 해결 건수는 기간 중 해결한 티켓으로 읽습니다. 지난달에 접수하고 이번 달에 해결한 건은 이번 달의 해결 건수에 들어갑니다.</li>
+</ol>
+<p class="done"><span>선택한 기간과 거르기에 맞춰 요약, 추이, 항목별 표가 바뀝니다.</span></p>
+</section>
+<section class="step" id="s2">
+<div class="step-head"><span class="step-no">2</span><div><h2>처리 시간과 SLA 준수율 함께 읽기</h2><p>리포트 상단의 건수와 시간, 아래 추이를 확인합니다.</p></div></div>
+<div class="table-scroll" tabindex="0" role="region" aria-label="리포트 지표"><table class="simple">
+<thead><tr><th scope="col">지표</th><th scope="col">읽는 방법</th></tr></thead>
+<tbody>
+<tr><td>첫 응답 · 해결 시간</td><td>접수에서 해당 사건까지의 달력 시간입니다. 중앙값은 가운데 값, P90은 약 90%가 그 안에 처리된 시간입니다.</td></tr>
+<tr><td>첫 응답 · 해결 SLA</td><td>두 준수율을 따로 봅니다. 기간 안에 준수 또는 초과로 판정된 건을 분모로 씁니다. 아직 판정되지 않은 건은 집계에서 빠집니다.</td></tr>
+<tr><td>재오픈율</td><td>기간 안에 해결한 티켓 중 다시 열린 이력이 있는 비율입니다.</td></tr>
+<tr><td>GitHub 이관 → 해결</td><td>연결된 티켓 가운데 이관에서 해결까지 걸린 시간의 중앙값입니다.</td></tr>
+</tbody>
+</table></div>
+<p>값이 <code>—</code>이면 집계할 기록이 없는 상태입니다. 추이는 62일까지 일별로, 그보다 길면 월요일에 시작하는 주 단위로 봅니다.</p>
+
+</section>
+<section class="step" id="s3">
+<div class="step-head"><span class="step-no">3</span><div><h2>팀이나 유형별로 비교하고 파일 받기</h2><p><b>묶어 보기</b>에서 비교할 기준을 고릅니다.</p></div></div>
+<ol class="clean">
+<li>팀, 담당자, 고객사, 유형, 우선순위, 접수 경로 중 하나를 고릅니다. 예를 들어 지난 30일을 팀별로 묶어 첫 응답 시간과 SLA 준수율을 봅니다.</li>
+<li>추이의 날짜별 수치가 필요하면 <b>표로 보기</b>를 엽니다.</li>
+<li><b>CSV 내려받기</b>를 누릅니다. 회의 자료에는 조회 기간, 시간대, 적용한 거르기와 묶기 기준을 함께 적습니다.</li>
+</ol>
+<p class="done"><span>현재 기간·거르기·묶기 기준으로 내보낸 CSV를 확인합니다.</span></p>
+</section>
+
+<h2>자주 하는 실수</h2>
+<div class="pairs"><div class="pair"><div class="bad"><small>이렇게 하면 곤란해요</small>보고서의 해결 시간을 업무시간 기준 SLA와 같은 수치로 해석한다.</div><div class="good"><small>이렇게 하세요</small>실제로 기다린 시간은 첫 응답·해결 시간, 고객과 약속한 시간의 준수 여부는 SLA 준수율을 봅니다.</div></div><div class="pair"><div class="bad"><small>이렇게 하면 곤란해요</small>집계 표의 <code>—</code>를 0%로 보고한다.</div><div class="good"><small>이렇게 하세요</small>해당 기간의 판정 건수와 거르기를 먼저 확인합니다.</div></div></div>
+
+<h2>스스로 확인해 보기</h2>
+<p class="muted">아래 질문에 바로 답할 수 있으면 이 장을 이해한 것입니다.</p>
+<ul class="checks"><li>팀별로 지난달 SLA를 보려면 어떤 기간과 묶기를 고르나요?</li><li>아직 판정되지 않은 티켓은 SLA 분모에 들어가나요?</li></ul>
+
+<nav class="pager" aria-label="앞뒤 장"><a href="11-releases.html"><small>이전 장</small>11. 저장소별 릴리스와 배포 관리하기</a><a href="13-reply-templates.html" style="text-align:right"><small>다음 장</small>13. 답변 템플릿으로 반복 안내 작성하기</a></nav>
+<footer class="foot">unknot 사용 안내서 · 화면은 연습용 예시 자료로 찍었습니다. 실제 회사·사람 이름과 관계없습니다.</footer>
+</main>
+<script src="../assets/manual.js"></script>
+</body>
+</html>

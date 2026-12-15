@@ -12,7 +12,7 @@ function top(depth, current) {
     ["admin", `${p}lessons/09-admin-people.html`, "관리자"],
     ["launch", `${p}launch.html`, "도입·활용"],
   ];
-  return `<header class="top"><div class="top-in"><a class="brand" href="${p}index.html">unknot 사용 안내서</a><nav aria-label="매뉴얼 메뉴">${items
+  return `<header class="top"><div class="top-in"><a class="brand" href="${p}index.html"><img src="${p}images/unknot-logo.png" width="96" height="32" alt="unknot"> <span>사용 안내서</span></a><nav aria-label="매뉴얼 메뉴">${items
     .map(([id, href, label]) => `<a href="${href}"${id === current ? ' aria-current="page"' : ""}>${label}</a>`)
     .join("")}</nav></div></header>`;
 }

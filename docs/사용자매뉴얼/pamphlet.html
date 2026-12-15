@@ -157,7 +157,7 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 <section class="sheet" aria-label="요약">
   <div class="head"><span class="brand">un<span>knot</span></span><small>단계별로 누가, 무엇을, 어디서</small></div>
   <div class="steps"><article class="step s1"><header><span class="no">1</span><b>프로젝트 등록</b><span class="who">관리자 · 담당자</span></header>
-<ul><li><b>프로젝트</b> 메뉴에서 이름, 목표, 담당자를 넣어 만듭니다. 만들면 <b>주기 1</b>이 함께 생깁니다.</li><li><b>구성원 편집</b>으로 함께 일할 사람을, <b>저장소 설정</b>으로 GitHub 저장소를 연결합니다.</li><li>고객사 사이트의 문의 창(위젯)을 이 프로젝트에 붙이면, 그 사이트의 문의가 이 프로젝트로 모입니다.</li></ul>
+<ul><li><b>프로젝트</b> 메뉴에서 이름, 목표, 담당자를 넣어 만듭니다. 만들면 <b>주기 1</b>이 함께 생깁니다.</li><li><b>구성원 편집</b>으로 함께 일할 사람을 넣고, <b>GitHub 저장소 → 저장소 추가</b>에서 저장소와 환경 브랜치를 등록합니다.</li><li>고객사 사이트의 문의 창(위젯)을 이 프로젝트에 붙이면, 그 사이트의 문의가 이 프로젝트로 모입니다.</li></ul>
 <p class="done">개요에 GitHub 저장소가 연결되고, 주기 단계가 ‘계획’으로 보입니다.</p></article><article class="step s2"><header><span class="no">2</span><b>개발</b><span class="who">프로젝트 담당 · 개발자</span></header>
 <ul><li><b>작업 보드</b>에 할 일을 작업으로 만들고 담당자와 마감일을 정합니다. 일정은 <b>간트</b>로 봅니다.</li><li>작업에서 <b>GitHub 이슈 만들기</b>를 하거나, <b>이슈 가져오기</b>로 정한 라벨·마일스톤의 이슈를 작업으로 받아옵니다.</li><li>범위가 정해지면 <b>개발 범위 확정</b>을 누릅니다. GitHub에서 이슈를 닫으면 작업이 ‘완료’가 됩니다.</li></ul>
 <p class="done">주기의 작업이 모두 ‘완료’가 되면 단계가 QA로 넘어갑니다.</p></article><article class="step s3"><header><span class="no">3</span><b>수정</b><span class="who">담당자</span></header>
@@ -190,7 +190,7 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 <ol class="pts"><li><i>1</i><span><b>이름</b>: 앱이나 출시를 알아볼 이름입니다. 예: 쇼핑몰 앱 2.0</span></li><li><i>2</i><span><b>목표</b>: 이번 출시로 이루려는 것을 한 줄로 적습니다.</span></li><li><i>3</i><span><b>목표일</b>: 출시 예정일입니다. 개요와 간트에 보입니다.</span></li><li><i>4</i><span><b>등록</b>: 만든 사람이 프로젝트 담당자가 되고, <b>주기 1</b>이 계획 단계로 시작합니다.</span></li></ol></figure><figure class="fig"><h3>구성원 편집</h3><a href="images/pamphlet/p1-members.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p1-members.jpg" alt="구성원 편집"></a>
 <ol class="pts"><li><i>1</i><span><b>담당자</b>: 프로젝트 설정, 구성원, 주기 완료까지 할 수 있습니다. 한 명 이상 있어야 합니다.</span></li><li><i>2</i><span><b>구성원</b>: 작업과 티켓을 프로젝트에 잇고, 주기 단계를 바꿀 수 있습니다. 개발, QA, 운영 담당을 넣어 둡니다.</span></li></ol></figure></div>
   <div class="row one"><figure class="fig wide"><h3>만든 뒤의 프로젝트 화면</h3><a href="images/pamphlet/p1-overview.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p1-overview.jpg" alt="만든 뒤의 프로젝트 화면"></a>
-<ol class="pts"><li><i>1</i><span><b>구성원 편집</b>: 위 오른쪽 화면이 열립니다.</span></li><li><i>2</i><span><b>저장소 설정</b>: 이 프로젝트의 티켓과 작업을 보낼 GitHub 저장소를 고릅니다. 관리자가 허용한 저장소만 보입니다.</span></li><li><i>3</i><span><b>GitHub 저장소</b>: 연결되면 여기에 저장소 이름이 보입니다.</span></li><li><i>4</i><span><b>연결된 티켓</b>: 이 프로젝트로 분류된 고객 티켓 수입니다. 숫자를 누르면 목록이 열립니다.</span></li></ol></figure></div>
+<ol class="pts"><li><i>1</i><span><b>구성원 편집</b>: 위 오른쪽 화면이 열립니다.</span></li><li><i>2</i><span><b>저장소 설정</b>은 캡처 당시 메뉴입니다. 현재는 <b>GitHub 저장소 → 저장소 추가</b>에서 허용된 저장소와 dev·stage·prod 브랜치를 고릅니다.</span></li><li><i>3</i><span><b>GitHub 저장소</b>: 연결되면 여기에 저장소 이름이 보입니다.</span></li><li><i>4</i><span><b>연결된 티켓</b>: 이 프로젝트로 분류된 고객 티켓 수입니다. 숫자를 누르면 목록이 열립니다.</span></li></ol></figure></div>
   
   <div class="ends"><p class="ok">개요에 GitHub 저장소 이름이 보이고, 아래 주기 단계가 ‘계획’입니다.</p><p class="no">저장소 목록이 비어 있으면 관리자가 <b>운영 설정 → GitHub</b> 탭에서 GitHub App을 연결하고 저장소 사용을 허용해야 합니다.</p></div>
   <div class="foot"><span>다음: 2. 개발</span><span>unknot 사용 안내서 · 3/8</span></div>
@@ -243,7 +243,7 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 <section class="sheet" aria-label="5. 배포">
   <div class="head"><span class="brand">un<span>knot</span></span><small style="display:flex;align-items:center">5단계 / 6<span class="stepnav"><span></span><span></span><span></span><span></span><span class="on"></span><span></span></span></small></div>
   <div class="dhead"><span class="no">5</span><h1>배포</h1><span class="who">GitHub 배포 · 운영 담당</span></div>
-  <p class="goal">배포는 GitHub에서 실행합니다. unknot은 결과를 받아 기록하고, 운영 담당이 ‘이 배포에 고친 내용이 들어갔다’고 확인합니다.</p>
+  <p class="goal">배포는 GitHub에서 실행합니다. unknot은 결과를 받아 기록하고, 운영 담당이 ‘이 배포에 고친 내용이 들어갔다’고 확인합니다. 브랜치를 고르고 노트를 작성하는 방법은 <a href='lessons/11-releases.html'>11장 릴리스와 배포</a>를 보세요.</p>
   <p class="where">프로젝트 화면 → <b>배포 이력</b> 탭 · 티켓 화면 → <b>운영 반영 확인</b></p>
   <div class="row one"><figure class="fig wide" style="--mh:34mm"><h3>배포 이력: GitHub가 알려 준 배포 기록</h3><a href="images/pamphlet/p5-deploys.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p5-deploys.jpg" alt="배포 이력: GitHub가 알려 준 배포 기록"></a>
 <ol class="pts"><li><i>1</i><span><b>운영 배포</b>: 환경 옆 <b>운영</b> 표시, 결과 <b>성공</b>, 버전, 커밋이 보입니다.</span></li><li><i>2</i><span><b>테스트 서버 배포</b>(staging): 기록은 남지만 운영 반영의 근거는 되지 않습니다.</span></li><li><i>3</i><span><b>근거로 지정한 주기</b>: 고칠 티켓 없이 기능만 내보낸 주기라면, 운영 배포 하나를 주기의 근거로 지정합니다. 주기 단계의 <b>운영 배포 지정</b>에서 합니다.</span></li></ol></figure></div>
