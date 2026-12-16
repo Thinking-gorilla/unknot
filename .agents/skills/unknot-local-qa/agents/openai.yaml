@@ -1,0 +1,4 @@
+interface:
+  display_name: "unknot 로컬 QA"
+  short_description: "로컬 unknot 정상·차단 시나리오 확인과 단계별 QA 보고서 작성"
+  default_prompt: "$unknot-local-qa로 로컬 unknot의 티켓 승인과 반려를 검증하고 단계별 근거를 기록해줘."
