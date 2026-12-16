@@ -1,7 +1,8 @@
 "use client";
 
-import { Button, InlineNotification, Tag, TextArea } from "@carbon/react";
+import { Button, Tag, TextArea } from "@carbon/react";
 import { useEffect, useState } from "react";
+import { ResultToast, type ResultNotice } from "@/components/result-toast";
 import { ReasonModal } from "@/components/ticket-detail";
 import { api, ApiFailure, APPROVAL_STATE_NAMES, APPROVAL_STATE_TAGS, dateTime, failureText } from "@/lib/api";
 
@@ -25,7 +26,7 @@ type Approval = {
   canDecide: boolean;
   canRequest: boolean;
 };
-type Note = { kind: "success" | "error"; text: string };
+type Decision = { action: "approve" | "reject"; requestId: string };
 
 /**
  * SCR-14 서비스 요청 사전 승인(API 명세 22.5, 코드·상태 정의서 18.5).
@@ -34,9 +35,9 @@ type Note = { kind: "success" | "error"; text: string };
  */
 export function ApprovalSection({ ticketId, version, staff, onChanged }: { ticketId: string; version: number; staff: boolean; onChanged(): void }) {
   const [approval, setApproval] = useState<Approval | null>(null);
-  const [rejecting, setRejecting] = useState(false);
+  const [decision, setDecision] = useState<Decision | null>(null);
   const [summary, setSummary] = useState("");
-  const [note, setNote] = useState<Note | null>(null);
+  const [note, setNote] = useState<ResultNotice | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -53,12 +54,24 @@ export function ApprovalSection({ ticketId, version, staff, onChanged }: { ticke
   if (!approval || (!approval.required && approval.requests.length === 0)) return null;
   const latest = approval.requests[0];
 
-  const decide = async (decision: "approve" | "reject", reason?: string) => {
+  function confirmDecision(action: Decision["action"]) {
+    if (!latest) return;
+    setNote(null);
+    setDecision({ action, requestId: latest.id });
+  }
+
+  const decide = async ({ action, requestId }: Decision, reason: string) => {
+    if (busy) return false;
+    if (!approval.canDecide || latest?.id !== requestId) {
+      setNote({ kind: "error", text: "승인 요청이 변경됐습니다. 창을 닫고 현재 상태를 확인해 주세요." });
+      return false;
+    }
     setBusy(true);
     setNote(null);
     try {
-      setApproval(await api<Approval>("POST", `/tickets/${ticketId}/approval-decisions`, { body: { requestId: latest.id, decision, ...(reason ? { reason } : {}) } }));
-      setNote({ kind: "success", text: decision === "approve" ? "승인했습니다. 담당자가 처리를 시작할 수 있습니다." : "거절했습니다. 담당자에게 사유와 함께 알렸습니다." });
+      setApproval(await api<Approval>("POST", `/tickets/${ticketId}/approval-decisions`, { body: { requestId, decision: action, ...(reason ? { reason } : {}) } }));
+      setDecision(null);
+      setNote({ kind: "success", text: action === "approve" ? "승인했습니다. 담당자가 처리를 시작할 수 있습니다." : "거절했습니다. 담당자에게 사유와 함께 알렸습니다." });
       onChanged();
       return true;
     } catch (failure) {
@@ -69,6 +82,7 @@ export function ApprovalSection({ ticketId, version, staff, onChanged }: { ticke
     }
   };
   const request = async () => {
+    if (busy) return;
     setBusy(true);
     setNote(null);
     try {
@@ -102,10 +116,10 @@ export function ApprovalSection({ ticketId, version, staff, onChanged }: { ticke
         </div>
         {approval.canDecide ? (
           <div className="flex gap-2">
-            <Button size="md" disabled={busy} onClick={() => void decide("approve")}>
+            <Button size="md" disabled={busy} onClick={() => confirmDecision("approve")}>
               승인
             </Button>
-            <Button size="md" kind="danger--tertiary" disabled={busy} onClick={() => setRejecting(true)}>
+            <Button size="md" kind="danger--tertiary" disabled={busy} onClick={() => confirmDecision("reject")}>
               거절
             </Button>
           </div>
@@ -131,7 +145,6 @@ export function ApprovalSection({ ticketId, version, staff, onChanged }: { ticke
           ) : null}
         </div>
       ) : null}
-      {note ? <InlineNotification className="mt-3" kind={note.kind} lowContrast title={note.text} role={note.kind === "error" ? "alert" : "status"} onCloseButtonClick={() => setNote(null)} /> : null}
       {approval.canRequest ? (
         <form
           className="mt-4 border-t border-[#c6c6c6] pt-3"
@@ -166,22 +179,23 @@ export function ApprovalSection({ ticketId, version, staff, onChanged }: { ticke
           </ul>
         </details>
       ) : null}
-      {rejecting ? (
+      {decision ? (
         <ReasonModal
           open
-          danger
-          heading="승인 거절"
-          label="거절 사유"
-          helper="담당자에게 전달됩니다. 무엇을 보완하면 되는지 적어 주세요."
-          submitText="거절"
-          onClose={() => setRejecting(false)}
-          onSubmit={async (text) => {
-            const ok = await decide("reject", text);
-            if (ok) setRejecting(false);
-            return ok;
+          danger={decision.action === "reject"}
+          heading={decision.action === "approve" ? "이 요청을 승인할까요?" : "승인 거절"}
+          label={decision.action === "reject" ? "거절 사유" : undefined}
+          helper={decision.action === "approve"
+            ? "승인하면 담당자가 이 요청의 처리를 시작할 수 있습니다."
+            : "담당자에게 전달됩니다. 무엇을 보완하면 되는지 적어 주세요."}
+          submitText={decision.action === "approve" ? "승인" : "거절"}
+          feedback={<ResultToast notice={note} onDismiss={() => setNote(null)} className="mt-3" />}
+          onClose={() => {
+            if (!busy) setDecision(null);
           }}
+          onSubmit={(text) => decide(decision, text)}
         />
-      ) : null}
+      ) : <ResultToast notice={note} onDismiss={() => setNote(null)} />}
     </section>
   );
 }

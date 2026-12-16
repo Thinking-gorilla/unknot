@@ -1,11 +1,12 @@
 "use client";
 
 import {
-  Button, ComboBox, ContentSwitcher, DismissibleTag, InlineNotification, Modal, Search, SkeletonText, Stack, Switch, Tag, TextArea, ToastNotification,
+  Button, ComboBox, ContentSwitcher, DismissibleTag, InlineNotification, Modal, Search, SkeletonText, Stack, Switch, Tag, TextArea,
 } from "@carbon/react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AttachmentLinks, AttachmentPicker, useUploads, type AttachmentView, type UploadLimits } from "@/components/attachments";
+import { ResultToast, type ResultNotice } from "@/components/result-toast";
 import {
   api, ApiFailure, CONFLICT_TEXT, CUSTOMER_STATUS_NAMES, dateTime, DEADLINE_KIND_NAMES, DEPLOY_RESULT_NAMES, failureText, fieldText, isConflict, ISSUE_STATE_NAMES, LINK_KIND_NAMES, newKey,
   DISPOSITION_NAMES, PR_STATE_NAMES, PRIORITY_NAMES, QA_RESULT_NAMES, STATUS_NAMES, TRANSFER_ERROR_NAMES, TRANSFER_STATUS_NAMES,
@@ -54,8 +55,6 @@ export type BaseDetail = {
 
 // ── 읽기와 바꾸기 ───────────────────────────────────────────────
 
-type Note = { kind: "success" | "error" | "warning"; text: string };
-
 export const failureLine = (error: unknown) => {
   const fields = error instanceof ApiFailure ? error.fields.map((field) => fieldText(field.code)).filter(Boolean) : [];
   return `${failureText(error)}${fields.length ? ` (${[...new Set(fields)].join(" ")})` : ""}`;
@@ -68,7 +67,7 @@ export const failureLine = (error: unknown) => {
 export function useTicket<T extends BaseDetail>(ticketId: string) {
   const [ticket, setTicket] = useState<T | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [note, setNote] = useState<Note | null>(null);
+  const [note, setNote] = useState<ResultNotice | null>(null);
   const reload = useCallback(() => api<T>("GET", `/tickets/${ticketId}`).then(setTicket, setError), [ticketId]);
   useEffect(() => {
     void reload();
@@ -92,22 +91,7 @@ export function useTicket<T extends BaseDetail>(ticketId: string) {
     },
     [reload],
   );
-  // 결과는 화면 어디서든 보이도록 오른쪽 아래에 띄운다.
-  const toast = note ? (
-    <div className="fixed bottom-4 right-4 z-[10000] max-w-md">
-      <ToastNotification
-        kind={note.kind}
-        lowContrast
-        title={note.text}
-        role={note.kind === "error" ? "alert" : "status"}
-        timeout={note.kind === "success" ? 4000 : 0}
-        onClose={() => {
-          setNote(null);
-          return false;
-        }}
-      />
-    </div>
-  ) : null;
+  const toast = <ResultToast notice={note} onDismiss={() => setNote(null)} />;
   return { ticket, setTicket, error, reload, run, toast };
 }
 
@@ -379,6 +363,7 @@ export function ReasonModal(props: {
   submitText: string;
   danger?: boolean;
   initial?: string;
+  feedback?: ReactNode;
   onClose(): void;
   onSubmit(text: string): Promise<boolean>;
 }) {
@@ -406,6 +391,7 @@ export function ReasonModal(props: {
       ) : (
         <p className="text-sm">{props.helper}</p>
       )}
+      {props.feedback}
     </Modal>
   );
 }

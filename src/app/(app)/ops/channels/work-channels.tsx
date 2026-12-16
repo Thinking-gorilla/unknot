@@ -5,6 +5,7 @@ import { Button, InlineLoading, InlineNotification, Modal, TextInput } from "@ca
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { NewMessageStatus } from "@/components/new-message-status";
+import { ResultToast, type ResultNotice } from "@/components/result-toast";
 import { PageTitle } from "@/components/shell";
 import { api, dateTime, failureText } from "@/lib/api";
 import { WORK_CHANNEL_EVENT_NAMES, WORK_CHANNEL_MODES, type WorkChannel, type WorkChannelMessage } from "@/lib/work-channels";
@@ -110,6 +111,7 @@ export function WorkChannels({ startUnread }: { startUnread: boolean }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>(startUnread ? "unread" : "all");
   const [create, setCreate] = useState(false);
+  const [notice, setNotice] = useState<ResultNotice | null>(null);
   const channel = data?.items.find((item) => item.id === selected)
     ?? (startUnread ? data?.items.find((item) => item.unreadCount > 0) : undefined)
     ?? data?.items[0];
@@ -148,6 +150,7 @@ export function WorkChannels({ startUnread }: { startUnread: boolean }) {
             </ul>
           </nav>
           <ChannelView key={channel.id} channel={channel} canManage={data.canManage} filter={filter} onFilter={setFilter}
+            onArchived={() => setNotice({ kind: "success", text: `#${channel.name} 채널을 보관했습니다.` })}
             onChanged={() => { void reload(); window.dispatchEvent(new Event("unknot-channel-read")); }} />
         </div>
       )}
@@ -157,12 +160,13 @@ export function WorkChannels({ startUnread }: { startUnread: boolean }) {
         setFilter("all");
         void reload();
       }} />}
+      <ResultToast notice={notice} onDismiss={() => setNotice(null)} />
     </div>
   );
 }
 
-function ChannelView({ channel, canManage, filter, onFilter, onChanged }: {
-  channel: WorkChannel; canManage: boolean; filter: Filter; onFilter: (filter: Filter) => void; onChanged: () => void;
+function ChannelView({ channel, canManage, filter, onFilter, onChanged, onArchived }: {
+  channel: WorkChannel; canManage: boolean; filter: Filter; onFilter: (filter: Filter) => void; onChanged: () => void; onArchived: () => void;
 }) {
   const [draftQuery, setDraftQuery] = useState("");
   const [query, setQuery] = useState("");
@@ -170,6 +174,7 @@ function ChannelView({ channel, canManage, filter, onFilter, onChanged }: {
   const [dialog, setDialog] = useState<"edit" | "subscribe" | "archive" | null>(null);
   const [thread, setThread] = useState<WorkChannelMessage | null>(null);
   const [actionError, setActionError] = useState("");
+  const [archiveError, setArchiveError] = useState<ResultNotice | null>(null);
   const [busy, setBusy] = useState(false);
   const params = new URLSearchParams({ limit: "20" });
   if (query) params.set("q", query);
@@ -199,15 +204,16 @@ function ChannelView({ channel, canManage, filter, onFilter, onChanged }: {
   }
 
   async function archive() {
+    if (busy) return;
     setBusy(true);
-    setActionError("");
+    setArchiveError(null);
     try {
       await api("PATCH", `/work-channels/${channel.id}`, { body: { action: "archive" } });
       setDialog(null);
+      onArchived();
       onChanged();
     } catch (failure) {
-      setDialog(null);
-      setActionError(failureText(failure));
+      setArchiveError({ kind: "error", text: failureText(failure) });
     } finally {
       setBusy(false);
     }
@@ -286,15 +292,19 @@ function ChannelView({ channel, canManage, filter, onFilter, onChanged }: {
         </ol>
         <More timeline={timeline} />
         <ChannelComposer channelId={channel.id} onPosted={() => { onFilter("all"); setQuery(""); setDraftQuery(""); refresh(); }} />
-        {canManage && <div className="flex justify-end px-2 py-1"><Button kind="danger--ghost" size="sm" onClick={() => setDialog("archive")}>채널 보관</Button></div>}
+        {canManage && <div className="flex justify-end px-2 py-1"><Button kind="danger--ghost" size="sm" disabled={busy} onClick={() => {
+          setArchiveError(null);
+          setDialog("archive");
+        }}>채널 보관</Button></div>}
       </section>
       {thread && <Thread key={thread.id} channelId={channel.id} root={thread} onClose={() => setThread(null)} onChanged={refresh} />}
       {dialog === "edit" && <ChannelForm channel={channel} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); onChanged(); }} />}
       {dialog === "subscribe" && <SubscriptionForm channel={channel} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); refresh(); }} />}
       {dialog === "archive" && (
         <Modal open danger modalHeading="채널 보관" primaryButtonText="보관" secondaryButtonText="취소" primaryButtonDisabled={busy}
-          onRequestClose={() => setDialog(null)} onRequestSubmit={() => void archive()}>
+          onRequestClose={() => { if (!busy) setDialog(null); }} onRequestSubmit={() => void archive()}>
           <p>#{channel.name} 채널이 목록에서 숨겨지고 새 알림 수신이 멈춥니다.</p>
+          <ResultToast notice={archiveError} onDismiss={() => setArchiveError(null)} className="mt-3" />
         </Modal>
       )}
     </div>
