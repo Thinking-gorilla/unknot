@@ -265,6 +265,7 @@ const repoRecord = z.strictObject({
 const repositoryLink = z.strictObject({
   repository: z.strictObject({ id: uuid, fullName: z.string(), isPrivate: z.boolean() }),
   label: z.string().describe("프로젝트 안의 이름표(FE, BE, iOS 등)"),
+  routingNotes: z.string().nullable().describe("저장소의 담당 기능과 경로. 티켓 분석의 참고 자료"),
   isDefault: z.boolean().describe("새 이관·작업 이슈의 기본 대상"),
   owners: z.array(named).describe("저장소 담당자(여러 명)"),
   usable: z.boolean(),

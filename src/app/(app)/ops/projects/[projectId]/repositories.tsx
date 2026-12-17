@@ -13,6 +13,7 @@ import { EMPTY_RELEASE_BRANCHES, ReleaseBranchFields } from "./release-branch-fi
 export type RepoLink = {
   repository: { id: string; fullName: string; isPrivate: boolean };
   label: string;
+  routingNotes: string | null;
   isDefault: boolean;
   owners: { id: string; name: string }[];
   usable: boolean;
@@ -99,12 +100,18 @@ export function RepositorySection({ projectId, links, members, canManage, run }:
                 </Link>
                 {link.can.includes("edit") ? (
                   <OverflowMenu size="sm" flipped aria-label={`${link.label} 메뉴`}>
-                    <OverflowMenuItem itemText="이름표·담당자 바꾸기" onClick={() => setDialog({ kind: "edit", link })} />
+                    <OverflowMenuItem itemText="이름표·담당자·담당 기능 편집" onClick={() => setDialog({ kind: "edit", link })} />
                     {link.isDefault ? null : <OverflowMenuItem itemText="기본 저장소로" onClick={() => void setDefault(link)} />}
                     <OverflowMenuItem itemText="빼기" isDelete hasDivider onClick={() => setDialog({ kind: "remove", link })} />
                   </OverflowMenu>
                 ) : null}
               </div>
+              {link.routingNotes ? (
+                <div className="mt-3 text-xs">
+                  <p className="font-semibold">담당 기능·경로</p>
+                  <p className="whitespace-pre-wrap break-words">{link.routingNotes}</p>
+                </div>
+              ) : null}
               <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
                 <dt className="text-(--cds-text-secondary)">담당자</dt>
                 <dd className="text-right">{link.owners.map((o) => o.name).join(", ") || "—"}</dd>
@@ -160,6 +167,7 @@ function ConnectModal({ projectId, links, members, onClose, run }: { projectId: 
   const [loadError, setLoadError] = useState("");
   const [repositoryId, setRepositoryId] = useState("");
   const [label, setLabel] = useState("");
+  const [routingNotes, setRoutingNotes] = useState("");
   const [owners, setOwners] = useState<string[]>([]);
   const [isDefault, setIsDefault] = useState(links.length === 0);
   const [labelInvalid, setLabelInvalid] = useState("");
@@ -193,7 +201,7 @@ function ConnectModal({ projectId, links, members, onClose, run }: { projectId: 
         const name = label.trim() || suggested;
         const ok = await run(async () => {
           try {
-            return await api("POST", `/projects/${projectId}/repositories`, { body: { repositoryId, label: name, ownerIds: owners, isDefault, releaseBranches: hasBranches ? releaseBranches : undefined } });
+            return await api("POST", `/projects/${projectId}/repositories`, { body: { repositoryId, label: name, ownerIds: owners, isDefault, routingNotes: routingNotes.trim() || null, releaseBranches: hasBranches ? releaseBranches : undefined } });
           } catch (failure) {
             setLabelInvalid(labelError(failure));
             setBranchFailure(failure);
@@ -239,6 +247,7 @@ function ConnectModal({ projectId, links, members, onClose, run }: { projectId: 
           }}
         />
         <ReleaseBranchFields prefix="repo-connect" value={releaseBranches} onChange={setReleaseBranches} failure={branchFailure} optional disabled={busy || !repositoryId} />
+        <RoutingNotesField id="repo-connect-routing" value={routingNotes} onChange={setRoutingNotes} />
         <OwnerPicker members={members} value={owners} onChange={setOwners} />
         <Toggle
           id="repo-default"
@@ -257,16 +266,18 @@ function ConnectModal({ projectId, links, members, onClose, run }: { projectId: 
 
 function EditModal({ projectId, link, members, onClose, run }: { projectId: string; link: RepoLink; members: Member[]; onClose(): void; run: Run }) {
   const [label, setLabel] = useState(link.label);
+  const [routingNotes, setRoutingNotes] = useState(link.routingNotes ?? "");
   const [owners, setOwners] = useState(link.owners.map((o) => o.id));
   const [labelInvalid, setLabelInvalid] = useState("");
   const [busy, setBusy] = useState(false);
   // 구성원에서 빠졌지만 아직 담당으로 남은 사람이 있을 수 없도록 서버가 지운다. 화면은 구성원 목록만 보여 준다.
-  const changed = label.trim() !== link.label || owners.length !== link.owners.length || owners.some((id) => !link.owners.some((o) => o.id === id));
+  const changed = label.trim() !== link.label || (routingNotes.trim() || null) !== link.routingNotes
+    || owners.length !== link.owners.length || owners.some((id) => !link.owners.some((o) => o.id === id));
   return (
     <Modal
       open
       size="md"
-      modalHeading={`${link.label} · 이름표와 담당자`}
+      modalHeading={`${link.label} 저장소 편집`}
       primaryButtonText="저장"
       secondaryButtonText="취소"
       primaryButtonDisabled={busy || !changed || !label.trim()}
@@ -276,12 +287,12 @@ function EditModal({ projectId, link, members, onClose, run }: { projectId: stri
         setLabelInvalid("");
         const ok = await run(async () => {
           try {
-            return await api("PATCH", `/projects/${projectId}/repositories/${link.repository.id}`, { body: { expectedVersion: link.version, label: label.trim(), ownerIds: owners } });
+            return await api("PATCH", `/projects/${projectId}/repositories/${link.repository.id}`, { body: { expectedVersion: link.version, label: label.trim(), ownerIds: owners, routingNotes: routingNotes.trim() || null } });
           } catch (failure) {
             setLabelInvalid(labelError(failure));
             throw failure;
           }
-        }, "저장소 이름표와 담당자를 저장했습니다.");
+        }, "저장소 설정을 저장했습니다.");
         setBusy(false);
         if (ok) onClose();
       }}
@@ -300,10 +311,15 @@ function EditModal({ projectId, link, members, onClose, run }: { projectId: stri
             setLabelInvalid("");
           }}
         />
+        <RoutingNotesField id="repo-edit-routing" value={routingNotes} onChange={setRoutingNotes} />
         <OwnerPicker members={members} value={owners} onChange={setOwners} />
       </Stack>
     </Modal>
   );
+}
+
+function RoutingNotesField({ id, value, onChange }: { id: string; value: string; onChange(value: string): void }) {
+  return <TextArea id={id} labelText="담당 기능·경로 (선택)" helperText="티켓을 분석할 때 참고합니다. 예를 들어 주문 조회·내보내기 기능이나 /api/orders 경로를 적어 주세요." maxLength={1000} rows={3} value={value} onChange={(event) => onChange(event.target.value)} />;
 }
 
 function RemoveModal({ projectId, link, othersExist, onClose, run }: { projectId: string; link: RepoLink; othersExist: boolean; onClose(): void; run: Run }) {

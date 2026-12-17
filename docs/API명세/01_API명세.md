@@ -1145,8 +1145,9 @@ M3(F-07, F-08)의 API다. 계약의 원본은 [API·연동 명세서](../API-INT
 
 | 요청 | 권한 | 입력 | 성공 |
 |---|---|---|---|
-| `POST /tickets/{id}/github-transfers/preview` | 관리자, 범위 안의 담당자(프로젝트 쓰기 권한) | `expectedVersion`, `title`(1~256), `summary`(개발용 요약 1~20000) | 200 · `{ previewId, repository: { id, fullName, isPrivate }, title, body, expiresAt }`. 티켓에 프로젝트와 사용 가능한 저장소가 있어야 한다 |
+| `POST /tickets/{id}/github-transfers/preview` | 관리자, 범위 안의 담당자(프로젝트 쓰기 권한) | `expectedVersion`, `title`(1~256), `summary`(개발용 요약 1~20000), `repositoryId`(선택). AI 초안이면 `analysisRunId`, `suggestedRepositoryId`, 저장소를 변경하면 `routingReason`(1~500)도 보낸다 | 200 · `{ previewId, repository: { id, fullName, isPrivate }, title, body, expiresAt }`. 티켓에 프로젝트와 사용 가능한 저장소가 있어야 한다 |
 | `POST /tickets/{id}/github-transfers` | 같음 | `previewId`. 머리글 `Idempotency-Key` | 202 · 이관(14.5). 같은 티켓·저장소에 진행 중이거나 연결된 이관이 있으면 200과 그 이관. 미리보기 뒤 티켓 버전·저장소가 바뀌었거나 미리보기가 만료됐으면 `PREVIEW_STALE`(409) |
+| `POST /tickets/{id}/github-transfers/link-analysis-issue` | 같음 | `expectedVersion`, `runId`, `repositoryId`, `issueNumber` | 200 · 기존 열린 이슈에 연결한 이관. 같은 티켓에 재요청하면 같은 이관을 돌려준다. 다른 티켓이 이슈를 사용하면 422(`issueNumber`, `IN_USE`) |
 | `GET /tickets/{id}/github-transfers/{transferId}` | 범위 안의 직원 | — | 200 · 이관 |
 | `POST /tickets/{id}/github-transfers/{transferId}/retry` | 이관한 사람, 관리자 | — | 202 · `not_created`일 때만(이미 `linked`면 200과 그 이관) |
 | `POST /tickets/{id}/github-transfers/{transferId}/reconcile` | 이관한 사람, 관리자 | — | 200 · `needs_review`일 때만. 새 이슈를 만들지 않는다 |
@@ -1155,6 +1156,8 @@ M3(F-07, F-08)의 API다. 계약의 원본은 [API·연동 명세서](../API-INT
 | `POST /tickets/{id}/github-transfers/{transferId}/unlink` | 관리자 | `reason` | 200 · 병합된 PR이 없을 때만. 이슈에 해제 댓글을 남기고 이슈는 닫지 않는다 |
 
 이관 본문(전송 허용 목록): 담당자가 확인한 제목과 개발용 요약, 버그면 재현 절차·기대 결과·환경, 개선이면 완료 기준, 원본 티켓 참조(공개 저장소면 번호만, 비공개 저장소면 unknot 링크), 식별표 주석 `<!-- unknot:transfer:{marker} -->`. 고객 연락처, 고객사 이름, 내부 메모, 첨부는 보내지 않는다.
+
+AI 초안의 본문에는 담당자가 확인한 요약, 원본 티켓 참조, 식별표가 들어간다. 저장소 변경 사유는 unknot의 결정 기록에 보관한다. 이전 실행, 요청 내용이나 프로젝트가 바뀐 실행, 추천에 없는 저장소를 출처로 지정한 요청은 거절한다. 미리보기 후 재분석을 시작하면 이전 초안은 `PREVIEW_STALE`을 반환한다.
 
 ### 14.5 이관 응답과 티켓 상세
 
@@ -1216,16 +1219,20 @@ M4(F-09)의 API다. 테이블은 [테이블 정의서](../DB설계서/02_테이�
 
 M5의 API다. 테이블은 [테이블 정의서](../DB설계서/02_테이블정의서.md) 12장, 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 12장, 계약은 [API·연동 명세서](../API-INTEGRATION.md) §9다. 모두 세션 전용이다.
 
-### 16.1 AI 분류 추천
+### 16.1 AI 티켓 분석과 분류 추천
 
 | 요청 | 권한 | 입력 | 성공 |
 |---|---|---|---|
-| `GET /tickets/{id}/triage` | 범위 안의 직원 | — | 200 · `{ enabled, current: { type, team }, runs: [실행], decisions: [결정] }`(최근 것부터 각 20건) |
+| `GET /tickets/{id}/triage` | 범위 안의 직원 | — | 200 · `{ enabled, current: { type, team }, runs: [실행], decisions: [결정], routingDecisions: [저장소 결정] }`(최근 것부터 각 20건) |
 | `POST /tickets/{id}/triage/runs` | 범위 안의 직원 | 머리글 `Idempotency-Key` | 202 · 실행. 같은 키나 진행 중인 실행이 있으면 200과 그 실행. 꺼져 있으면 `AI_TRIAGE_DISABLED`(409) |
 | `POST /tickets/{id}/triage/decisions` | 범위 안의 직원 | `expectedVersion`, `action`, `runId`, `type`, `teamId`, `reason` | 200 · 티켓 상세(13.2). 버전 충돌 409, 범위 밖 팀·사유 누락·실패한 추천 422 |
 
 실행: `{ id, status, model, recommendation: { type, team: { id, name } | null, confidence, rationale } | null, redactions, error, requestedBy: { name } | null, createdAt, finishedAt }`.
 결정: `{ id, action, runId, before: { type, team }, after: { type, team }, reason, decidedBy: { name }, createdAt }`.
+
+실행 목록에는 `analysis`가 추가된다. 이전 실행이나 실패한 실행은 null이다. 분석의 필드는 `category`(`process`, `configuration`, `suspected_bug`, `improvement`, `insufficient_information`), `cause`, `solution`, `checks`, `question`, `draft`(`{ title, summary }` 또는 null), `repositories`(`{ id, label, fullName, role, reason }`), `issues`(`{ repositoryId, repository, number, title, url, linkedTicket }`), `references`(`{ title, slug }`), `issueLookupIncomplete`, `current`이다. `linkedTicket`은 현재 직원이 열 수 있을 때만 `{ id, number }`를 준다.
+
+AI 분석을 켠 고객사의 신규 티켓과 프로젝트 변경을 큐에 넣는다. 요청자의 최근 공개 설명 및 프로젝트 저장소의 담당 기능과 관련 공개 지식 문서를 참고한다. 열린 이슈 후보는 관련도가 높은 최대 여섯 저장소의 최근 30개씩에서 고른다. 저장소 결정은 `{ id, repository, reason, runId, decidedBy, at }`이다. GitHub 등록과 기존 이슈 연결은 14.4의 확인 절차를 따른다.
 
 ### 16.2 운영 점검 (관리자)
 
@@ -1692,8 +1699,8 @@ tasks: [{ id, projectId, title, status, assignee, dueDate, linkedAt }], hiddenTa
 | 요청 | 토큰 | 권한 | 입력 | 성공 |
 |---|---|---|---|---|
 | `GET /projects/{projectId}/repositories?includeRemoved=` | projects:read | 같은 조직의 관리자·담당자 | `includeRemoved`(기본 false) | 200 · `{ items: [저장소 연결] }` 기본 저장소 먼저, 그다음 이름표 순 |
-| `POST /projects/{projectId}/repositories` | — | 관리자, 프로젝트 담당자 | `repositoryId`, `label`(선택, 1~30), `ownerIds`(선택, 0~10), `isDefault`(선택), `releaseBranches: { dev, stage, prod }`(선택) | 201 · 저장소 연결 |
-| `PATCH /projects/{projectId}/repositories/{repositoryId}` | — | 같음 | `expectedVersion`, `label`, `ownerIds`(전체 목록), `isDefault`(true만. 기본을 옮긴다) | 200 · 저장소 연결 |
+| `POST /projects/{projectId}/repositories` | — | 관리자, 프로젝트 담당자 | `repositoryId`, `label`(선택, 1~30), `ownerIds`(선택, 0~10), `isDefault`(선택), `releaseBranches: { dev, stage, prod }`(선택), `routingNotes`(선택, 최대 1000자) | 201 · 저장소 연결 |
+| `PATCH /projects/{projectId}/repositories/{repositoryId}` | — | 같음 | `expectedVersion`, `label`, `ownerIds`(전체 목록), `isDefault`(true만. 기본을 옮긴다), `routingNotes`(선택, null이면 지움) | 200 · 저장소 연결 |
 | `PUT /projects/{projectId}/repositories/{repositoryId}/issue-import` | — | 같음 + 그 저장소 담당자 | `mode`, `value` | 202 · 저장소 연결. 켜면 최초 가져오기를 큐에 넣는다(19.1의 옛 경로와 같음) |
 | `POST /projects/{projectId}/repositories/{repositoryId}/remove` | — | 관리자, 프로젝트 담당자 | `reason`(선택, 0~500) | 200 · 저장소 연결(`removedAt` 채움) |
 
@@ -1703,6 +1710,7 @@ tasks: [{ id, projectId, title, status, assignee, dueDate, linkedAt }], hiddenTa
 {
   "repository": { "id": "…", "fullName": "acme/api", "isPrivate": true },
   "label": "BE",
+  "routingNotes": "주문 조회·엑셀 내보내기 API",
   "isDefault": false,
   "owners": [{ "id": "…", "name": "김담당" }, { "id": "…", "name": "이담당" }],
   "usable": true,

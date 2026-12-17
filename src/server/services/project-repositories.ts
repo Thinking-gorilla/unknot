@@ -41,9 +41,9 @@ const FAILED = ["failure", "timed_out"];
 const label = z.string().trim().min(1).max(30);
 const owners = z.array(uuid).max(MAX_OWNERS);
 export const connectInput = z.strictObject({
-  repositoryId: uuid, label: label.optional(), ownerIds: owners.optional(), isDefault: z.boolean().optional(), releaseBranches: releaseBranchesInput.optional(),
+  repositoryId: uuid, label: label.optional(), ownerIds: owners.optional(), isDefault: z.boolean().optional(), releaseBranches: releaseBranchesInput.optional(), routingNotes: optionalText(1000),
 });
-export const linkPatch = z.strictObject({ expectedVersion: z.number().int().min(1), label: label.optional(), ownerIds: owners.optional(), isDefault: z.literal(true).optional() });
+export const linkPatch = z.strictObject({ expectedVersion: z.number().int().min(1), label: label.optional(), ownerIds: owners.optional(), isDefault: z.literal(true).optional(), routingNotes: optionalText(1000) });
 export const importInput = z.strictObject({ mode: z.enum(["off", "label", "milestone"]), value: text(100).nullable().optional() });
 export const removeInput = z.strictObject({ reason: optionalText(500) });
 
@@ -182,6 +182,7 @@ async function viewOf(app: App, actor: Actor, project: Project, row: Row, owners
   return {
     repository: { id: row.repo.publicId, fullName: row.repo.fullName, isPrivate: row.repo.isPrivate },
     label: row.link.label,
+    routingNotes: row.link.routingNotes,
     isDefault: row.link.isDefault,
     owners: owners.map((o) => ({ id: o.id, name: o.name })),
     usable: !!(await usableRepo(app.db, row.repo.id)),
@@ -281,7 +282,7 @@ export async function connect(app: App, actor: Actor, projectPublicId: string, i
     const [link] = await tx
       .insert(projectRepositories)
       .values({
-        organizationId: project.organizationId, projectId: project.id, repositoryId: repo.id, label: name, isDefault: false, createdBy: actor.userId,
+        organizationId: project.organizationId, projectId: project.id, repositoryId: repo.id, label: name, isDefault: false, createdBy: actor.userId, routingNotes: input.routingNotes ?? null,
         ...(input.releaseBranches ? releaseBranchColumns(input.releaseBranches) : {}),
       })
       .returning();
@@ -297,7 +298,7 @@ export async function connect(app: App, actor: Actor, projectPublicId: string, i
       action: "project.repository_added",
       targetType: "project_repository",
       targetId: repo.publicId,
-      after: { project: project.publicId, repository: repo.fullName, label: name, isDefault, owners: input.ownerIds ?? [], releaseBranches: input.releaseBranches ?? null },
+      after: { project: project.publicId, repository: repo.fullName, label: name, isDefault, owners: input.ownerIds ?? [], releaseBranches: input.releaseBranches ?? null, routingNotes: input.routingNotes ?? null },
     });
     return { project, repo };
   });
@@ -310,12 +311,13 @@ export async function updateLink(app: App, actor: Actor, projectPublicId: string
     if (!(await isProjectOwner(tx, actor, project.id))) throw fail("ACTION_NOT_ALLOWED");
     const row = await findLink(tx, project, repositoryPublicId, { lock: true, activeOnly: true });
     if (row.link.version !== input.expectedVersion) throw fail("VERSION_CONFLICT");
-    const before = { label: row.link.label, isDefault: row.link.isDefault, owners: (await ownersOf(tx, [row.link.id])).map((o) => o.id) };
+    const before = { label: row.link.label, isDefault: row.link.isDefault, owners: (await ownersOf(tx, [row.link.id])).map((o) => o.id), routingNotes: row.link.routingNotes };
+    const routingNotes = input.routingNotes === undefined ? row.link.routingNotes : input.routingNotes;
     if (input.label !== undefined && input.label !== row.link.label) await assertLabelFree(tx, project.id, input.label, row.link.id);
     if (input.isDefault && !row.link.isDefault) await unsetDefault(tx, project.id, row.link.id);
     await tx
       .update(projectRepositories)
-      .set({ label: input.label ?? row.link.label, isDefault: input.isDefault ? true : row.link.isDefault, version: row.link.version + 1, updatedAt: app.now() })
+      .set({ label: input.label ?? row.link.label, routingNotes, isDefault: input.isDefault ? true : row.link.isDefault, version: row.link.version + 1, updatedAt: app.now() })
       .where(eq(projectRepositories.id, row.link.id));
     let owners = before.owners;
     if (input.ownerIds) {
@@ -339,7 +341,7 @@ export async function updateLink(app: App, actor: Actor, projectPublicId: string
       targetType: "project_repository",
       targetId: row.repo.publicId,
       before,
-      after: { label: input.label ?? row.link.label, isDefault: input.isDefault ? true : row.link.isDefault, owners },
+      after: { label: input.label ?? row.link.label, isDefault: input.isDefault ? true : row.link.isDefault, owners, routingNotes },
     });
   });
   return getLink(app, actor, projectPublicId, repositoryPublicId);

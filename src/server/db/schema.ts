@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import type { MergeBack, ReleaseCandidate, ReleaseEnvironment, ReleaseKind, ReleasePromotion, ReleaseQa, ReleaseReference } from "@/lib/release-plans";
 import type { TicketWorkPhase } from "@/lib/ticket-work";
 import type { RequestFieldRule } from "@/lib/project-workspace";
+import type { TicketAnalysis } from "@/lib/ticket-analysis";
 import {
   type AnyPgColumn,
   type PgTableExtraConfigValue,
@@ -1273,6 +1274,8 @@ export const transferPreviews = pgTable(
       .notNull()
       .references(() => githubRepositories.id),
     ticketVersion: integer("ticket_version").notNull(),
+    triageRunId: ref("triage_run_id").references((): AnyPgColumn => triageRuns.id),
+    routingReason: text("routing_reason"),
     title: text("title").notNull(),
     body: text("body").notNull(),
     createdBy: ref("created_by")
@@ -1304,6 +1307,8 @@ export const githubTransfers = pgTable(
     status: text("status").$type<TransferStatus>().notNull().default("queued"),
     marker: text("marker").notNull().unique(),
     requestKey: text("request_key").notNull(),
+    triageRunId: ref("triage_run_id").references((): AnyPgColumn => triageRuns.id),
+    routingReason: text("routing_reason"),
     title: text("title").notNull(),
     body: text("body").notNull(),
     attempts: integer("attempts").notNull().default(0),
@@ -1512,6 +1517,7 @@ export const triageRuns = pgTable(
     recommendedTeamId: ref("recommended_team_id").references(() => teams.id),
     confidence: numeric("confidence", { precision: 3, scale: 2, mode: "number" }),
     rationale: text("rationale"),
+    analysis: jsonb("analysis").$type<TicketAnalysis>(),
     redactions: jsonb("redactions").$type<TriageRedactions>().notNull().default({ email: 0, phone: 0, rrn: 0, card: 0, secret: 0 }),
     error: text("error"),
     attempts: integer("attempts").notNull().default(0),
@@ -2544,6 +2550,7 @@ export const projectRepositories = pgTable(
     projectId: ref("project_id").notNull(),
     repositoryId: ref("repository_id").notNull(),
     label: text("label").notNull(),
+    routingNotes: text("routing_notes"),
     isDefault: boolean("is_default").notNull().default(false),
     issueImportMode: text("issue_import_mode").$type<"off" | "label" | "milestone">().notNull().default("off"),
     issueImportValue: text("issue_import_value"),
@@ -2562,6 +2569,7 @@ export const projectRepositories = pgTable(
     foreignKey({ columns: [t.organizationId, t.projectId], foreignColumns: [projects.organizationId, projects.id] }),
     foreignKey({ columns: [t.organizationId, t.repositoryId], foreignColumns: [githubRepositories.organizationId, githubRepositories.id] }),
     check("project_repositories_label_ck", sql`char_length(label) BETWEEN 1 AND 30`),
+    check("project_repositories_routing_notes_ck", sql`char_length(routing_notes) <= 1000`),
     check(
       "project_repositories_import_ck",
       sql`issue_import_mode IN ('off', 'label', 'milestone') AND (issue_import_mode = 'off' OR (issue_import_value IS NOT NULL AND char_length(issue_import_value) BETWEEN 1 AND 100))`,

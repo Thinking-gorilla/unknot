@@ -10,6 +10,7 @@ import {
   api, ApiFailure, dateTime, DEPLOY_RESULT_NAMES, isConflict, ISSUE_REASON_NAMES, ISSUE_STATE_NAMES, LINK_KIND_NAMES, MISSING_NAMES, newKey, PR_STATE_NAMES,
   PR_STATE_TAGS, QA_RESULT_NAMES, TRANSFER_ERROR_NAMES, TRANSFER_STATUS_NAMES, TRANSFER_STATUS_TAGS,
 } from "@/lib/api";
+import type { AnalysisDraft } from "@/lib/ticket-analysis";
 
 // ── 응답 모양(서버 transferView·developmentOf, API 명세 14.5·15.4) ──
 
@@ -149,13 +150,24 @@ function reconcileText(transfer: TransferView) {
 
 /** SCR-12의 "개발" 항목. GitHub 이관과 이슈·PR 진행, 복구 명령(API 명세 14.4·14.5). */
 /** primary: 이 티켓이 중복이면 대표 티켓(코드·상태 정의서 18.1). 새 이관은 대표에서 한다. */
-export function DevelopmentSection({ ticket, run, reload, primary }: { ticket: DevTicket; run: Run; reload(): Promise<unknown>; primary?: { id: string; number: string } | null }) {
+export function DevelopmentSection({ ticket, run, reload, primary, analysisDraft, clearAnalysisDraft }: {
+  ticket: DevTicket;
+  run: Run;
+  reload(): Promise<unknown>;
+  primary?: { id: string; number: string } | null;
+  analysisDraft?: AnalysisDraft | null;
+  clearAnalysisDraft?(): void;
+}) {
   const dev = ticket.development;
   const transfers = dev.transfers ?? (dev.transfer && dev.transfer.status !== "not_created" && dev.transfer.status !== "unlinked" ? [{ ...dev.transfer, label: null }] : []);
   const targets = dev.transferTargets ?? [];
   const [transferring, setTransferring] = useState(false);
   const canTransfer = ticket.can.includes("transfer");
   const pendingReview = transfers.some((t) => t.status === "needs_review");
+  const closeTransfer = () => {
+    setTransferring(false);
+    clearAnalysisDraft?.();
+  };
 
   return (
     <section className="mt-10">
@@ -233,15 +245,17 @@ export function DevelopmentSection({ ticket, run, reload, primary }: { ticket: D
         </div>
       ) : null}
 
-      {transferring ? (
+      {transferring || analysisDraft ? (
         <TransferModal
+          key={analysisDraft ? `${analysisDraft.runId}:${analysisDraft.repositoryId}` : "manual"}
           ticket={ticket}
           targets={targets}
+          draft={analysisDraft ?? undefined}
           primary={primary ?? null}
           reload={reload}
-          onClose={() => setTransferring(false)}
+          onClose={closeTransfer}
           onDone={(text) => {
-            setTransferring(false);
+            closeTransfer();
             void run(async () => undefined, text);
           }}
         />
@@ -422,6 +436,7 @@ type Note = { kind: "error" | "warning"; text: string };
 function TransferModal({
   ticket,
   targets,
+  draft,
   primary,
   reload,
   onClose,
@@ -429,6 +444,7 @@ function TransferModal({
 }: {
   ticket: DevTicket;
   targets: TransferTarget[];
+  draft?: AnalysisDraft;
   primary: { id: string; number: string } | null;
   reload(): Promise<unknown>;
   onClose(): void;
@@ -436,20 +452,29 @@ function TransferModal({
 }) {
   const primaryText = (failure: unknown) =>
     failure instanceof ApiFailure && failure.code === "USE_PRIMARY_TICKET" ? `중복 티켓입니다. 대표 티켓${primary ? `(${primary.number})` : ""}에서 이관하세요.` : failureLine(failure);
-  const [title, setTitle] = useState(ticket.title.slice(0, 256));
-  const [summary, setSummary] = useState("");
+  const [title, setTitle] = useState(draft?.title ?? ticket.title.slice(0, 256));
+  const [summary, setSummary] = useState(draft?.summary ?? "");
   // 기본 저장소가 골라져 있다. 이미 이관한 저장소·쓸 수 없는 저장소는 목록에 없다(API 명세 23.3).
-  const [target, setTarget] = useState((targets.find((t) => t.isDefault) ?? targets[0])?.id ?? "");
+  const [target, setTarget] = useState(draft?.repositoryId ?? (targets.find((t) => t.isDefault) ?? targets[0])?.id ?? "");
+  const [routingReason, setRoutingReason] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
   const key = useRef(newKey());
+  const changedTarget = !!draft && target !== draft.repositoryId;
 
   async function showPreview() {
     setBusy(true);
     setNote(null);
     try {
-      setPreview(await api<Preview>("POST", `/tickets/${ticket.id}/github-transfers/preview`, { body: { expectedVersion: ticket.version, title: title.trim(), summary: summary.trim(), ...(target ? { repositoryId: target } : {}) } }));
+      setPreview(await api<Preview>("POST", `/tickets/${ticket.id}/github-transfers/preview`, {
+        body: {
+          expectedVersion: ticket.version, title: title.trim(), summary: summary.trim(),
+          ...(target ? { repositoryId: target } : {}),
+          ...(draft ? { analysisRunId: draft.runId, suggestedRepositoryId: draft.repositoryId } : {}),
+          ...(changedTarget ? { routingReason: routingReason.trim() } : {}),
+        },
+      }));
     } catch (failure) {
       if (isConflict(failure)) {
         await reload();
@@ -485,10 +510,10 @@ function TransferModal({
     <Modal
       open
       size="lg"
-      modalHeading={preview ? "이관 미리보기" : "GitHub 이슈로 이관"}
-      primaryButtonText={preview ? "이관" : "미리보기"}
+      modalHeading={preview ? "이관 미리보기" : draft ? "GitHub 이슈 초안 검토" : "GitHub 이슈로 이관"}
+      primaryButtonText={preview ? (draft ? "GitHub 이슈 등록" : "이관") : "미리보기"}
       secondaryButtonText={preview ? "고치기" : "취소"}
-      primaryButtonDisabled={busy || (!preview && (!title.trim() || !summary.trim()))}
+      primaryButtonDisabled={busy || (!preview && (!title.trim() || !summary.trim() || (changedTarget && !routingReason.trim()) || (!!draft && !targets.some((item) => item.id === target))))}
       onRequestClose={onClose}
       onSecondarySubmit={() => (preview ? setPreview(null) : onClose())}
       onRequestSubmit={() => void (preview ? transfer() : showPreview())}
@@ -522,7 +547,9 @@ function TransferModal({
         ) : (
           <>
             <p className="text-sm">
-              티켓 내용 중 GitHub에 보낼 것만 고릅니다. 버그면 재현 절차·기대 결과·환경, 개선이면 기대 결과·완료 기준이 함께 들어갑니다. 다음 단계에서 보낼 본문을 그대로 확인합니다.
+              {draft
+                ? "AI가 제안한 제목과 요약입니다. 추정한 원인과 공개할 내용을 검토하고 수정하세요. 다음 단계에서 GitHub에 보낼 전체 본문을 확인할 수 있습니다."
+                : "티켓 내용 중 GitHub에 보낼 것만 고릅니다. 버그면 재현 절차·기대 결과·환경, 개선이면 기대 결과·완료 기준이 함께 들어갑니다. 다음 단계에서 보낼 본문을 그대로 확인합니다."}
             </p>
             {targets.length > 1 ? (
               <Select id="transfer-repo" labelText="대상 저장소" helperText="이미 이관한 저장소와 지금 쓸 수 없는 저장소는 고를 수 없습니다." value={target} onChange={(e) => setTarget(e.target.value)}>
@@ -534,6 +561,9 @@ function TransferModal({
               <p className="text-sm">
                 대상 저장소 <span className="font-semibold">{targets[0].label}</span> <span className="font-mono text-xs">{targets[0].fullName}</span>
               </p>
+            ) : null}
+            {changedTarget ? (
+              <TextArea id="transfer-routing-reason" labelText="추천 저장소를 바꾸는 이유" helperText="이유는 티켓의 결정 기록에 남습니다." maxLength={500} rows={3} value={routingReason} onChange={(e) => setRoutingReason(e.target.value)} />
             ) : null}
             <TextInput id="transfer-title" labelText="이슈 제목" maxLength={256} value={title} onChange={(e) => setTitle(e.target.value)} />
             <TextArea

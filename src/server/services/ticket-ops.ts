@@ -52,6 +52,7 @@ import {
 } from "./tickets";
 import { syncDeadlines } from "./sla";
 import { IMPACTS, priorityOf, URGENCIES } from "./triage";
+import { enqueueTriage, triageEnabled } from "./triage-run";
 import { bumpChangeSet, canWriteProject, readinessOf, resolutionPath } from "./development";
 import { assertApproved, ensureApproval, rejectedRequest } from "./approvals";
 import { syncOla } from "./ola";
@@ -363,6 +364,9 @@ export async function updateTicket(
     if (hook) await hook(tx, ticket, set);
     if (Object.keys(set).length === 0) return ticket.id;
     const updated = await save(tx, app, ticket, set);
+    if (set.projectId && set.projectId !== ticket.projectId && await triageEnabled(app, tx, updated)) {
+      await enqueueTriage(app, tx, updated, `project:${updated.version}`, null);
+    }
     for (const [kind, detail] of events) await event(tx, ticket, actor, kind, detail);
     await audit(tx, { actor, requestId }, { action: "ticket.updated", targetType: "ticket", targetId: ticket.publicId, before: pick(ticket, set), after: set });
     if (set.assigneeUserId) {

@@ -2399,3 +2399,13 @@ ALTER TABLE "work_channel_messages" ADD CONSTRAINT "work_channel_messages_origin
     OR (event = ANY(ARRAY['ticket_created', 'sla_warning', 'sla_breached', 'reopen_requested', 'approval_requested', 'transfer_failed', 'mail_held', 'repository_deployment', 'project_qa_ready', 'deployment_confirmation_missing']::text[]) AND author_id IS NULL AND source_path IS NOT NULL AND parent_id IS NULL));
 ALTER TABLE "work_channel_subscriptions" ADD CONSTRAINT "work_channel_subscriptions_events_ck" CHECK (events <@ ARRAY['ticket_created', 'sla_warning', 'sla_breached', 'reopen_requested', 'approval_requested', 'transfer_failed', 'mail_held', 'repository_deployment', 'project_qa_ready', 'deployment_confirmation_missing']::text[]);
 ALTER TABLE "work_channels" ADD CONSTRAINT "work_channels_events_ck" CHECK (events <@ ARRAY['ticket_created', 'sla_warning', 'sla_breached', 'reopen_requested', 'approval_requested', 'transfer_failed', 'mail_held', 'repository_deployment', 'project_qa_ready', 'deployment_confirmation_missing']::text[]);
+
+ALTER TABLE "github_transfers" ADD COLUMN "triage_run_id" bigint;
+ALTER TABLE "github_transfers" ADD COLUMN "routing_reason" text;
+ALTER TABLE "project_repositories" ADD COLUMN "routing_notes" text;
+ALTER TABLE "transfer_previews" ADD COLUMN "triage_run_id" bigint;
+ALTER TABLE "transfer_previews" ADD COLUMN "routing_reason" text;
+ALTER TABLE "triage_runs" ADD COLUMN "analysis" jsonb;
+ALTER TABLE "github_transfers" ADD CONSTRAINT "github_transfers_triage_run_id_triage_runs_id_fk" FOREIGN KEY ("triage_run_id") REFERENCES "public"."triage_runs"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "transfer_previews" ADD CONSTRAINT "transfer_previews_triage_run_id_triage_runs_id_fk" FOREIGN KEY ("triage_run_id") REFERENCES "public"."triage_runs"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "project_repositories" ADD CONSTRAINT "project_repositories_routing_notes_ck" CHECK (char_length(routing_notes) <= 1000);

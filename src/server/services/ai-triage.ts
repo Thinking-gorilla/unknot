@@ -2,7 +2,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { App } from "../app";
 import { isStaff, type Actor } from "../auth/actor";
-import { teams, tickets, triageDecisions, triageRuns, users, type TicketType, type TriageRedactions } from "../db/schema";
+import { githubRepositories, githubTransfers, teams, tickets, triageDecisions, triageRuns, users, type TicketType, type TriageRedactions } from "../db/schema";
 import { fail, invalid } from "../http/errors";
 import { text, uuid } from "../http/input";
 import { AiError, redact } from "../integrations/ai";
@@ -10,8 +10,10 @@ import type { Tx } from "./accounts";
 import { audit } from "./audit";
 import { iso } from "./paging";
 import { updateTicket } from "./ticket-ops";
-import { findVisible, TICKET_TYPES } from "./tickets";
+import { findVisible, ticketNumber, TICKET_TYPES } from "./tickets";
 import { enqueueTriage, triageEnabled } from "./triage-run";
+import { analysisInput, collectAnalysisEvidence, routingAnalysis, saveAnalysis } from "./ticket-analysis";
+import { ticketScope } from "./scope";
 
 /** AI 분류 추천(API 명세 16.1, 코드·상태 정의서 12.1~12.2). */
 
@@ -89,6 +91,27 @@ export async function getTriage(app: App, actor: Actor, ticketPublicId: string) 
     [ticket.teamId, ...runs.map((r) => r.recommendedTeamId), ...decisions.flatMap((d) => [d.beforeTeamId, d.afterTeamId])],
     [...runs.map((r) => r.requestedBy), ...decisions.map((d) => d.decidedBy)],
   );
+  const currentInput = runs.some((run) => run.analysis) ? await analysisInput(app.db, ticket) : null;
+  const routed = await app.db.select({
+    id: githubTransfers.publicId, repository: githubRepositories.fullName, reason: githubTransfers.routingReason,
+    runId: triageRuns.publicId, decidedBy: users.name, at: githubTransfers.createdAt,
+  }).from(githubTransfers).innerJoin(triageRuns, eq(triageRuns.id, githubTransfers.triageRunId))
+    .innerJoin(githubRepositories, eq(githubRepositories.id, githubTransfers.repositoryId))
+    .innerJoin(users, eq(users.id, githubTransfers.createdBy)).where(eq(githubTransfers.ticketId, ticket.id))
+    .orderBy(desc(githubTransfers.id)).limit(LIST_LIMIT);
+  const issueRepositories = [...new Set(runs.flatMap((run) => run.analysis?.issues.map((issue) => issue.repositoryId) ?? []))];
+  const issueNumbers = [...new Set(runs.flatMap((run) => run.analysis?.issues.map((issue) => issue.number) ?? []))];
+  const linked = issueRepositories.length ? await app.db.select({
+    repositoryId: githubRepositories.publicId, issueNumber: githubTransfers.issueNumber,
+    id: tickets.publicId, number: tickets.number,
+  }).from(githubTransfers).innerJoin(githubRepositories, eq(githubRepositories.id, githubTransfers.repositoryId))
+    .innerJoin(tickets, eq(tickets.id, githubTransfers.ticketId)).where(and(
+      await ticketScope(app.db, actor), eq(githubTransfers.status, "linked"),
+      inArray(githubRepositories.publicId, issueRepositories), inArray(githubTransfers.issueNumber, issueNumbers),
+    )) : [];
+  const linkedTickets = new Map(linked.map(({ repositoryId, issueNumber, id, number }) => [
+    `${repositoryId}:${issueNumber}`, { id, number: ticketNumber(number) },
+  ]));
   const runIds = new Map(runs.map((r) => [r.id, r.publicId]));
   const missingRuns = decisions.map((d) => d.runId).filter((id): id is number => id !== null && !runIds.has(id));
   if (missingRuns.length) {
@@ -99,7 +122,17 @@ export async function getTriage(app: App, actor: Actor, ticketPublicId: string) 
   return {
     enabled: await triageEnabled(app, app.db, ticket),
     current: { type: ticket.type, team: teamOf(names, ticket.teamId) },
-    runs: runs.map((r) => runView(r, names)),
+    runs: runs.map((r) => {
+      if (!r.analysis) return { ...runView(r, names), analysis: null };
+      const { projectId, inputKey, ...view } = r.analysis;
+      return {
+        ...runView(r, names),
+        analysis: { ...view, current: projectId === ticket.projectId && inputKey === currentInput?.key,
+          issues: view.issues.map((issue) => ({ ...issue, linkedTicket: linkedTickets.get(`${issue.repositoryId}:${issue.number}`) ?? null })),
+        },
+      };
+    }),
+    routingDecisions: routed.map((row) => ({ ...row, at: iso(row.at) })),
     decisions: decisions.map((d) => ({
       id: d.publicId,
       action: d.action,
@@ -115,9 +148,12 @@ export async function getTriage(app: App, actor: Actor, ticketPublicId: string) 
 
 /** 다시 추천. 새 실행이면 202, 같은 키나 진행 중인 실행이면 200. */
 export async function requestTriage(app: App, actor: Actor, ticketPublicId: string, key: string) {
-  const ticket = await staffTicket(app, actor, ticketPublicId);
-  if (!(await triageEnabled(app, app.db, ticket))) throw fail("AI_TRIAGE_DISABLED");
-  const { run, created } = await app.db.transaction((tx) => enqueueTriage(app, tx, ticket, key, actor.userId));
+  if (!isStaff(actor.role)) throw fail("ACTION_NOT_ALLOWED");
+  const { run, created } = await app.db.transaction(async (tx) => {
+    const ticket = await findVisible(app, actor, eq(tickets.publicId, uuid.safeParse(ticketPublicId).data ?? NO_ID), tx, true);
+    if (!(await triageEnabled(app, tx, ticket))) throw fail("AI_TRIAGE_DISABLED");
+    return enqueueTriage(app, tx, ticket, key, actor.userId);
+  });
   const names = await namesOf(app, [run.recommendedTeamId], [run.requestedBy]);
   return { created, run: runView(run, names) };
 }
@@ -143,6 +179,7 @@ export async function decideTriage(app: App, actor: Actor, ticketPublicId: strin
     }
   }
   return updateTicket(app, actor, ticketPublicId, { expectedVersion: input.expectedVersion, type, teamId }, requestId, async (tx: Tx, before, set) => {
+    if (input.action === "accept" && run?.analysis) await routingAnalysis(tx, before, run.publicId);
     const afterType: TicketType = set.type ?? before.type;
     const afterTeamId = set.teamId !== undefined ? set.teamId : before.teamId;
     const [decision] = await tx
@@ -195,23 +232,30 @@ export async function processTriage(app: App, runPublicId: string, lastAttempt =
   });
   if (!started) return "skipped" as const;
   const { run, ticket, teamRows } = started;
-  const title = redact(ticket.title);
-  const body = redact(ticket.body);
   const redactions: TriageRedactions = { email: 0, phone: 0, rrn: 0, card: 0, secret: 0 };
-  for (const key of Object.keys(redactions) as (keyof TriageRedactions)[]) redactions[key] = title.counts[key] + body.counts[key];
-  const keyed = teamRows.map((t, i) => ({ key: `team_${i + 1}`, id: t.id, name: redact(t.name).text }));
   try {
-    const result = await app.ai!.recommend({ title: title.text, body: body.text, type: ticket.type, teams: keyed.map(({ key, name }) => ({ key, name })) });
-    await app.db.transaction((tx) =>
-      finish(tx, app, run, {
+    const title = redact(ticket.title);
+    const input = await analysisInput(app.db, ticket);
+    const body = redact(input.body);
+    for (const key of Object.keys(redactions) as (keyof TriageRedactions)[]) redactions[key] = title.counts[key] + body.counts[key];
+    const keyed = teamRows.map((t, i) => ({ key: `team_${i + 1}`, id: t.id, name: redact(t.name).text }));
+    const evidence = await collectAnalysisEvidence(app, ticket, title.text, body.text);
+    const result = await app.ai!.recommend({ title: title.text, body: body.text, type: ticket.type, teams: keyed.map(({ key, name }) => ({ key, name })), context: evidence.context });
+    await app.db.transaction(async (tx) => {
+      const [current] = await tx.select().from(tickets).where(eq(tickets.id, ticket.id)).for("update");
+      await finish(tx, app, run, {
         status: "succeeded",
         recommendedType: result.type,
         recommendedTeamId: keyed.find((t) => t.key === result.teamKey)?.id ?? null,
         confidence: result.confidence,
         rationale: result.rationale || null,
         redactions,
-      }),
-    );
+        analysis: saveAnalysis(result, evidence, ticket.projectId, input.key),
+      });
+      if (current?.projectId && current.projectId !== ticket.projectId && await triageEnabled(app, tx, current)) {
+        await enqueueTriage(app, tx, current, `project:${current.version}`, null);
+      }
+    });
     return "succeeded" as const;
   } catch (error) {
     const message = (error instanceof AiError ? error.message : "AI 분류 추천에 실패했습니다.").slice(0, 500);

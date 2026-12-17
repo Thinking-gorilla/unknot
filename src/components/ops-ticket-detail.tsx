@@ -23,6 +23,7 @@ import {
 } from "@/lib/api";
 import { useTicketOptions, type StaffOptions, type TicketOptionsView } from "@/lib/options";
 import { TICKET_WORK_PHASE_NAMES, TICKET_WORK_PHASES, type TicketWorkPhase } from "@/lib/ticket-work";
+import type { AnalysisDraft } from "@/lib/ticket-analysis";
 
 type Ref = { id: string; name: string } | null;
 type Draft = { id: string; body: string; author: { name: string }; viaToken: boolean; createdAt: string };
@@ -98,6 +99,7 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
   const [action, setAction] = useState<string | null>(null);
   const [disposing, setDisposing] = useState(false);
   const [me, setMe] = useState<Session["user"] | null>(null);
+  const [analysisDraft, setAnalysisDraft] = useState<AnalysisDraft | null>(null);
   const { relations, setRelations, reload: reloadRelations } = useRelations(ticketId, ticket?.version ?? 0);
   // 저장소별 이관 가운데 하나라도 만드는 중이면 다시 읽는다.
   const devState = ticket?.development;
@@ -236,7 +238,26 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
             }}
           />
 
-          <DevelopmentSection ticket={ticket} run={run} reload={reload} primary={relations?.primary ? { id: relations.primary.ticket.id, number: relations.primary.ticket.number } : null} />
+          <div className="mt-8">
+            <TriagePanel
+              ticket={ticket}
+              teams={staff.teams}
+              run={(act, done) => run(act as () => Promise<OpsDetail | void>, done)}
+              hasProject={!!ticket.project}
+              hasPrimary={!!relations?.primary}
+              eligibleRepositories={dev.transferTargets?.map((target) => target.id) ?? []}
+              onDraft={setAnalysisDraft}
+              onLinked={reloadRelations}
+            />
+          </div>
+          <DevelopmentSection
+            ticket={ticket}
+            run={run}
+            reload={reload}
+            primary={relations?.primary ? { id: relations.primary.ticket.id, number: relations.primary.ticket.number } : null}
+            analysisDraft={analysisDraft}
+            clearAnalysisDraft={() => setAnalysisDraft(null)}
+          />
           {dev.resolutionPath === "code_change" ? <VerificationSection ticket={ticket} run={run} /> : null}
           {dev.transfer || dev.history.length ? <DevelopmentEvents ticketId={ticket.id} version={ticket.version} /> : null}
 
@@ -268,7 +289,6 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
         <aside className="flex flex-col gap-4">
           <SlaPanel ticketId={ticket.id} version={ticket.version} />
           <OlaPanel ticketId={ticket.id} version={ticket.version} />
-          <TriagePanel ticket={ticket} teams={staff.teams} run={(act, done) => run(act as () => Promise<OpsDetail>, done)} />
           <Classification ticket={ticket} options={options} staff={staff} onSave={(body, done) => run(() => api<OpsDetail>("PATCH", `/tickets/${ticket.id}`, { body: { ...body, expectedVersion: ticket.version } }), done)} />
           <TimesPanel ticket={ticket} />
           <KnowledgeLinks ticketId={ticket.id} staff />

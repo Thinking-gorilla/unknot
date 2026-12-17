@@ -1,13 +1,17 @@
 "use client";
 
 import { Button, InlineNotification, Modal, Select, SelectItem, Stack, Tag, TextArea } from "@carbon/react";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { failureLine, Panel, type BaseDetail } from "@/components/ticket-detail";
+import { failureLine, Panel, ReasonModal, type BaseDetail } from "@/components/ticket-detail";
 import { api, ApiFailure, dateTime, newKey, TYPE_NAMES } from "@/lib/api";
+import { ANALYSIS_CATEGORY_NAMES, type AnalysisDraft, type AnalysisIssue, type AnalysisView } from "@/lib/ticket-analysis";
 
 // ── 응답 모양(서버 getTriage, API 명세 16.1) ─────────────────────
 
 type Team = { id: string; name: string } | null;
+type Issue = AnalysisIssue & { linkedTicket: { id: string; number: string } | null };
+type Analysis = Omit<AnalysisView, "issues"> & { issues: Issue[] };
 type TriageRun = {
   id: string;
   status: "queued" | "running" | "succeeded" | "failed";
@@ -18,9 +22,11 @@ type TriageRun = {
   requestedBy: { name: string } | null;
   createdAt: string;
   finishedAt: string | null;
+  analysis: Analysis | null;
 };
 type TriageDecision = { id: string; action: "accept" | "modify"; runId: string | null; before: { type: string; team: Team }; after: { type: string; team: Team }; reason: string; decidedBy: { name: string }; createdAt: string };
-type TriageView = { enabled: boolean; current: { type: string; team: Team }; runs: TriageRun[]; decisions: TriageDecision[] };
+type RoutingDecision = { id: string; repository: string; reason: string | null; runId: string; decidedBy: string; at: string };
+type TriageView = { enabled: boolean; current: { type: string; team: Team }; runs: TriageRun[]; decisions: TriageDecision[]; routingDecisions: RoutingDecision[] };
 
 const RUN_STATUS: Record<string, [string, "blue" | "purple" | "green" | "red"]> = {
   queued: ["추천 대기", "blue"],
@@ -40,12 +46,23 @@ type Run = (action: () => Promise<BaseDetail | void>, done?: string) => Promise<
  * SCR-12의 "AI 분류 추천"(API 명세 16.1, 코드·상태 정의서 12장). 추천은 참고값이고,
  * 담당자가 수락하거나 고쳐서 적용할 때만 티켓의 유형·팀이 바뀐다. 결정에는 사유가 필요하다.
  */
-export function TriagePanel({ ticket, teams, run }: { ticket: BaseDetail; teams: { id: string; name: string }[]; run: Run }) {
+export function TriagePanel({ ticket, teams, run, hasProject, hasPrimary, eligibleRepositories, onDraft, onLinked }: {
+  ticket: BaseDetail;
+  teams: { id: string; name: string }[];
+  run: Run;
+  hasProject: boolean;
+  hasPrimary: boolean;
+  eligibleRepositories: string[];
+  onDraft(draft: AnalysisDraft): void;
+  onLinked(): Promise<unknown>;
+}) {
   const [view, setView] = useState<TriageView | null>(null);
   const [loadError, setLoadError] = useState("");
   const [requestError, setRequestError] = useState("");
   const [requesting, setRequesting] = useState(false);
   const [deciding, setDeciding] = useState<"accept" | "modify" | null>(null);
+  const [linking, setLinking] = useState<{ runId: string; issue: Issue } | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const runKey = useRef("");
 
   const load = useCallback(
@@ -91,17 +108,21 @@ export function TriagePanel({ ticket, teams, run }: { ticket: BaseDetail; teams:
     }
   }
 
-  if (!view) return <Panel title="AI 분류 추천">{loadError ? <p className="text-sm text-app-danger">{loadError}</p> : <p className="text-sm text-(--cds-text-secondary)">불러오는 중…</p>}</Panel>;
+  if (!view) return <Panel title="AI 티켓 분석">{loadError ? <p className="text-sm text-app-danger">{loadError}</p> : <p className="text-sm text-(--cds-text-secondary)">불러오는 중…</p>}</Panel>;
   const editable = ticket.can.includes("edit");
-  const recommendation = latest?.status === "succeeded" ? latest.recommendation : null;
+  const recommendation = latest?.status === "succeeded" && latest.analysis?.current !== false ? latest.recommendation : null;
+  const analyzed = view.runs.find((entry) => entry.analysis);
+  const analysis = analyzed?.analysis;
+  const priorRuns = view.runs.filter((entry) => entry.id !== analyzed?.id && entry.analysis);
+  const runTimes = new Map(view.runs.map((entry) => [entry.id, dateTime(entry.createdAt)]));
 
   return (
     <Panel
-      title="AI 분류 추천"
+      title="AI 티켓 분석"
       actions={
         view.enabled && editable ? (
           <Button size="sm" kind="ghost" disabled={requesting || moving} onClick={() => void requestRun()}>
-            다시 추천
+            {latest ? "다시 분석" : "분석 요청"}
           </Button>
         ) : null
       }
@@ -131,7 +152,7 @@ export function TriagePanel({ ticket, teams, run }: { ticket: BaseDetail; teams:
             ) : null}
             {latest.status === "failed" ? <p className="mt-2 text-xs text-app-danger">{latest.error ?? "추천하지 못했습니다."} 수동으로 분류하면 됩니다.</p> : null}
             {recommendation ? (
-              <div className="mt-2 border-l-4 border-app-pending-border bg-app-surface p-3">
+              <div className="mt-2 border border-app-border bg-app-surface p-3">
                 <p className="text-xs text-(--cds-text-secondary)">참고값 · 수락하거나 고쳐 적용하기 전에는 티켓이 바뀌지 않습니다.</p>
                 <dl className="mt-1">
                   <div className="py-0.5">
@@ -156,6 +177,19 @@ export function TriagePanel({ ticket, teams, run }: { ticket: BaseDetail; teams:
           <p className="text-sm text-(--cds-text-secondary)">아직 추천이 없습니다.</p>
         )}
 
+        {analysis && analyzed ? (
+          <AnalysisSummary
+            analysis={analysis}
+            actionable={analysis.current && view.enabled && analyzed.id === latest?.id}
+            hasProject={hasProject}
+            ticketId={ticket.id}
+            canRelate={editable && !hasPrimary && ticket.status !== "resolved" && ticket.status !== "closed"}
+            eligibleRepositories={ticket.can.includes("transfer") ? eligibleRepositories : []}
+            onDraft={(repositoryId, draft) => onDraft({ ...draft, repositoryId, runId: analyzed.id })}
+            onLink={(issue) => setLinking({ issue, runId: analyzed.id })}
+          />
+        ) : null}
+
         {editable && (recommendation || view.enabled) ? (
           <div className="flex flex-wrap gap-2">
             {recommendation ? (
@@ -166,6 +200,32 @@ export function TriagePanel({ ticket, teams, run }: { ticket: BaseDetail; teams:
             <Button size="sm" kind="tertiary" onClick={() => setDeciding("modify")}>
               수정
             </Button>
+          </div>
+        ) : null}
+        {view.routingDecisions.length || priorRuns.length ? (
+          <div>
+            <Button size="sm" kind="ghost" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}>
+              {historyOpen ? "분석·저장소 결정 기록 접기" : "분석·저장소 결정 기록 보기"}
+            </Button>
+            {historyOpen ? (
+              <ul className="space-y-2 p-2 text-sm">
+                {view.routingDecisions.map((decision) => (
+                  <li key={decision.id} className="border-b border-app-border py-2">
+                    <p className="break-words font-semibold">{decision.repository}</p>
+                    {decision.reason ? <p className="whitespace-pre-wrap break-words">{decision.reason}</p> : null}
+                    <p className="text-xs text-(--cds-text-secondary)">{decision.decidedBy} · {dateTime(decision.at)}{runTimes.has(decision.runId) ? ` · 분석 ${runTimes.get(decision.runId)}` : ""}</p>
+                  </li>
+                ))}
+                {priorRuns.map((entry) => entry.analysis ? (
+                  <li key={entry.id} className="border-b border-app-border py-2">
+                    <details>
+                      <summary className="cursor-pointer">{dateTime(entry.createdAt)} · {ANALYSIS_CATEGORY_NAMES[entry.analysis.category]}</summary>
+                      <AnalysisSummary analysis={entry.analysis} />
+                    </details>
+                  </li>
+                ) : null)}
+              </ul>
+            ) : null}
           </div>
         ) : null}
 
@@ -208,7 +268,116 @@ export function TriagePanel({ ticket, teams, run }: { ticket: BaseDetail; teams:
           }}
         />
       ) : null}
+      {linking ? (
+        <ReasonModal
+          open
+          heading={linking.issue.linkedTicket ? "대표 티켓으로 연결" : "기존 GitHub 이슈 연결"}
+          helper={linking.issue.linkedTicket
+            ? `이 티켓을 ${linking.issue.linkedTicket.number}의 중복 티켓으로 연결합니다. 이후 개발 이슈는 대표 티켓에서 관리합니다.`
+            : `${linking.issue.repository} #${linking.issue.number}을(를) 이 티켓에 연결합니다.`}
+          submitText="연결"
+          onClose={() => setLinking(null)}
+          onSubmit={async () => {
+            const { issue, runId } = linking;
+            const ok = await run(async () => {
+              if (issue.linkedTicket) {
+                await api("POST", `/tickets/${ticket.id}/relations`, { body: { kind: "duplicate", targetId: issue.linkedTicket.id } });
+              } else {
+                await api("POST", `/tickets/${ticket.id}/github-transfers/link-analysis-issue`, {
+                  body: { expectedVersion: ticket.version, runId, repositoryId: issue.repositoryId, issueNumber: issue.number },
+                });
+              }
+            }, issue.linkedTicket ? "대표 티켓에 연결했습니다." : "기존 GitHub 이슈를 연결했습니다.");
+            if (ok) {
+              setLinking(null);
+              await Promise.all([load(), onLinked()]);
+            }
+            return ok;
+          }}
+        />
+      ) : null}
     </Panel>
+  );
+}
+
+function AnalysisSummary({ analysis, actionable, hasProject, ticketId, canRelate, eligibleRepositories = [], onDraft, onLink }: {
+  analysis: Analysis;
+  actionable?: boolean;
+  hasProject?: boolean;
+  ticketId?: string;
+  canRelate?: boolean;
+  eligibleRepositories?: string[];
+  onDraft?(repositoryId: string, draft: NonNullable<Analysis["draft"]>): void;
+  onLink?(issue: Issue): void;
+}) {
+  const draft = analysis.draft;
+  return (
+    <div className="space-y-4 py-2 text-sm">
+      <Tag size="sm" type="blue">{ANALYSIS_CATEGORY_NAMES[analysis.category]}</Tag>
+      {ticketId && !analysis.current ? <p className="text-(--cds-text-secondary)">티켓 내용이나 프로젝트가 바뀌었습니다. 현재 내용으로 다시 분석하세요.</p> : null}
+      <dl className="space-y-2">
+        <div><dt className="font-semibold">원인 추정</dt><dd className="whitespace-pre-wrap break-words">{analysis.cause}</dd></div>
+        <div><dt className="font-semibold">권장 해결 방법</dt><dd className="whitespace-pre-wrap break-words">{analysis.solution}</dd></div>
+        {analysis.question ? <div><dt className="font-semibold">요청자에게 확인할 내용</dt><dd className="whitespace-pre-wrap break-words">{analysis.question}</dd></div> : null}
+      </dl>
+      {analysis.checks.length ? (
+        <div>
+          <h3 className="font-semibold">확인할 항목</h3>
+          <ul className="mt-1 list-disc space-y-1 pl-5">{analysis.checks.map((item, index) => <li key={index} className="break-words">{item}</li>)}</ul>
+        </div>
+      ) : null}
+      {analysis.references.length ? (
+        <div>
+          <h3 className="font-semibold">관련 지식 문서</h3>
+          <ul className="mt-1 space-y-1">
+            {analysis.references.map((item) => <li key={item.slug}><Link className="cds--link break-words" href={`/portal/faq/${encodeURIComponent(item.slug)}`}>{item.title}</Link></li>)}
+          </ul>
+        </div>
+      ) : null}
+      {ticketId && !hasProject ? <p className="text-(--cds-text-secondary)">분류·배정에서 프로젝트를 연결하면 저장소 분석이 이어집니다.</p> : null}
+      {analysis.repositories.length ? (
+        <div>
+          <h3 className="font-semibold">추천 저장소</h3>
+          <ul className="mt-1 divide-y divide-app-border">
+            {analysis.repositories.map((repo) => (
+              <li key={repo.id} className="space-y-1 py-2">
+                <p className="break-words"><span className="font-semibold">{repo.label}</span> · {repo.fullName} · {repo.role === "primary" ? "우선 확인" : "함께 확인"}</p>
+                <p className="whitespace-pre-wrap break-words">{repo.reason}</p>
+                {actionable && draft && eligibleRepositories.includes(repo.id) ? (
+                  <Button size="sm" kind="tertiary" onClick={() => onDraft?.(repo.id, draft)}>{repo.label} 이슈 초안 검토</Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {hasProject && !analysis.repositories.length ? <p className="text-(--cds-text-secondary)">추천할 만한 저장소 근거가 부족합니다.</p> : null}
+      {analysis.issues.length || analysis.issueLookupIncomplete ? (
+        <div>
+          <h3 className="font-semibold">최근 열린 이슈에서 확인한 후보</h3>
+          {analysis.issueLookupIncomplete ? <p className="text-xs text-(--cds-text-secondary)">일부 저장소의 열린 이슈를 조회하지 못했습니다.</p> : null}
+          <ul className="mt-1 divide-y divide-app-border">
+            {analysis.issues.map((issue) => (
+              <li key={`${issue.repositoryId}:${issue.number}`} className="space-y-1 py-2">
+                <a className="cds--link break-words" href={issue.url} target="_blank" rel="noreferrer">{issue.repository} #{issue.number} · {issue.title}</a>
+                {issue.linkedTicket ? (
+                  <div>
+                    {issue.linkedTicket.id === ticketId ? <p className="text-(--cds-text-secondary)">이 티켓에 연결됨</p> : (
+                      <>
+                        <Link className="cds--link mr-2" href={`/ops/tickets/${issue.linkedTicket.id}`}>연결된 티켓 {issue.linkedTicket.number}</Link>
+                        {actionable && canRelate ? <Button size="sm" kind="ghost" onClick={() => onLink?.(issue)}>대표 티켓으로 연결</Button> : null}
+                      </>
+                    )}
+                  </div>
+                ) : actionable && eligibleRepositories.includes(issue.repositoryId) ? (
+                  <div><Button size="sm" kind="tertiary" onClick={() => onLink?.(issue)}>기존 이슈 연결</Button></div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

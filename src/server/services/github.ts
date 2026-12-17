@@ -31,6 +31,8 @@ import { findVisible, ticketNumber } from "./tickets";
 import { DEPLOY_EVENTS, deploymentSubject, enqueueProjectItem, handleDeploymentEvent } from "./deployments";
 import { resyncRepository, syncIssueEvent } from "./task-issues";
 import { invalidateReleaseQa, releasePullRevision } from "./release-plan-webhook";
+import { currentRoutingAnalysis, routingAnalysis } from "./ticket-analysis";
+import { triageEnabled } from "./triage-run";
 
 type Transfer = typeof githubTransfers.$inferSelect;
 
@@ -40,10 +42,16 @@ const MAX_ATTEMPTS = 5;
 const NO_ID = "00000000-0000-0000-0000-000000000000";
 
 export const reposInput = z.strictObject({ settingsVersion: z.number().int().min(1), repositoryIds: z.array(uuid).max(500) });
-export const previewInput = z.strictObject({ expectedVersion: z.number().int().min(1), title: text(256), summary: bodyText(20000), repositoryId: uuid.optional() });
+export const previewInput = z.strictObject({
+  expectedVersion: z.number().int().min(1), title: text(256), summary: bodyText(20000), repositoryId: uuid.optional(),
+  analysisRunId: uuid.optional(), suggestedRepositoryId: uuid.optional(), routingReason: text(500).optional(),
+});
 export const transferInput = z.strictObject({ previewId: uuid });
 export const reasonInput = z.strictObject({ reason: text(500) });
 export const manualLinkInput = z.strictObject({ issueNumber: z.number().int().min(1), reason: text(500) });
+export const linkAnalysisIssueInput = z.strictObject({
+  expectedVersion: z.number().int().min(1), runId: uuid, repositoryId: uuid, issueNumber: z.number().int().positive(),
+});
 
 function github(app: App) {
   if (!app.github) throw fail("GITHUB_NOT_CONFIGURED");
@@ -218,15 +226,15 @@ async function event(tx: Db, ticketId: number, actorUserId: number | null, kind:
 }
 
 /** 이관 본문의 허용 목록(API 명세 14.4). 고객 연락처·고객사 이름·내부 메모·첨부는 넣지 않는다. */
-export function composeIssueBody(app: App, ticket: typeof tickets.$inferSelect, summary: string, isPrivate: boolean) {
+export function composeIssueBody(app: App, ticket: typeof tickets.$inferSelect, summary: string, isPrivate: boolean, includeTicketFields = true) {
   const parts = [summary.trim()];
   const section = (title: string, value: string | null) => value && parts.push(`### ${title}\n${value.trim()}`);
-  if (ticket.type === "bug") {
+  if (includeTicketFields && ticket.type === "bug") {
     section("재현 절차", ticket.reproSteps);
     section("기대 결과", ticket.expectedResult);
     section("환경", ticket.environment);
   }
-  if (ticket.type === "improvement") {
+  if (includeTicketFields && ticket.type === "improvement") {
     section("기대 결과", ticket.expectedResult);
     section("완료 기준", ticket.doneCriteria);
   }
@@ -254,16 +262,26 @@ export async function previewTransfer(app: App, actor: Actor, ticketPublicId: st
   await assertNotDuplicate(app.db, ticket.id);
   await assertApproved(app.db, ticket.id);
   const { repo } = await transferTarget(app, app.db, actor, ticket, { publicId: input.repositoryId });
+  let triageRunId: number | null = null;
+  if (input.analysisRunId) {
+    if (!(await triageEnabled(app, app.db, ticket))) throw fail("AI_TRIAGE_DISABLED");
+    const { run, analysis } = await routingAnalysis(app.db, ticket, input.analysisRunId);
+    const suggested = analysis.repositories.find((candidate) => candidate.id === input.suggestedRepositoryId);
+    if (!analysis.draft || !suggested) throw invalid("suggestedRepositoryId", "NOT_ALLOWED");
+    if (suggested.id !== repo.publicId && !input.routingReason) throw invalid("routingReason", "REQUIRED");
+    triageRunId = run.id;
+  } else if (input.suggestedRepositoryId || input.routingReason) throw invalid("analysisRunId", "REQUIRED");
   const [busy] = await app.db
     .select({ id: githubTransfers.id })
     .from(githubTransfers)
     .where(and(eq(githubTransfers.ticketId, ticket.id), eq(githubTransfers.repositoryId, repo.id), inArray(githubTransfers.status, [...ACTIVE])));
   if (busy) throw invalid("repositoryId", "DUPLICATE");
-  const body = composeIssueBody(app, ticket, input.summary, repo.isPrivate);
+  const body = composeIssueBody(app, ticket, input.summary, repo.isPrivate, !triageRunId);
   if (body.length + 60 > 65536) throw invalid("summary", "TOO_LONG");
   const [preview] = await app.db
     .insert(transferPreviews)
-    .values({ ticketId: ticket.id, repositoryId: repo.id, ticketVersion: ticket.version, title: input.title, body, createdBy: actor.userId, expiresAt: new Date(app.now().getTime() + PREVIEW_TTL_MS) })
+    .values({ ticketId: ticket.id, repositoryId: repo.id, ticketVersion: ticket.version, title: input.title, body, triageRunId,
+      routingReason: input.routingReason ?? null, createdBy: actor.userId, expiresAt: new Date(app.now().getTime() + PREVIEW_TTL_MS) })
     .returning();
   return {
     previewId: preview.publicId,
@@ -300,6 +318,8 @@ export async function requestTransfer(app: App, actor: Actor, ticketPublicId: st
     if (!preview || preview.createdBy !== actor.userId || preview.expiresAt <= app.now() || preview.ticketVersion !== ticket.version || preview.repositoryId !== repo.id) {
       throw fail("PREVIEW_STALE");
     }
+    if (preview.triageRunId !== null &&
+      (!(await triageEnabled(app, tx, ticket)) || !(await currentRoutingAnalysis(tx, ticket, preview.triageRunId)))) throw fail("PREVIEW_STALE");
     const marker = randomUUID().replace(/-/g, "");
     const [transfer] = await tx
       .insert(githubTransfers)
@@ -311,17 +331,61 @@ export async function requestTransfer(app: App, actor: Actor, ticketPublicId: st
         requestKey: key,
         title: preview.title,
         body: `${preview.body}\n\n${markerLine(marker)}`,
+        triageRunId: preview.triageRunId,
+        routingReason: preview.routingReason,
         createdBy: actor.userId,
       })
       .returning();
     await tx.update(tickets).set({ version: sql`${tickets.version} + 1`, updatedAt: app.now() }).where(eq(tickets.id, ticket.id));
     await event(tx, ticket.id, actor.userId, "transfer_requested", { transferId: transfer.publicId, repository: repo.fullName });
-    await audit(tx, { actor, requestId }, { action: "github.transfer_requested", targetType: "github_transfer", targetId: transfer.publicId, after: { ticket: ticket.publicId, repository: repo.fullName } });
+    await audit(tx, { actor, requestId }, { action: "github.transfer_requested", targetType: "github_transfer", targetId: transfer.publicId,
+      reason: preview.routingReason ?? undefined, after: { ticket: ticket.publicId, repository: repo.fullName, triageRunId: preview.triageRunId } });
     // 티켓 변경과 이관 작업 등록은 같은 트랜잭션이다(FSD F-07).
     await app.queue.send(tx, GITHUB_TRANSFER_QUEUE, { transferId: transfer.publicId });
     return { created: true, transfer };
   });
   return { created: result.created, transfer: await transferView(app, actor, result.transfer) };
+}
+
+/** 분석에서 찾은 기존 이슈를 연결한다. 이미 다른 티켓이 대표인 경우 관련 티켓에서 처리한다. */
+export async function linkAnalysisIssue(app: App, actor: Actor, ticketPublicId: string, input: z.infer<typeof linkAnalysisIssueInput>, requestId: string) {
+  const gh = github(app);
+  const where = eq(tickets.publicId, uuid.safeParse(ticketPublicId).data ?? NO_ID);
+  const ticket = await findVisible(app, actor, where);
+  if (!(await triageEnabled(app, app.db, ticket))) throw fail("AI_TRIAGE_DISABLED");
+  const target = await transferTarget(app, app.db, actor, ticket, { publicId: input.repositoryId });
+  const { analysis } = await routingAnalysis(app.db, ticket, input.runId);
+  if (!analysis.issues.some((issue) => issue.repositoryId === input.repositoryId && issue.number === input.issueNumber)) throw invalid("issueNumber", "NOT_ALLOWED");
+  const issue = await gh.getIssue(target.installation.installationId, target.repo.fullName, input.issueNumber);
+  if (!issue || issue.number !== input.issueNumber || issue.state !== "open") throw invalid("issueNumber", "NOT_ALLOWED");
+  const id = await app.db.transaction(async (tx) => {
+    const locked = await findVisible(app, actor, where, tx, true);
+    const { repo } = await transferTarget(app, tx, actor, locked, { publicId: input.repositoryId });
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`github-issue:${repo.id}:${input.issueNumber}`}, 0))`);
+    const [owner] = await tx.select().from(githubTransfers).where(and(eq(githubTransfers.repositoryId, repo.id), eq(githubTransfers.issueNumber, input.issueNumber), eq(githubTransfers.status, "linked")));
+    if (owner?.ticketId === locked.id) return owner.id;
+    if (owner) throw invalid("issueNumber", "IN_USE");
+    if (locked.version !== input.expectedVersion) throw fail("VERSION_CONFLICT");
+    if (!(await triageEnabled(app, tx, locked))) throw fail("AI_TRIAGE_DISABLED");
+    await assertNotDuplicate(tx, locked.id);
+    await assertApproved(tx, locked.id);
+    const { run } = await routingAnalysis(tx, locked, input.runId);
+    const [busy] = await tx.select({ id: githubTransfers.id }).from(githubTransfers).where(and(
+      eq(githubTransfers.ticketId, locked.id), eq(githubTransfers.repositoryId, repo.id), inArray(githubTransfers.status, [...ACTIVE]),
+    ));
+    if (busy) throw invalid("repositoryId", "DUPLICATE");
+    const [transfer] = await tx.insert(githubTransfers).values({
+      organizationId: locked.organizationId, ticketId: locked.id, repositoryId: repo.id, triageRunId: run.id,
+      marker: randomUUID().replace(/-/g, ""), requestKey: randomUUID(), title: issue.title.slice(0, 256),
+      body: `기존 GitHub 이슈 #${issue.number} 연결`, routingReason: `기존 이슈 #${issue.number} 연결`, createdBy: actor.userId,
+    }).returning();
+    await linkIssue(app, tx, transfer, issue, "manual", { userId: actor.userId, reason: "AI 분석에서 찾은 기존 GitHub 이슈에 연결" });
+    await audit(tx, { actor, requestId }, { action: "github.transfer_existing_linked", targetType: "github_transfer", targetId: transfer.publicId,
+      after: { issueNumber: issue.number, repository: repo.fullName, triageRunId: run.id } });
+    return transfer.id;
+  });
+  const [transfer] = await app.db.select().from(githubTransfers).where(eq(githubTransfers.id, id));
+  return transferView(app, actor, transfer);
 }
 
 async function findTransfer(app: App, actor: Actor, publicId: string, db: Db = app.db) {
