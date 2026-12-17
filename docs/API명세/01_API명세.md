@@ -1082,10 +1082,12 @@ task: `{ id, projectId, cycleId, title, description, assignee: { id, name } \| n
 
 | 요청 | 권한 | 입력 | 성공 |
 |---|---|---|---|
-| `GET /notifications?unread=true&limit=&cursor=` | 로그인(세션) | — | 200 · `{ items: [{ id, kind, ticket: { id, number } \| null, task, detail, createdAt, readAt }], unreadCount, nextCursor }` |
+| `GET /notifications?unread=true&limit=&cursor=` | 로그인(세션) | `intakeSince`(선택, 관리자·담당자, UTC ISO 시각) | 200 · `{ items: [{ id, kind, ticket: { id, number } \| null, task, detail, createdAt, readAt }], unreadCount, nextCursor, checkedAt }` |
 | `POST /notifications/read` | 같음 | `ids` 또는 `all: true` | 204 |
 | `GET /notification-settings` | 관리자·담당자 | — | 200 · `{ items: [{ kind, email }] }` 직원 알림 종류 전부 |
 | `PUT /notification-settings` | 같음 | `items: [{ kind, email }]` | 200 |
+
+`intakeSince`를 지정하면 그 시각 이후의 외부 접수 알림만 조회한다. `detail.intakeChannel`에 접수 경로를 담으며, `unreadCount`는 전체 알림 기준이다. `checkedAt`은 조회 기준으로 삼을 DB 시각이다. 직원 알림과 DM이 공유하는 SSE 경로에서는 `ticket-intake` 이벤트로 새 접수 알림을 다시 읽도록 알린다.
 
 ### 13.11 관리 (M2)
 

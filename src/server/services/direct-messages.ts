@@ -6,7 +6,7 @@ import { directConversations as conversations, directMessages as messages, direc
 import { fail, invalid } from "../http/errors";
 import { limitOf, uuid } from "../http/input";
 import type { Db } from "./accounts";
-import { notifyDirectMessage } from "./direct-message-events";
+import { publishStaffEvent } from "./staff-events";
 import { afterCursor, cursorTime, iso, pageOf } from "./paging";
 
 export const conversationInput = z.strictObject({ recipients: z.array(uuid).min(1).max(19) });
@@ -76,7 +76,7 @@ export async function createDirectConversation(app: App, actor: Actor, body: z.i
       return { id: existing.id };
     }
     await tx.insert(participants).values(userIds.map((userId) => ({ conversationId: created.id, organizationId: actor.organizationId, userId })));
-    await notifyDirectMessage(tx, actor.organizationId, userIds);
+    await publishStaffEvent(tx, actor.organizationId, userIds, "change");
     return { id: created.publicId };
   });
 }
@@ -161,7 +161,7 @@ export async function sendDirectMessage(app: App, actor: Actor, id: string, inpu
     }).returning({ id: messages.publicId });
     await tx.update(conversations).set({ updatedAt: at }).where(eq(conversations.id, conversation.id));
     const members = await conversationPeople(tx, [conversation.id]);
-    await notifyDirectMessage(tx, actor.organizationId, members.map((member) => member.userId));
+    await publishStaffEvent(tx, actor.organizationId, members.map((member) => member.userId), "change");
     return message;
   });
 }
@@ -179,6 +179,6 @@ export async function readDirectConversation(app: App, actor: Actor, id: string,
     )).returning({ id: participants.userId });
     if (!read) return;
     const members = await conversationPeople(tx, [conversation.id]);
-    await notifyDirectMessage(tx, actor.organizationId, members.map((member) => member.userId));
+    await publishStaffEvent(tx, actor.organizationId, members.map((member) => member.userId), "change");
   });
 }

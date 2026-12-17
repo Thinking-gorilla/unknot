@@ -4,22 +4,27 @@ import type { App } from "../app";
 import { isStaff, resolveSession, type Actor } from "../auth/actor";
 import type { Db } from "./accounts";
 
+// 기존 DM 발행자와 같은 PostgreSQL 채널을 사용한다.
 const TOPIC = "unknot_direct_messages";
 const HEARTBEAT_MS = 20_000;
 const STREAM_LIMIT = 8;
 const encoder = new TextEncoder();
 
-type Event = { organizationId: number; userIds: number[] };
-type Listener = { change: () => void; close: () => void };
+type StaffEvent = "change" | "ticket-intake";
+type Event = { organizationId: number; userIds: number[]; kind?: StaffEvent };
+type Listener = { ready: () => void; change: (kind: StaffEvent) => void; close: () => void };
 const keyOf = (organizationId: number, userId: number) => `${organizationId}:${userId}`;
 
-/** PostgreSQL delivers NOTIFY after commit. The payload carries recipients only. */
-export async function notifyDirectMessage(tx: Db, organizationId: number, userIds: number[]) {
-  const event: Event = { organizationId, userIds };
-  await tx.execute(sql`select pg_notify(${TOPIC}, ${JSON.stringify(event)})`);
+/** 커밋 뒤 수신자에게 변경 신호만 보낸다. */
+export async function publishStaffEvent(tx: Db, organizationId: number, userIds: number[], kind: StaffEvent) {
+  // NOTIFY 페이로드가 PostgreSQL의 크기 제한을 넘지 않도록 나눈다.
+  for (let offset = 0; offset < userIds.length; offset += 200) {
+    const event: Event = { organizationId, userIds: userIds.slice(offset, offset + 200), kind };
+    await tx.execute(sql`select pg_notify(${TOPIC}, ${JSON.stringify(event)})`);
+  }
 }
 
-class DirectMessageListener {
+class StaffEventListener {
   private readonly listeners = new Map<string, Set<Listener>>();
   private connection: PoolClient | null = null;
   private connecting = false;
@@ -35,7 +40,7 @@ class DirectMessageListener {
     }
     group.add(listener);
     this.listeners.set(key, group);
-    if (this.connection && !this.connecting) queueMicrotask(listener.change);
+    if (this.connection && !this.connecting) queueMicrotask(listener.ready);
     else void this.connect();
 
     return () => {
@@ -68,7 +73,7 @@ class DirectMessageListener {
         return;
       }
       // The browser refreshes its snapshot when LISTEN is active, including after reconnect.
-      for (const group of this.listeners.values()) for (const listener of group) listener.change();
+      for (const group of this.listeners.values()) for (const listener of group) listener.ready();
     } catch {
       if (!connection || this.connection === connection) this.disconnect(connection);
     } finally {
@@ -94,19 +99,21 @@ class DirectMessageListener {
     } catch {
       return;
     }
+    const kind = event.kind ?? "change";
+    if (kind !== "change" && kind !== "ticket-intake") return;
     for (const userId of event.userIds) {
       const group = this.listeners.get(keyOf(event.organizationId, userId));
-      if (group) for (const listener of group) listener.change();
+      if (group) for (const listener of group) listener.change(kind);
     }
   };
 }
 
-const listeners = new WeakMap<Pool, DirectMessageListener>();
+const listeners = new WeakMap<Pool, StaffEventListener>();
 
-export function directMessageStream(app: App, actor: Actor, request: Request) {
+export function staffEventStream(app: App, actor: Actor, request: Request) {
   let hub = listeners.get(app.pool);
   if (!hub) {
-    hub = new DirectMessageListener(app.pool);
+    hub = new StaffEventListener(app.pool);
     listeners.set(app.pool, hub);
   }
   const broker = hub;
@@ -116,7 +123,7 @@ export function directMessageStream(app: App, actor: Actor, request: Request) {
     start(controller) {
       let active = true;
       let checking = false;
-      let changed = false;
+      const pending = new Set<StaffEvent>();
       let unsubscribe = () => {};
       const cleanup = () => {
         if (!active) return false;
@@ -133,8 +140,8 @@ export function directMessageStream(app: App, actor: Actor, request: Request) {
         if ((controller.desiredSize ?? 0) <= 0) close();
         else controller.enqueue(encoder.encode(chunk));
       };
-      const refresh = async (change: boolean) => {
-        changed ||= change;
+      const refresh = async (...changes: StaffEvent[]) => {
+        for (const kind of changes) pending.add(kind);
         if (!active || checking) return;
         checking = true;
         try {
@@ -144,19 +151,23 @@ export function directMessageStream(app: App, actor: Actor, request: Request) {
             close();
             return;
           }
-          push(changed ? "event: change\ndata: {}\n\n" : ": heartbeat\n\n");
-          changed = false;
+          push(pending.size ? [...pending].map((kind) => `event: ${kind}\ndata: {}\n\n`).join("") : ": heartbeat\n\n");
+          pending.clear();
         } catch {
           close();
         } finally {
           checking = false;
         }
       };
-      const timer = setInterval(() => void refresh(false), HEARTBEAT_MS);
+      const timer = setInterval(() => void refresh(), HEARTBEAT_MS);
       if (request.signal.aborted) { close(); return; }
       request.signal.addEventListener("abort", close, { once: true });
       push("retry: 3000\n: connected\n\n");
-      unsubscribe = broker.subscribe(actor, { change: () => void refresh(true), close });
+      unsubscribe = broker.subscribe(actor, {
+        ready: () => void refresh("change", "ticket-intake"),
+        change: (kind) => void refresh(kind),
+        close,
+      });
     },
     cancel() { stop(); },
   }, { highWaterMark: 4 });

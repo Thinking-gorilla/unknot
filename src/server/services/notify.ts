@@ -1,10 +1,11 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { App } from "../app";
-import type { Actor } from "../auth/actor";
+import { isStaff, type Actor } from "../auth/actor";
 import { mailDeliveries, notifications, notificationSettings, tickets, users, type NotificationKind } from "../db/schema";
 import type { Db } from "./accounts";
 import { dispatchChannels } from "./channels";
 import { ticketScope } from "./scope";
+import { publishStaffEvent } from "./staff-events";
 
 /** 직원이 메일을 끌 수 있는 알림(코드·상태 정의서 9.5). 나머지는 고객 안내라 끌 수 없다. */
 export const STAFF_KINDS: NotificationKind[] = [
@@ -77,6 +78,7 @@ export async function notify(app: App, tx: Db, notice: Notice) {
       )
     : new Set<number>();
   const detail = notice.ticket ? { ...notice.detail, number: `TKT-${notice.ticket.number}`, title: notice.ticket.title } : notice.detail;
+  const intakeRecipients: number[] = [];
   for (const user of recipients) {
     if (notice.ticket && !(await canSee(tx, user, notice.ticket.id))) continue;
     await tx.insert(notifications).values({
@@ -87,10 +89,12 @@ export async function notify(app: App, tx: Db, notice: Notice) {
       taskId: notice.taskId ?? null,
       detail,
     });
+    if (notice.detail.intakeChannel && isStaff(user.role) && !user.isServiceAccount) intakeRecipients.push(user.id);
     // 서비스 계정은 메일함이 없을 수 있어 화면 알림만 남긴다.
     if (!notice.ticket || user.isServiceAccount || optedOut.has(user.id)) continue;
     await queueTicketMail(app, tx, notice, user.email, { ...detail, audience: user.role === "admin" || user.role === "agent" ? "staff" : "customer" });
   }
+  await publishStaffEvent(tx, notice.organizationId, intakeRecipients, "ticket-intake");
   if (notice.replyEmail && notice.ticket && !STAFF_KINDS.includes(notice.kind)) {
     await queueTicketMail(app, tx, notice, notice.replyEmail, { ...detail, audience: "guest" });
   }

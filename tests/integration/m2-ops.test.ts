@@ -487,6 +487,23 @@ describe("알림", () => {
     expect(mailsAfter).toHaveLength(mailsBefore.length);
     expect((await agentA.call(listNotifications, "GET", "/x?unread=true")).body.unreadCount).toBe(1);
   });
+
+  it("조회 기준 시각 이후의 외부 접수 알림을 받은 담당자에게만 보인다", async () => {
+    const baseline = await agentA.call(listNotifications, "GET", "/x");
+    const internal = await newTicket(admin, "직원이 등록한 티켓");
+    const external = await newTicket(custA1, "고객 포털에서 접수한 티켓");
+    const route = `/x?unread=true&intakeSince=${encodeURIComponent(baseline.body.checkedAt)}`;
+    const intake = await agentA.call(listNotifications, "GET", route);
+    expect(intake.status).toBe(200);
+    expect(intake.body.items).toMatchObject([{
+      kind: "ticket_assigned", ticket: { id: external.id }, detail: { intakeChannel: "portal" },
+    }]);
+    expect(intake.body.items.some((item: { ticket: { id: string } }) => item.ticket.id === internal.id)).toBe(false);
+    expect((await agentAll.call(listNotifications, "GET", route)).body.items).toEqual([]);
+    expect((await custA1.call(listNotifications, "GET", route)).status).toBe(403);
+    expect((await agentA.call(readNotifications, "POST", "/x", { body: { ids: [intake.body.items[0].id] } })).status).toBe(204);
+    expect((await agentA.call(listNotifications, "GET", route)).body.items).toEqual([]);
+  });
 });
 
 describe("무응답 처리와 종료 뒤 기간 (시계를 앞으로 돌린다)", () => {

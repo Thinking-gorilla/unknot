@@ -1,11 +1,12 @@
 "use client";
 
-import { Notification } from "@carbon/icons-react";
-import { Button, HeaderGlobalAction, InlineLoading } from "@carbon/react";
+import { Close, Notification } from "@carbon/icons-react";
+import { Button, HeaderGlobalAction, IconButton, InlineLoading } from "@carbon/react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, dateTime, failureText, NOTIFICATION_NAMES } from "@/lib/api";
-import { useDirectMessageStream } from "@/lib/direct-message-stream";
+import { createPortal } from "react-dom";
+import { api, CHANNEL_NAMES, dateTime, failureText, NOTIFICATION_NAMES } from "@/lib/api";
+import { useStaffEventStream } from "@/lib/staff-event-stream";
 
 type Item = {
   id: string;
@@ -17,6 +18,7 @@ type Item = {
     number?: string;
     by?: string;
     excerpt?: string;
+    intakeChannel?: string;
     projectId?: string;
     repositoryId?: string;
     label?: string;
@@ -29,7 +31,7 @@ type Item = {
   createdAt: string;
   readAt: string | null;
 };
-type Page = { items: Item[]; unreadCount: number; nextCursor: string | null };
+type Page = { items: Item[]; unreadCount: number; nextCursor: string | null; checkedAt: string };
 
 const POLL_MS = 60_000;
 
@@ -44,18 +46,44 @@ export function NotificationBell({ staff }: { staff: boolean }) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [intakes, setIntakes] = useState<Item[]>([]);
+  const intakeSince = useRef<string | null>(null);
+  const announced = useRef(new Set<string>());
+  const countInProgress = useRef(false);
+  const countQueued = useRef(false);
   const panel = useRef<HTMLDivElement>(null);
   const buttonContainer = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
-  const count = useCallback(
-    () =>
-      api<Page>("GET", "/notifications?unread=true&limit=1", { redirectOnAuth: false }).then(
-        (page) => setUnread(page.unreadCount),
-        () => undefined,
-      ),
-    [],
-  );
+  const count = useCallback(async () => {
+    if (countInProgress.current) {
+      countQueued.current = true;
+      return;
+    }
+    countInProgress.current = true;
+    try {
+      do {
+        countQueued.current = false;
+        const since = staff ? intakeSince.current : null;
+        const query = since ? `limit=100&intakeSince=${encodeURIComponent(since)}` : "limit=1";
+        const page = await api<Page>("GET", `/notifications?unread=true&${query}`, { redirectOnAuth: false });
+        setUnread(page.unreadCount);
+        if (staff && !since) intakeSince.current = page.checkedAt;
+        if (!since) continue;
+        const incoming = page.items.filter((item) => {
+          if (!item.ticket || announced.current.has(item.ticket.id)) return false;
+          announced.current.add(item.ticket.id);
+          return true;
+        });
+        if (incoming.length) setIntakes((previous) => [...incoming, ...previous]);
+      } while (countQueued.current);
+    } catch {
+      // 연결이 돌아오면 다음 알림 조회에서 다시 확인한다.
+    } finally {
+      countInProgress.current = false;
+    }
+  }, [staff]);
+  useStaffEventStream(staff, "ticket-intake", count);
   useEffect(() => {
     void count();
     const timer = setInterval(() => {
@@ -86,7 +114,7 @@ export function NotificationBell({ staff }: { staff: boolean }) {
       (result) => setDirectUnread(result.unreadCount), () => undefined,
     );
   }, [staff]);
-  useDirectMessageStream(staff, countDirect);
+  useStaffEventStream(staff, "change", countDirect);
   useEffect(() => { void countDirect(); }, [countDirect]);
 
   const load = useCallback(async (after: string | null) => {
@@ -132,6 +160,7 @@ export function NotificationBell({ staff }: { staff: boolean }) {
   };
 
   async function choose(item: Item) {
+    setIntakes((previous) => previous.filter((row) => row.id !== item.id));
     if (!item.readAt) {
       await api("POST", "/notifications/read", { body: { ids: [item.id] } }).catch(() => undefined);
       setUnread((n) => Math.max(0, n - 1));
@@ -147,9 +176,18 @@ export function NotificationBell({ staff }: { staff: boolean }) {
   async function readAll() {
     await api("POST", "/notifications/read", { body: { all: true } }).catch(() => undefined);
     setUnread(0);
+    setIntakes([]);
     setItems((list) => list?.map((row) => ({ ...row, readAt: row.readAt ?? new Date().toISOString() })) ?? null);
   }
 
+  function openInbox() {
+    setOpen(true);
+    void load(null);
+    countChannels();
+    void countDirect();
+  }
+
+  const latestIntake = intakes[0];
   return (
     <>
       <div ref={buttonContainer} className="relative">
@@ -160,9 +198,8 @@ export function NotificationBell({ staff }: { staff: boolean }) {
           aria-controls={open ? "app-notification-panel" : undefined}
           isActive={open}
           onClick={() => {
-            const next = !open;
-            setOpen(next);
-            if (next) { void load(null); countChannels(); void countDirect(); }
+            if (open) setOpen(false);
+            else openInbox();
           }}
         >
           <Notification size={20} />
@@ -225,6 +262,29 @@ export function NotificationBell({ staff }: { staff: boolean }) {
             ) : null}
           </div>
         </div>
+      ) : null}
+      {latestIntake?.ticket ? createPortal(
+        <div className="fixed inset-x-4 bottom-20 z-[10000] border border-app-border bg-app-surface p-4 text-(--cds-text-primary) shadow-lg sm:left-auto sm:w-96">
+          <div className="flex items-start gap-3">
+            <Notification size={20} aria-hidden className="mt-0.5 shrink-0 text-(--cds-link-primary)" />
+            <div role="status" className="min-w-0 flex-1">
+              <p className="text-sm font-semibold">{intakes.length === 1 ? "새 외부 티켓이 접수되었습니다" : `새 외부 티켓 ${intakes.length}건`}</p>
+              <p className="mt-1 break-words text-sm">{latestIntake.ticket.number} · {latestIntake.detail?.title}</p>
+              <p className="mt-1 text-xs text-(--cds-text-secondary)">{CHANNEL_NAMES[latestIntake.detail?.intakeChannel ?? ""]}</p>
+            </div>
+            <IconButton label="접수 알림 닫기" kind="ghost" size="sm" align="left" onClick={() => setIntakes([])}>
+              <Close size={16} />
+            </IconButton>
+          </div>
+          <Button size="sm" kind="tertiary" className="mt-3" onClick={() => {
+            setIntakes([]);
+            if (intakes.length > 1) openInbox();
+            else void choose(latestIntake);
+          }}>
+            {intakes.length > 1 ? "알림 목록 열기" : "티켓 열기"}
+          </Button>
+        </div>,
+        document.body,
       ) : null}
     </>
   );

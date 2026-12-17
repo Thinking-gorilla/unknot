@@ -191,7 +191,7 @@ export async function insertTicket(
  * 접수 직후의 기본 배정과 접수 알림(코드·상태 정의서 9.5). 접수와 같은 트랜잭션에서 부른다.
  * 담당자가 정해지면 그 사람에게, 팀만 정해지면 팀 구성원에게, 아무도 없으면 관리자에게 알린다.
  */
-export async function routeNewTicket(app: App, tx: Db, ticket: typeof tickets.$inferSelect) {
+export async function routeNewTicket(app: App, tx: Db, ticket: typeof tickets.$inferSelect, customerPortal = false) {
   // 회신 토큰 해시(코드·상태 정의서 13.5). 모든 접수 경로가 이 함수를 지난다.
   await tx.update(tickets).set({ replyTokenHash: replyTokenHash(replyTokenOf(app.env.AUTH_SECRET, ticket.publicId)) }).where(eq(tickets.id, ticket.id));
   const { teamId, assigneeUserId } = await defaultAssignment(tx, ticket);
@@ -209,14 +209,15 @@ export async function routeNewTicket(app: App, tx: Db, ticket: typeof tickets.$i
     });
   }
   const ref = { ...ticket };
+  const detail = ticket.channel !== "portal" || customerPortal ? { intakeChannel: ticket.channel } : {};
   if (assigneeUserId) {
-    await notify(app, tx, { kind: "ticket_assigned", organizationId: ticket.organizationId, userIds: [assigneeUserId], ticket: ref, detail: {} });
+    await notify(app, tx, { kind: "ticket_assigned", organizationId: ticket.organizationId, userIds: [assigneeUserId], ticket: ref, detail });
     // 규칙으로 바로 배정된 티켓도 채널에는 새 요청으로 알린다(사람에게는 배정 알림만 간다).
     await dispatchChannels(app, tx, { kind: "ticket_created", organizationId: ticket.organizationId, ticket: ref, detail: {} });
   } else {
     const team = await teamMemberIds(tx, teamId);
     const ids = team.length ? team : await adminIds(tx, ticket.organizationId);
-    await notify(app, tx, { kind: "ticket_created", organizationId: ticket.organizationId, userIds: ids, ticket: ref, actorUserId: ticket.requesterUserId, detail: {} });
+    await notify(app, tx, { kind: "ticket_created", organizationId: ticket.organizationId, userIds: ids, ticket: ref, actorUserId: ticket.requesterUserId, detail });
   }
   // 고객 SLA 기한(코드·상태 정의서 14.2).
   await attachDeadlines(app, tx, ticket);
@@ -419,7 +420,7 @@ export async function createTicket(app: App, actor: Actor, input: z.infer<typeof
     });
     await attachUploads(app, tx, ticket, files, { userId: actor.userId });
     await recordSubmission(tx, actor.organizationId, { userId: actor.userId }, key, requestHash, ticket.id);
-    await routeNewTicket(app, tx, ticket);
+    await routeNewTicket(app, tx, ticket, isCustomerRole(actor.role));
     await audit(tx, by, { action: "ticket.created", targetType: "ticket", targetId: ticket.publicId, after: { channel: ticket.channel, type: ticket.type } });
     return { created: true, ticketId: ticket.id };
   });

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { NewMessageStatus } from "@/components/new-message-status";
 import { PageTitle } from "@/components/shell";
 import { api, ApiFailure, dateTime, failureText, newKey } from "@/lib/api";
-import { useDirectMessageStream } from "@/lib/direct-message-stream";
+import { useStaffEventStream } from "@/lib/staff-event-stream";
 
 type Person = { id: string; name: string };
 type Conversation = { id: string; people: Person[]; unreadCount: number; updatedAt: string };
@@ -42,7 +42,7 @@ function useDirectPage<T extends { id: string }, P extends Page<T>>(path: string
     void refresh();
     return () => { ++state.version; };
   }, [refresh, revision]);
-  useDirectMessageStream(true, refresh);
+  useStaffEventStream(true, "change", refresh);
 
   async function more() {
     if (!page?.nextCursor || loadingMore) return;
