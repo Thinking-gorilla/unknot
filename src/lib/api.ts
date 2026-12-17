@@ -128,6 +128,8 @@ export const NOTIFICATION_NAMES: Record<string, string> = {
   approval_decided: "사전 승인 결과",
   repository_assigned: "저장소 담당 지정",
   repository_deployment: "담당 저장소 운영 배포",
+  project_qa_ready: "개발 작업 완료 · 검증 요청",
+  deployment_confirmation_missing: "운영 반영 확인 누락",
 };
 
 /** 오늘 날짜(YYYY-MM-DD, 브라우저 시간대). */

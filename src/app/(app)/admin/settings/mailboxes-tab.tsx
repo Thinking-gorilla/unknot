@@ -58,7 +58,7 @@ export function MailboxesTab({ customers, guarded }: { customers: Named[]; guard
   return (
     <>
       {banner}
-      <p className="mb-4 max-w-3xl text-sm text-[#525252]">
+      <p className="mb-4 max-w-3xl text-sm text-(--cds-text-secondary)">
         고객이 보낸 메일을 티켓으로 받습니다. 메일 공급자(수신 웹훅)가 아래 웹훅 주소로 메일을 넘기고, 비밀값으로 서명합니다. 답장은 회신 주소의 토큰으로 원래 티켓에 붙고, 맞지 않는 메일은 보류해{" "}
         <Link className="cds--link" href="/admin/email-deliveries?status=held">
           수신 기록
@@ -74,11 +74,11 @@ export function MailboxesTab({ customers, guarded }: { customers: Named[]; guard
             title={secret.rotated ? `${secret.address}의 비밀값을 바꿨습니다.` : `${secret.address} 메일함을 만들었습니다.`}
             subtitle={`비밀값은 지금 한 번만 보여 줍니다. 메일 공급자의 웹훅 서명 설정에 바로 넣으세요.${secret.rotated ? " 이전 비밀값으로 서명한 메일은 지금부터 거절합니다." : ""}`}
           />
-          <p className="mb-1 mt-3 text-xs text-[#525252]">비밀값</p>
+          <p className="mb-1 mt-3 text-xs text-(--cds-text-secondary)">비밀값</p>
           <CodeSnippet type="single" feedback="복사했습니다" aria-label="비밀값 복사">
             {secret.secret}
           </CodeSnippet>
-          <p className="mb-1 mt-3 text-xs text-[#525252]">웹훅 주소</p>
+          <p className="mb-1 mt-3 text-xs text-(--cds-text-secondary)">웹훅 주소</p>
           <CodeSnippet type="single" feedback="복사했습니다" aria-label="웹훅 주소 복사">
             {secret.webhookUrl}
           </CodeSnippet>
@@ -116,9 +116,9 @@ export function MailboxesTab({ customers, guarded }: { customers: Named[]; guard
               <TableRow key={mailbox.id}>
                 <TableCell className="break-all">
                   {mailbox.address}
-                  <span className="block text-xs text-[#6f6f6f]">만든 날 {dateTime(mailbox.createdAt)}</span>
+                  <span className="block text-xs text-(--cds-text-helper)">만든 날 {dateTime(mailbox.createdAt)}</span>
                 </TableCell>
-                <TableCell>{mailbox.customer?.name ?? <span className="text-[#6f6f6f]">조직 전체</span>}</TableCell>
+                <TableCell>{mailbox.customer?.name ?? <span className="text-(--cds-text-helper)">조직 전체</span>}</TableCell>
                 <TableCell>{mailbox.acceptGuests ? "새 접수로 받음" : "보류"}</TableCell>
                 <TableCell>
                   <Tag size="sm" type={mailbox.isActive ? "green" : "gray"}>
@@ -192,7 +192,7 @@ export function MailboxesTab({ customers, guarded }: { customers: Named[]; guard
             />
             {customerSelect("mailbox-customer", create, setCreate, null)}
             {guestToggle("mailbox-guests", create, setCreate)}
-            <p className="text-xs text-[#525252]">만들면 비밀값을 한 번만 보여 줍니다. 만들기 전에 비밀번호를 다시 확인합니다.</p>
+            <p className="text-xs text-(--cds-text-secondary)">만들면 비밀값을 한 번만 보여 줍니다. 만들기 전에 비밀번호를 다시 확인합니다.</p>
           </Stack>
         ) : null}
       </Modal>

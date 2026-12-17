@@ -92,7 +92,7 @@ export function DispositionModal<T>({
             ))}
           </SelectItemGroup>
         </Select>
-        {resolving && !ticket.assignee ? <p className="text-sm text-[#da1e28]">해결형 처분은 담당자가 정해져 있어야 합니다.</p> : null}
+        {resolving && !ticket.assignee ? <p className="text-sm text-app-danger">해결형 처분은 담당자가 정해져 있어야 합니다.</p> : null}
         <TextArea
           id="disposition-evidence"
           labelText="근거 (내부 메모)"

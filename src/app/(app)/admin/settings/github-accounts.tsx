@@ -71,7 +71,7 @@ export function GithubAccounts() {
   return (
     <section className="mt-10">
       <h3 className="mb-1 text-lg font-semibold">GitHub 계정 대응</h3>
-      <p className="mb-4 max-w-3xl text-sm text-[#525252]">
+      <p className="mb-4 max-w-3xl text-sm text-(--cds-text-secondary)">
         작업과 연결된 GitHub 이슈의 담당자를 unknot 사용자로 옮길 때 씁니다. 대응이 없는 GitHub 계정이 담당자면 작업 담당자를 비우고 GitHub 계정 이름만 보여 줍니다. 한 사용자에 GitHub 계정 하나를 대응합니다. 저장하면 목록 전체가 바뀝니다.
       </p>
       {banner}
@@ -150,7 +150,7 @@ export function GithubAccounts() {
               </Button>
             ) : null}
           </div>
-          {changed && invalid ? <p className="mt-2 text-xs text-[#a2191f]">빈 칸이나 겹치는 값을 고쳐야 저장할 수 있습니다.</p> : null}
+          {changed && invalid ? <p className="mt-2 text-xs text-app-danger-emphasis">빈 칸이나 겹치는 값을 고쳐야 저장할 수 있습니다.</p> : null}
         </>
       )}
     </section>

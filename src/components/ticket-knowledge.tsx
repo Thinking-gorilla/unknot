@@ -122,7 +122,7 @@ function StaffLinks({ ticketId }: { ticketId: string }) {
       )}
       {items?.some((i) => i.audience === "public" && i.status === "published") ? <p className="mt-2 text-xs text-(--cds-text-secondary)">게시된 공개 FAQ는 고객 화면에도 보입니다.</p> : null}
       {adding ? (
-        <div className="mt-3 border-t border-[#c6c6c6] pt-3">
+        <div className="mt-3 border-t border-app-border pt-3">
           <form
             className="flex items-end gap-2"
             onSubmit={(event) => {

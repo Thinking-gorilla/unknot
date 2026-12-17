@@ -1,19 +1,20 @@
 "use client";
 
-import { Button, Checkbox, InlineNotification, Select, SelectItem, SkeletonText, Tag, Toggle } from "@carbon/react";
+import { Button, Checkbox, InlineNotification, Select, SelectItem, SkeletonText, Tag, TextInput, Toggle } from "@carbon/react";
+import type { RequestFieldRule } from "@/lib/project-workspace";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useList, type Named } from "./settings-kit";
 import { api, ApiFailure, CONFLICT_TEXT, EXTRA_FIELD_NAMES, failureText, isConflict, TYPE_NAMES, VISIBILITY_NAMES } from "@/lib/api";
 
-type TypeConfig = { type: string; isActive: boolean; visibility: string; requiredFields: string[]; allowedFields: string[]; defaultTeam: Named | null };
+type TypeConfig = { type: string; isActive: boolean; visibility: string; requiredFields: string[]; conditionalFields: RequestFieldRule[]; allowedFields: string[]; conditionalChoices: string[]; defaultTeam: Named | null };
 type Config = { version: number; types: TypeConfig[] };
-type Draft = { type: string; isActive: boolean; visibility: string; requiredFields: string[]; defaultTeamId: string | null };
+type Draft = { type: string; isActive: boolean; visibility: string; requiredFields: string[]; conditionalFields: RequestFieldRule[]; defaultTeamId: string | null };
 type Team = Named & { isActive: boolean };
 type Note = { kind: "success" | "error" | "warning"; text: string };
 
 const toDraft = (config: Config): Draft[] =>
-  config.types.map((t) => ({ type: t.type, isActive: t.isActive, visibility: t.visibility, requiredFields: t.requiredFields, defaultTeamId: t.defaultTeam?.id ?? null }));
+  config.types.map((t) => ({ type: t.type, isActive: t.isActive, visibility: t.visibility, requiredFields: t.requiredFields, conditionalFields: t.conditionalFields, defaultTeamId: t.defaultTeam?.id ?? null }));
 
 const ENTRY_OF: Record<string, string> = { incident: "포털 홈의 ‘장애 신고’", improvement: "포털 홈의 ‘개선 요청’", service_request: "포털 홈의 ‘일반 문의’", bug: "요청 등록 양식의 유형 목록(홈 진입점 없음)" };
 
@@ -87,7 +88,7 @@ export function RequestConfigTab() {
 
   return (
     <div className="max-w-5xl">
-      <p className="mb-4 text-sm text-[#525252]">
+      <p className="mb-4 text-sm text-(--cds-text-secondary)">
         요청 유형마다 받을지, 누구에게 보일지, 어떤 추가 항목을 필수로 받을지와 기본 담당 팀을 정합니다. 제목과 내용은 모든 유형에 필요하고, 공개 양식에는 연락 이메일이 더해집니다. 직원은 꺼진 유형도 직접 접수하고 재분류할 때
         쓸 수 있습니다.
       </p>
@@ -97,13 +98,13 @@ export function RequestConfigTab() {
           const meta = config.types.find((t) => t.type === row.type)!;
           const inactiveTeam = meta.defaultTeam && !activeTeams.some((t) => t.id === meta.defaultTeam!.id) ? meta.defaultTeam : null;
           return (
-            <section key={row.type} className="border border-[#e0e0e0] p-4" aria-labelledby={`rc-${row.type}`}>
+            <section key={row.type} className="border border-(--cds-border-subtle-00) p-4" aria-labelledby={`rc-${row.type}`}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h3 id={`rc-${row.type}`} className="text-base font-semibold">
                     {TYPE_NAMES[row.type] ?? row.type}
                   </h3>
-                  <p className="text-xs text-[#6f6f6f]">고객 화면 위치: {ENTRY_OF[row.type]}</p>
+                  <p className="text-xs text-(--cds-text-helper)">고객 화면 위치: {ENTRY_OF[row.type]}</p>
                 </div>
                 <Toggle id={`rc-active-${row.type}`} size="sm" labelText="접수 받기" labelA="끔" labelB="켬" toggled={row.isActive} onToggle={(on) => change(row.type, { isActive: on })} />
               </div>
@@ -116,7 +117,7 @@ export function RequestConfigTab() {
                 <fieldset>
                   <legend className="cds--label">필수 항목</legend>
                   {meta.allowedFields.length === 0 ? (
-                    <p className="text-sm text-[#525252]">{row.type === "service_request" ? "추가 항목이 없습니다. 요청 종류는 늘 필수입니다." : "추가 항목이 없습니다. 제목과 내용만 받습니다."}</p>
+                    <p className="text-sm text-(--cds-text-secondary)">{row.type === "service_request" ? "추가 항목이 없습니다. 요청 종류는 늘 필수입니다." : "추가 항목이 없습니다. 제목과 내용만 받습니다."}</p>
                   ) : (
                     meta.allowedFields.map((field) => (
                       <Checkbox
@@ -148,6 +149,23 @@ export function RequestConfigTab() {
                   {inactiveTeam ? <SelectItem value={inactiveTeam.id} text={`${inactiveTeam.name} (비활성)`} /> : null}
                 </Select>
               </div>
+              {meta.conditionalChoices.length >= 2 ? (
+                <fieldset className="mt-4 space-y-3">
+                  <legend className="text-sm font-semibold">조건부 필수 항목</legend>
+                  {row.conditionalFields.map((rule, index) => {
+                    const id = `${row.type}-condition-${index}`;
+                    const update = (patch: Partial<RequestFieldRule>) => change(row.type, { conditionalFields: row.conditionalFields.map((item, i) => i === index ? { ...item, ...patch } : item) });
+                    const fieldOptions = meta.conditionalChoices.map((field) => <SelectItem key={field} value={field} text={EXTRA_FIELD_NAMES[field] ?? field} />);
+                    return <div key={id} className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
+                      <Select id={`${id}-source`} size="md" labelText="기준 항목" value={rule.whenField} onChange={(e) => update({ whenField: e.target.value })}>{fieldOptions}</Select>
+                      <TextInput id={`${id}-equals`} size="md" labelText="입력값이 다음과 같으면" value={rule.equals} maxLength={100} onChange={(e) => update({ equals: e.target.value })} />
+                      <Select id={`${id}-target`} size="md" labelText="필수로 표시할 항목" value={rule.field} onChange={(e) => update({ field: e.target.value })}>{fieldOptions}</Select>
+                      <Button kind="ghost" size="md" onClick={() => change(row.type, { conditionalFields: row.conditionalFields.filter((_, i) => i !== index) })}>삭제</Button>
+                    </div>;
+                  })}
+                  <Button kind="tertiary" size="sm" disabled={row.conditionalFields.length >= 10} onClick={() => change(row.type, { conditionalFields: [...row.conditionalFields, { whenField: meta.conditionalChoices[0], field: meta.conditionalChoices[1], equals: "" }] })}>조건 추가</Button>
+                </fieldset>
+              ) : null}
               <div className="mt-3 flex flex-wrap gap-1">
                 {!row.isActive ? (
                   <Tag size="sm" type="gray">
@@ -168,7 +186,7 @@ export function RequestConfigTab() {
         })}
       </div>
       <div className="mt-6 flex flex-wrap items-center gap-3">
-        <Button size="md" disabled={!dirty || busy} onClick={() => void save()}>
+        <Button size="md" disabled={!dirty || busy || draft.some((row) => row.conditionalFields.some((rule) => !rule.equals.trim()))} onClick={() => void save()}>
           {busy ? "저장하는 중…" : "양식 설정 저장"}
         </Button>
         <Button
@@ -187,11 +205,11 @@ export function RequestConfigTab() {
             <Link className="cds--link" href="/portal/tickets" target="_blank">
               고객 양식 미리 보기
             </Link>
-            <span className="ml-2 text-xs text-[#6f6f6f]">관리자 계정에는 모든 유형이 보입니다. 고객에게 보이는 모습은 고객 계정으로 확인하세요.</span>
+            <span className="ml-2 text-xs text-(--cds-text-helper)">관리자 계정에는 모든 유형이 보입니다. 고객에게 보이는 모습은 고객 계정으로 확인하세요.</span>
           </span>
         ) : null}
       </div>
-      <p className="mt-4 text-xs text-[#6f6f6f]">설정 버전 {config.version} · 저장하는 사이 다른 관리자가 먼저 바꾸면 최신 설정을 다시 불러옵니다.</p>
+      <p className="mt-4 text-xs text-(--cds-text-helper)">설정 버전 {config.version} · 저장하는 사이 다른 관리자가 먼저 바꾸면 최신 설정을 다시 불러옵니다.</p>
     </div>
   );
 }

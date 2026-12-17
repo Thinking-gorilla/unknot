@@ -22,10 +22,11 @@ import {
   TYPE_NAMES, URGENCY_NAMES,
 } from "@/lib/api";
 import { useTicketOptions, type StaffOptions, type TicketOptionsView } from "@/lib/options";
+import { TICKET_WORK_PHASE_NAMES, TICKET_WORK_PHASES, type TicketWorkPhase } from "@/lib/ticket-work";
 
 type Ref = { id: string; name: string } | null;
 type Draft = { id: string; body: string; author: { name: string }; viaToken: boolean; createdAt: string };
-type TimeEntry = { id: string; workDate: string; minutes: number; note: string; user: { id: string; name: string }; editable: boolean; voidedAt: string | null; createdAt: string };
+type TimeEntry = { id: string; workDate: string; minutes: number; phase: TicketWorkPhase | null; note: string; user: { id: string; name: string }; editable: boolean; voidedAt: string | null; createdAt: string };
 type OpsDetail = BaseDetail & {
   channel: string;
   requesterContact: string;
@@ -36,6 +37,9 @@ type OpsDetail = BaseDetail & {
   project: Ref;
   cycle: { id: string; number: number; status: string } | null;
   task: { id: string; title: string } | null;
+  childTasks: { id: string; title: string; status: string }[];
+  estimatedMinutes: number | null;
+  satisfaction?: { rating: number; comment: string | null } | null;
   times: {
     firstAssignedAt: string | null;
     startedAt: string | null;
@@ -236,7 +240,24 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
           {dev.resolutionPath === "code_change" ? <VerificationSection ticket={ticket} run={run} /> : null}
           {dev.transfer || dev.history.length ? <DevelopmentEvents ticketId={ticket.id} version={ticket.version} /> : null}
 
+          {ticket.project ? <section className="mt-8" aria-labelledby="child-tasks-heading">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h2 id="child-tasks-heading" className="text-lg font-semibold">하위 작업</h2>
+              <Link className="cds--link text-sm" href={`/ops/projects/${ticket.project.id}?tab=board&parentTicket=${ticket.id}`}>하위 작업 등록</Link>
+            </div>
+            {ticket.childTasks.length ? <ul className="divide-y divide-app-border">
+              {ticket.childTasks.map((task) => <li key={task.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
+                <Link className="cds--link" href={`/ops/projects/${ticket.project!.id}?tab=board&task=${task.id}`}>{task.title}</Link>
+                <span>{TASK_STATUS_NAMES[task.status]}</span>
+              </li>)}
+            </ul> : <p className="text-sm text-(--cds-text-secondary)">연결된 하위 작업이 없습니다.</p>}
+          </section> : null}
           <TimeEntries ticket={ticket} run={run} />
+          {ticket.satisfaction ? <section className="mt-8">
+            <h2 className="mb-2 text-lg font-semibold">요청자 만족도</h2>
+            <p className="text-sm">{ticket.satisfaction.rating} / 5점</p>
+            {ticket.satisfaction.comment ? <p className="mt-1 whitespace-pre-wrap break-words text-sm">{ticket.satisfaction.comment}</p> : null}
+          </section> : null}
 
           <section className="mt-10">
             <h2 className="mb-3 text-lg font-semibold">진행 내역</h2>
@@ -535,14 +556,15 @@ function TimesPanel({ ticket }: { ticket: OpsDetail }) {
 type Run = (action: () => Promise<OpsDetail | void>, done?: string) => Promise<boolean>;
 
 function TimeEntries({ ticket, run }: { ticket: OpsDetail; run: Run }) {
-  const [entry, setEntry] = useState({ workDate: today(), minutes: "", note: "" });
+  const [entry, setEntry] = useState({ workDate: today(), minutes: "", note: "", phase: "" });
   const canLog = ticket.can.includes("log_time");
   const minutes = Number(entry.minutes);
   const valid = Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440 && entry.note.trim().length > 0 && !!entry.workDate;
   return (
     <section className="mt-10">
       <h2 className="mb-1 text-lg font-semibold">투입시간</h2>
-      <p className="mb-3 text-sm text-(--cds-text-secondary)">합계 {minutesText(ticket.times.timeSpentMinutes)}. 취소한 기록은 합계에서 빠집니다.</p>
+      <TimeEstimate key={ticket.estimatedMinutes ?? "unset"} ticket={ticket} run={run} />
+      <p className="mb-3 text-sm text-(--cds-text-secondary)">취소한 기록은 합계에서 빠집니다.</p>
       {canLog ? (
         <form
           className="mb-4 flex flex-wrap items-end gap-3"
@@ -550,9 +572,9 @@ function TimeEntries({ ticket, run }: { ticket: OpsDetail; run: Run }) {
             event.preventDefault();
             if (!valid) return;
             const ok = await run(async () => {
-              await api("POST", `/tickets/${ticket.id}/time-entries`, { body: { workDate: entry.workDate, minutes, note: entry.note.trim() } });
+              await api("POST", `/tickets/${ticket.id}/time-entries`, { body: { workDate: entry.workDate, minutes, note: entry.note.trim(), phase: entry.phase || null } });
             }, `${minutesText(minutes)}을 기록했습니다.`);
-            if (ok) setEntry({ workDate: entry.workDate, minutes: "", note: "" });
+            if (ok) setEntry({ workDate: entry.workDate, minutes: "", note: "", phase: "" });
           }}
         >
           <div className="w-40">
@@ -561,6 +583,10 @@ function TimeEntries({ ticket, run }: { ticket: OpsDetail; run: Run }) {
           <div className="w-28">
             <TextInput id="time-minutes" size="md" labelText="분" inputMode="numeric" placeholder="30" value={entry.minutes} onChange={(e) => setEntry({ ...entry, minutes: e.target.value.replace(/\D/g, "") })} />
           </div>
+          <Select id="time-phase" size="md" labelText="작업 단계 (선택)" value={entry.phase} onChange={(e) => setEntry({ ...entry, phase: e.target.value })}>
+            <SelectItem value="" text="단계 미지정" />
+            {TICKET_WORK_PHASES.map((phase) => <SelectItem key={phase} value={phase} text={TICKET_WORK_PHASE_NAMES[phase]} />)}
+          </Select>
           <div className="min-w-48 flex-1">
             <TextInput id="time-note" size="md" labelText="작업 내용" maxLength={500} value={entry.note} onChange={(e) => setEntry({ ...entry, note: e.target.value })} />
           </div>
@@ -576,16 +602,18 @@ function TimeEntries({ ticket, run }: { ticket: OpsDetail; run: Run }) {
               <TableHeader>작업일</TableHeader>
               <TableHeader>작업자</TableHeader>
               <TableHeader>시간</TableHeader>
+              <TableHeader>작업 단계</TableHeader>
               <TableHeader>내용</TableHeader>
               <TableHeader />
             </TableRow>
           </TableHead>
           <TableBody>
             {ticket.timeEntries.map((row) => (
-              <TableRow key={row.id} className={row.voidedAt ? "text-[#8d8d8d]" : undefined}>
+              <TableRow key={row.id} className={row.voidedAt ? "text-(--cds-text-helper)" : undefined}>
                 <TableCell className="whitespace-nowrap">{row.workDate}</TableCell>
                 <TableCell>{row.user.name}</TableCell>
                 <TableCell className={`whitespace-nowrap ${row.voidedAt ? "line-through" : ""}`}>{minutesText(row.minutes)}</TableCell>
+                <TableCell className="whitespace-nowrap">{row.phase ? TICKET_WORK_PHASE_NAMES[row.phase] : "미지정"}</TableCell>
                 <TableCell className="break-words">
                   {row.note}
                   {row.voidedAt ? (
@@ -606,10 +634,32 @@ function TimeEntries({ ticket, run }: { ticket: OpsDetail; run: Run }) {
           </TableBody>
         </Table>
       ) : (
-        <p className="bg-[#f4f4f4] px-4 py-4 text-center text-sm text-(--cds-text-secondary)">기록이 없습니다.</p>
+        <p className="bg-app-surface-muted px-4 py-4 text-center text-sm text-(--cds-text-secondary)">기록이 없습니다.</p>
       )}
     </section>
   );
+}
+
+function TimeEstimate({ ticket, run }: { ticket: OpsDetail; run: Run }) {
+  const [value, setValue] = useState(ticket.estimatedMinutes?.toString() ?? "");
+  const estimate = value === "" ? null : Number(value);
+  const diff = ticket.estimatedMinutes === null ? null : ticket.times.timeSpentMinutes - ticket.estimatedMinutes;
+  return <div className="mb-4">
+    <dl className="flex flex-wrap gap-5 text-sm">
+      <div><dt>예상 투입</dt><dd className="font-semibold">{ticket.estimatedMinutes ? minutesText(ticket.estimatedMinutes) : "미입력"}</dd></div>
+      <div><dt>실제 투입</dt><dd className="font-semibold">{minutesText(ticket.times.timeSpentMinutes)}</dd></div>
+      {diff !== null ? <div><dt>예상 대비</dt><dd className="font-semibold">{diff > 0 ? minutesText(diff) + " 초과" : diff < 0 ? minutesText(-diff) + " 이내" : "일치"}</dd></div> : null}
+    </dl>
+    {ticket.can.includes("edit") ? <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => {
+      event.preventDefault();
+      if (estimate !== ticket.estimatedMinutes && (estimate === null || estimate > 0 && estimate <= 1_000_000)) {
+        void run(() => api<OpsDetail>("PATCH", `/tickets/${ticket.id}`, { body: { expectedVersion: ticket.version, estimatedMinutes: estimate } }), "예상 투입시간을 저장했습니다.");
+      }
+    }}>
+      <TextInput id="time-estimate" labelText="예상 투입 (분)" size="md" inputMode="numeric" maxLength={7} value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, ""))} />
+      <Button type="submit" size="md" kind="tertiary" disabled={estimate === ticket.estimatedMinutes || estimate !== null && (estimate < 1 || estimate > 1_000_000)}>예상 시간 저장</Button>
+    </form> : null}
+  </div>;
 }
 
 // ── 답변 초안 ───────────────────────────────────────────────────
@@ -618,12 +668,12 @@ function Drafts({ ticket, run }: { ticket: OpsDetail; run: Run }) {
   const [review, setReview] = useState<{ draft: Draft; body: string } | null>(null);
   const canSend = ticket.can.includes("reply");
   return (
-    <section className="mt-6 border border-[#8a3ffc] p-4">
+    <section className="mt-6 border border-app-pending-border p-4">
       <h2 className="mb-1 text-base font-semibold">승인 대기 답변 초안 {ticket.drafts.length}건</h2>
       <p className="mb-3 text-sm text-(--cds-text-secondary)">승인하면 공개 답변으로 요청자에게 보냅니다. 보내기 전에 고칠 수 있습니다.</p>
       <ul className="space-y-3">
         {ticket.drafts.map((draft) => (
-          <li key={draft.id} className="bg-[#f6f2ff] p-3">
+          <li key={draft.id} className="bg-app-pending-tint p-3">
             <div className="mb-1 flex flex-wrap items-center gap-2 text-sm">
               <span className="font-semibold">{draft.author.name}</span>
               {draft.viaToken ? (

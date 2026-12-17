@@ -118,7 +118,7 @@ export function Problems({ initial }: { initial: Filters }) {
       {!page ? (
         error ? null : <SkeletonText paragraph lineCount={5} />
       ) : page.items.length === 0 ? (
-        <div className="bg-[#f4f4f4] px-4 py-6 text-center text-sm text-[#525252]">
+        <div className="bg-app-surface-muted px-4 py-6 text-center text-sm text-(--cds-text-secondary)">
           {filtered ? (
             <>
               <p>검색 결과가 없습니다. 다른 검색어를 넣거나 필터를 초기화하세요.</p>
@@ -159,7 +159,7 @@ export function Problems({ initial }: { initial: Filters }) {
                       {PROBLEM_STATUS_NAMES[row.status] ?? row.status}
                     </Tag>
                   </TableCell>
-                  <TableCell>{row.owner?.name ?? <span className="text-[#6f6f6f]">없음</span>}</TableCell>
+                  <TableCell>{row.owner?.name ?? <span className="text-(--cds-text-helper)">없음</span>}</TableCell>
                   <TableCell className="whitespace-nowrap text-sm">
                     티켓 {row.ticketCount} · 작업 {row.taskCount}
                   </TableCell>

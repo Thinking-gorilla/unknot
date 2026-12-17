@@ -2,6 +2,7 @@
 
 import { Button, Checkbox, CodeSnippet, InlineNotification, Modal, PasswordInput, SkeletonText, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextInput, Toggle } from "@carbon/react";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { AppearanceSelect } from "@/components/appearance-settings";
 import { api, ApiFailure, dateTime, failureText, fieldText, NOTIFICATION_NAMES } from "@/lib/api";
 
 type Token = { id: string; name: string; tokenPrefix: string; scopes: string[]; state: string; expiresAt: string; lastUsedAt: string | null; lastUsedVia: string | null };
@@ -9,7 +10,7 @@ const TOKEN_STATE: Record<string, [string, "green" | "gray" | "red"]> = { active
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="mb-8 border border-[#e0e0e0] p-6">
+    <section className="mb-8 border border-(--cds-border-subtle-00) p-6">
       <h2 className="mb-4 text-lg font-semibold">{title}</h2>
       {children}
     </section>
@@ -103,7 +104,7 @@ function TokensCard() {
   return (
     <Card title="개인 토큰">
       <Stack gap={5}>
-        <p className="text-sm text-[#525252]">외부 도구나 LLM(MCP)이 내 계정으로 unknot을 쓰게 할 때 발급합니다. 토큰은 내가 볼 수 있는 것만 봅니다. 계정당 10개까지 쓸 수 있습니다.</p>
+        <p className="text-sm text-(--cds-text-secondary)">외부 도구나 LLM(MCP)이 내 계정으로 unknot을 쓰게 할 때 발급합니다. 토큰은 내가 볼 수 있는 것만 봅니다. 계정당 10개까지 쓸 수 있습니다.</p>
         {created ? (
           <>
             <InlineNotification kind="success" lowContrast hideCloseButton title="토큰을 만들었습니다." subtitle="이 값은 지금 한 번만 보여 줍니다. 바로 복사해 보관하세요." />
@@ -134,7 +135,7 @@ function TokensCard() {
                 <TableRow key={token.id}>
                   <TableCell>
                     {token.name}
-                    <div className="font-mono text-xs text-[#6f6f6f]">{token.tokenPrefix}…</div>
+                    <div className="font-mono text-xs text-(--cds-text-helper)">{token.tokenPrefix}…</div>
                   </TableCell>
                   <TableCell>{token.scopes.map((scope) => SCOPES.find((s) => s.value === scope)?.label ?? scope).join(", ")}</TableCell>
                   <TableCell>
@@ -243,15 +244,15 @@ function NotificationCard() {
   return (
     <Card title="알림 메일">
       <Stack gap={5}>
-        <p className="text-sm text-[#525252]">위쪽 메뉴의 알림에는 늘 남습니다. 여기서는 같은 알림을 메일로도 받을지 고릅니다.</p>
+        <p className="text-sm text-(--cds-text-secondary)">위쪽 메뉴의 알림에는 늘 남습니다. 여기서는 같은 알림을 메일로도 받을지 고릅니다.</p>
         {note ? <InlineNotification kind={note.kind} lowContrast title={note.text} role="status" onCloseButtonClick={() => setNote(null)} /> : null}
         {items ? (
           <ul>
             {items.map((item) => (
-              <li key={item.kind} className="flex items-center justify-between gap-4 border-b border-[#e0e0e0] py-2">
+              <li key={item.kind} className="flex items-center justify-between gap-4 border-b border-(--cds-border-subtle-00) py-2">
                 <div>
                   <p className="text-sm font-semibold">{NOTIFICATION_NAMES[item.kind] ?? item.kind}</p>
-                  {NOTIFICATION_HELP[item.kind] ? <p className="text-xs text-[#525252]">{NOTIFICATION_HELP[item.kind]}</p> : null}
+                  {NOTIFICATION_HELP[item.kind] ? <p className="text-xs text-(--cds-text-secondary)">{NOTIFICATION_HELP[item.kind]}</p> : null}
                 </div>
                 <Toggle
                   id={`notify-${item.kind}`}
@@ -283,6 +284,7 @@ export function Account({ role }: { role: string }) {
   const staff = role === "admin" || role === "agent";
   return (
     <>
+      <Card title="화면 설정"><AppearanceSelect /></Card>
       <PasswordCard />
       {staff ? <NotificationCard /> : null}
       {staff ? <TokensCard /> : null}

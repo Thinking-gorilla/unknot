@@ -92,14 +92,14 @@ export function ReleaseProgress({ path, plan, repo, canEdit, usable, onSaved, on
   const mergeError = failure instanceof ApiFailure && failure.fieldCode("number") === "NOT_ALLOWED";
 
   return (
-    <div className="grid gap-4 border-t border-[#e0e0e0] pt-3">
+    <div className="grid gap-4 border-t border-(--cds-border-subtle-00) pt-3">
       <section className="grid gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="font-semibold">릴리스 QA</h3>
           <Tag size="sm" type={plan.qa?.status === "passed" ? "green" : plan.qa ? "red" : "gray"}>{plan.qa ? QA_LABELS[plan.qa.status] : "미기록"}</Tag>
         </div>
         {plan.qa ? <p className="whitespace-pre-wrap break-words">{dateTime(plan.qa.at)} · {plan.qa.note}</p> : null}
-        {changes.length ? <p className="text-[#a2191f]">변경된 PR · {changes.map((number) => `#${number}`).join(", ")}</p> : null}
+        {changes.length ? <p className="text-app-danger-emphasis">변경된 PR · {changes.map((number) => `#${number}`).join(", ")}</p> : null}
         {canEdit ? (
           <div className="grid gap-2">
             <TextInput id={`qa-${plan.id}`} labelText="QA 근거" value={qaNote} maxLength={1000} disabled={busy} onChange={(event) => setQaNote(event.target.value)} />
@@ -122,19 +122,19 @@ export function ReleaseProgress({ path, plan, repo, canEdit, usable, onSaved, on
         </div>
         {options ? <p>현재 환경의 마지막 성공 기록 · {options.current ? <DeploymentLabel record={options.current} /> : "없음"}</p> : null}
         {plan.attempts.length ? (
-          <ul className="grid gap-2 border-l-2 border-[#e0e0e0] pl-3">
+          <ul className="grid gap-2 border-l-2 border-(--cds-border-subtle-00) pl-3">
             {plan.attempts.map((attempt) => (
               <li key={attempt.id}>
                 <DeploymentLabel record={attempt} />
                 {attempt.scopeVersion !== plan.scopeVersion ? <Tag size="sm" type="gray">이전 범위</Tag> : null}
-                {attempt.evidence ? <p className="break-words text-[#525252]">{attempt.evidence}</p> : null}
+                {attempt.evidence ? <p className="break-words text-(--cds-text-secondary)">{attempt.evidence}</p> : null}
                 {attempt.rollback && !plan.attempts.some((item) => item.id === attempt.rollback?.id) ? (
                   <p className="mt-1"><DeploymentLabel record={attempt.rollback} /></p>
                 ) : null}
               </li>
             ))}
           </ul>
-        ) : <p className="text-[#525252]">연결한 배포 기록이 없습니다.</p>}
+        ) : <p className="text-(--cds-text-secondary)">연결한 배포 기록이 없습니다.</p>}
         {options && canEdit ? (
           <div className="grid gap-2">
             <Select id={`release-deploy-${plan.id}`} labelText={`연결할 배포 기록 · ${plan.deploymentEnvironment}`} value={selected} disabled={busy || loading}
@@ -156,7 +156,7 @@ export function ReleaseProgress({ path, plan, repo, canEdit, usable, onSaved, on
           <h3 className="font-semibold">핫픽스의 {plan.mergeBackBranch} 재반영</h3>
           {plan.mergeBack ? (
             <p>병합 확인 · <a className="cds--link" href={`https://github.com/${repo}/pull/${plan.mergeBack.number}`} target="_blank" rel="noreferrer">#{plan.mergeBack.number}</a> · {plan.mergeBack.note}</p>
-          ) : <p className="text-[#525252]">재반영 확인 대기</p>}
+          ) : <p className="text-(--cds-text-secondary)">재반영 확인 대기</p>}
           {canEdit && usable ? (
             <div className="grid gap-2 sm:grid-cols-[1fr_2fr_auto] sm:items-end">
               <TextInput id={`merge-number-${plan.id}`} type="number" min={1} labelText="병합된 PR 번호" value={mergeNumber} disabled={busy}

@@ -4,6 +4,7 @@ import { Button, InlineNotification, Select, SelectItem, Stack, TextArea, TextIn
 import { useState, type FormEvent, type ReactNode } from "react";
 import { AttachmentPicker, useUploads, type Issued, type UploadedFile, type UploadLimits } from "@/components/attachments";
 import { ApiFailure, EXTRA_FIELD_NAMES, failureText, fieldText, TYPE_NAMES } from "@/lib/api";
+import { fieldVisible, type RequestFieldRule } from "@/lib/project-workspace";
 
 export type TicketOptions = {
   types: string[];
@@ -25,7 +26,7 @@ export type TicketValues = {
 };
 export type { UploadedFile };
 /** 유형별로 받는 추가 항목과 필수 항목(코드·상태 정의서 17.2). allowed가 없으면 기본 받는 항목을 쓴다. */
-export type FieldRules = Record<string, { allowed?: string[]; required: string[] }>;
+export type FieldRules = Record<string, { allowed?: string[]; required: string[]; conditional?: RequestFieldRule[] }>;
 type Extra = "environment" | "reproSteps" | "expectedResult" | "doneCriteria";
 
 const DEFAULT_ALLOWED: Record<string, Extra[]> = { incident: [], bug: ["environment", "reproSteps", "expectedResult"], service_request: [], improvement: ["expectedResult", "doneCriteria"] };
@@ -77,8 +78,10 @@ export function TicketForm(props: {
     const text = name === "type" && code === "NOT_ALLOWED" ? "지금은 이 유형으로 접수할 수 없습니다. 다른 유형을 골라 주세요." : code === "REQUIRED" ? "꼭 적어 주세요." : fieldText(code);
     return { invalid: !!code, invalidText: text };
   };
-  const allowedOf = (type: string) => (rules?.[type]?.allowed as Extra[] | undefined) ?? DEFAULT_ALLOWED[type] ?? [];
-  const requiredOf = (type: string) => rules?.[type]?.required ?? [];
+  const { type } = values;
+  const conditions = rules?.[type]?.conditional ?? [];
+  const allowed = ((rules?.[type]?.allowed as Extra[] | undefined) ?? DEFAULT_ALLOWED[type] ?? []).filter((field) => fieldVisible(field, conditions, values));
+  const required = [...(rules?.[type]?.required ?? []), ...conditions.flatMap(({ field }) => allowed.includes(field as Extra) ? [field] : [])];
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -88,8 +91,8 @@ export function TicketForm(props: {
     try {
       const { type, subtype, title, body, customerId, email, ...rest } = values;
       // 이 유형이 받는 항목만 보낸다. 필수 항목이 비어 있으면 보내기 전에 알린다(서버도 같은 검사를 한다).
-      const byType: Partial<TicketValues> = Object.fromEntries(allowedOf(type).map((name) => [name, rest[name]]));
-      const empty = requiredOf(type).filter((name) => !(rest[name as Extra] ?? "").trim());
+      const byType: Partial<TicketValues> = Object.fromEntries(allowed.map((name) => [name, rest[name]]));
+      const empty = [...new Set(required)].filter((name) => !(rest[name as Extra] ?? "").trim());
       if (empty.length) {
         throw new ApiFailure(422, "VALIDATION_FAILED", "필수 항목을 채워 주세요.", empty.map((field) => ({ field, code: "REQUIRED" })));
       }
@@ -104,9 +107,6 @@ export function TicketForm(props: {
     }
   }
 
-  const { type } = values;
-  const allowed = allowedOf(type);
-  const required = requiredOf(type);
   return (
     <form onSubmit={submit} noValidate>
       <Stack gap={6}>
@@ -141,11 +141,20 @@ export function TicketForm(props: {
         <TextArea id="body" labelText="내용" rows={6} maxCount={20000} value={values.body} onChange={(e) => set({ body: e.target.value })} {...invalid("body")} required />
         {EXTRAS.filter((field) => allowed.includes(field.name)).map((field) => {
           const must = required.includes(field.name);
+          const label = `${EXTRA_FIELD_NAMES[field.name]} (${must ? "필수" : "선택"})`;
+          const options = [...new Set(conditions.filter((rule) => rule.whenField === field.name).map((rule) => rule.equals))];
+          if (options.length) return (
+            <div key={field.name}>
+              <TextInput id={field.name} labelText={label} list={`${field.name}-options`} required={must}
+                value={values[field.name] ?? ""} onChange={(e) => set({ [field.name]: e.target.value })} {...invalid(field.name)} />
+              <datalist id={`${field.name}-options`}>{options.map((option) => <option key={option} value={option} />)}</datalist>
+            </div>
+          );
           return (
             <TextArea
               key={field.name}
               id={field.name}
-              labelText={must ? `${EXTRA_FIELD_NAMES[field.name]} (필수)` : `${EXTRA_FIELD_NAMES[field.name]} (선택)`}
+              labelText={label}
               helperText={field.help}
               rows={field.rows}
               required={must}

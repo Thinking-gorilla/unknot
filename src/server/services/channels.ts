@@ -272,6 +272,8 @@ const TITLES: Record<ChannelEvent, (d: Record<string, unknown>) => string> = {
   transfer_failed: (d) => (d.status === "needs_review" ? "GitHub 이관 확인 필요" : "GitHub 이관 실패"),
   mail_held: () => "수신 메일 보류",
   repository_deployment: (d) => `${d.kind === "rollback" ? "운영 롤백" : "운영 배포"} ${d.result === "success" ? "성공" : "실패"}`,
+  project_qa_ready: () => "개발 작업 완료 · 검증 요청",
+  deployment_confirmation_missing: () => "운영 반영 확인 누락",
 };
 /** 채널로 내보내는 상세 값. 종류마다 정한 것만 보낸다(고객 연락처·본문·고객사 이름은 없다). */
 const DETAIL_KEYS: Record<ChannelEvent, string[]> = {
@@ -283,6 +285,8 @@ const DETAIL_KEYS: Record<ChannelEvent, string[]> = {
   transfer_failed: ["status"],
   mail_held: ["reason"],
   repository_deployment: ["label", "fullName", "environment", "version", "result", "kind", "projectName"],
+  project_qa_ready: [],
+  deployment_confirmation_missing: [],
 };
 
 const isChannelEvent = (kind: string): kind is ChannelEvent => (CHANNEL_EVENTS as readonly string[]).includes(kind);

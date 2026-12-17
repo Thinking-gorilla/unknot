@@ -2,6 +2,7 @@
 
 import { Button, InlineLoading, InlineNotification, Modal, Stack, Tag, TextInput } from "@carbon/react";
 import { useCallback, useEffect, useState } from "react";
+import type { ProjectMilestone } from "@/lib/project-workspace";
 import { api, ApiFailure, CONFLICT_TEXT, failureText, isConflict, TASK_STATUS_NAMES, today } from "@/lib/api";
 
 // ── 응답 모양(API 명세 18.4) ────────────────────────────────────
@@ -16,6 +17,7 @@ type ScheduledTask = {
   version: number;
   assignee: { id: string; name: string } | null;
   cycle: { id: string; number: number } | null;
+  predecessor: { id: string; title: string; status: string } | null;
 };
 type Schedule = { from: string; to: string; tasks: ScheduledTask[]; unscheduled: { id: string; title: string; status: string; progress: number }[] };
 type TaskRef = { id: string; title: string };
@@ -26,9 +28,9 @@ const dayNumber = (date: string) => Math.round(Date.parse(`${date}T00:00:00Z`) /
 const dateOf = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10);
 const addDays = (date: string, days: number) => dateOf(dayNumber(date) + days);
 const STATUS_COLORS: Record<string, { track: string; fill: string }> = {
-  todo: { track: "bg-[#e0e0e0]", fill: "bg-[#8d8d8d]" },
-  in_progress: { track: "bg-[#d0e2ff]", fill: "bg-[#0f62fe]" },
-  done: { track: "bg-[#a7f0ba]", fill: "bg-[#24a148]" },
+  todo: { track: "bg-app-track-neutral", fill: "bg-app-chart-neutral" },
+  in_progress: { track: "bg-app-track-info", fill: "bg-app-chart-info" },
+  done: { track: "bg-app-track-success", fill: "bg-app-chart-success" },
 };
 const STATUS_TAG: Record<string, "gray" | "blue" | "green"> = { todo: "gray", in_progress: "blue", done: "green" };
 
@@ -36,7 +38,7 @@ const STATUS_TAG: Record<string, "gray" | "blue" | "green"> = { todo: "gray", in
 const dayWidthOf = (days: number) => (days <= 45 ? 28 : days <= 120 ? 14 : 6);
 
 /** SCR-25 간트. 작업의 시작일·마감일로 막대를, 진척률로 채움을 그린다. 막대를 누르면 일정을 고친다. */
-export function Gantt({ projectId, canWrite, onChanged }: { projectId: string; canWrite: boolean; onChanged(): void }) {
+export function Gantt({ projectId, canWrite, milestones, onChanged }: { projectId: string; canWrite: boolean; milestones: ProjectMilestone[]; onChanged(): void }) {
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
   const [draft, setDraft] = useState<{ from: string; to: string }>({ from: "", to: "" });
   const [data, setData] = useState<Schedule | null>(null);
@@ -103,25 +105,25 @@ export function Gantt({ projectId, canWrite, onChanged }: { projectId: string; c
       </div>
       {error ? <InlineNotification className="mb-4" kind="error" lowContrast hideCloseButton title={error} role="alert" /> : null}
       {note ? <InlineNotification className="mb-4" kind={note.kind} lowContrast title={note.text} role="status" onCloseButtonClick={() => setNote(null)} /> : null}
-      {data ? <Chart data={data} canWrite={canWrite} onOpen={setEdit} /> : null}
+      {data ? <Chart data={data} canWrite={canWrite} milestones={milestones.filter((item) => item.date >= data.from && item.date <= data.to)} onOpen={setEdit} /> : null}
       {data ? (
         <section className="mt-8">
           <h3 className="mb-1 text-base font-semibold">
-            일정 미지정 <span className="font-normal text-[#525252]">{data.unscheduled.length}건</span>
+            일정 미지정 <span className="font-normal text-(--cds-text-secondary)">{data.unscheduled.length}건</span>
           </h3>
-          <p className="mb-2 text-sm text-[#525252]">시작일과 마감일이 모두 없는 작업입니다. {canWrite ? "눌러서 일정을 정하면 간트에 나타납니다." : ""}</p>
+          <p className="mb-2 text-sm text-(--cds-text-secondary)">시작일과 마감일이 모두 없는 작업입니다. {canWrite ? "눌러서 일정을 정하면 간트에 나타납니다." : ""}</p>
           {data.unscheduled.length === 0 ? (
-            <p className="bg-[#f4f4f4] px-4 py-4 text-center text-sm text-[#525252]">일정이 없는 작업이 없습니다.</p>
+            <p className="bg-app-surface-muted px-4 py-4 text-center text-sm text-(--cds-text-secondary)">일정이 없는 작업이 없습니다.</p>
           ) : (
             <ul className="grid gap-2 md:grid-cols-2">
               {data.unscheduled.map((task) => (
                 <li key={task.id}>
-                  <button type="button" className="flex w-full items-center gap-2 bg-[#f4f4f4] p-3 text-left text-sm hover:bg-[#e8e8e8]" onClick={() => setEdit(task)}>
+                  <button type="button" className="flex w-full items-center gap-2 bg-app-surface-muted p-3 text-left text-sm hover:bg-app-surface-pressed" onClick={() => setEdit(task)}>
                     <span className="flex-1 break-words">{task.title}</span>
                     <Tag size="sm" type={STATUS_TAG[task.status] ?? "gray"}>
                       {TASK_STATUS_NAMES[task.status] ?? task.status}
                     </Tag>
-                    <span className="tabular-nums text-xs text-[#525252]">{task.progress}%</span>
+                    <span className="tabular-nums text-xs text-(--cds-text-secondary)">{task.progress}%</span>
                   </button>
                 </li>
               ))}
@@ -145,7 +147,7 @@ export function Gantt({ projectId, canWrite, onChanged }: { projectId: string; c
   );
 }
 
-function Chart({ data, canWrite, onOpen }: { data: Schedule; canWrite: boolean; onOpen(task: TaskRef): void }) {
+function Chart({ data, canWrite, milestones, onOpen }: { data: Schedule; canWrite: boolean; milestones: ProjectMilestone[]; onOpen(task: TaskRef): void }) {
   const first = dayNumber(data.from);
   const days = dayNumber(data.to) - first + 1;
   const w = dayWidthOf(days);
@@ -163,22 +165,22 @@ function Chart({ data, canWrite, onOpen }: { data: Schedule; canWrite: boolean; 
   const weekend = (d: Date) => d.getUTCDay() === 0 || d.getUTCDay() === 6;
   const LEFT = 224;
 
-  if (!data.tasks.length) {
-    return <p className="bg-[#f4f4f4] px-4 py-8 text-center text-sm text-[#525252]">이 기간에 걸친 작업이 없습니다. 기간을 넓히거나 아래 일정 미지정 작업에 날짜를 정하세요.</p>;
+  if (!data.tasks.length && !milestones.length) {
+    return <p className="bg-app-surface-muted px-4 py-8 text-center text-sm text-(--cds-text-secondary)">이 기간에 걸친 작업이 없습니다. 기간을 넓히거나 아래 일정 미지정 작업에 날짜를 정하세요.</p>;
   }
 
   return (
-    <div className="overflow-x-auto border border-[#e0e0e0]" role="region" aria-label="간트 차트" tabIndex={0}>
+    <div className="overflow-x-auto border border-(--cds-border-subtle-00)" role="region" aria-label="간트 차트" tabIndex={0}>
       <div style={{ width: LEFT + width }} className="relative">
         {/* 머리글 */}
-        <div className="sticky top-0 z-20 flex border-b border-[#c6c6c6] bg-white">
-          <div className="sticky left-0 z-30 flex shrink-0 items-end border-r border-[#c6c6c6] bg-white px-3 pb-1 text-xs font-semibold text-[#525252]" style={{ width: LEFT }}>
+        <div className="sticky top-0 z-20 flex border-b border-app-border bg-app-surface">
+          <div className="sticky left-0 z-30 flex shrink-0 items-end border-r border-app-border bg-app-surface px-3 pb-1 text-xs font-semibold text-(--cds-text-secondary)" style={{ width: LEFT }}>
             작업
           </div>
           <div style={{ width }}>
-            <div className="flex h-6 border-b border-[#e0e0e0]">
+            <div className="flex h-6 border-b border-(--cds-border-subtle-00)">
               {months.map((m) => (
-                <div key={m.label} className="overflow-hidden whitespace-nowrap border-r border-[#e0e0e0] px-1 text-xs font-semibold leading-6" style={{ width: m.length * w }}>
+                <div key={m.label} className="overflow-hidden whitespace-nowrap border-r border-(--cds-border-subtle-00) px-1 text-xs font-semibold leading-6" style={{ width: m.length * w }}>
                   {m.length * w >= 56 ? m.label : ""}
                 </div>
               ))}
@@ -187,7 +189,7 @@ function Chart({ data, canWrite, onOpen }: { data: Schedule; canWrite: boolean; 
               {list.map((d, n) => (
                 <div
                   key={n}
-                  className={`shrink-0 border-r border-[#f4f4f4] text-center text-[10px] leading-6 tabular-nums ${weekend(d) ? "bg-[#f4f4f4] text-[#8d8d8d]" : "text-[#525252]"} ${n === todayIndex ? "font-bold text-[#0f62fe]" : ""}`}
+                  className={`shrink-0 border-r border-app-surface-muted text-center text-[10px] leading-6 tabular-nums ${weekend(d) ? "bg-app-surface-muted text-(--cds-text-helper)" : "text-(--cds-text-secondary)"} ${n === todayIndex ? "font-bold text-(--cds-link-primary)" : ""}`}
                   style={{ width: w }}
                 >
                   {/* 칸이 좁으면 매월 1일과 월요일만 적는다. */ w >= 20 || d.getUTCDate() === 1 || d.getUTCDay() === 1 ? d.getUTCDate() : ""}
@@ -198,6 +200,12 @@ function Chart({ data, canWrite, onOpen }: { data: Schedule; canWrite: boolean; 
         </div>
         {/* 행 */}
         <ul>
+          {milestones.map((item) => <li key={item.label} className="flex border-b border-app-border">
+            <div className="sticky left-0 z-10 shrink-0 border-r border-app-border bg-app-surface px-3 py-2 text-xs" style={{ width: LEFT }}>
+              <span className="font-semibold">{item.label}</span> · <time dateTime={item.date}>{item.date}</time>
+            </div>
+            <div className="relative" style={{ width }}><span aria-hidden className="absolute top-3 h-2.5 w-2.5 rotate-45 bg-app-chart-info" style={{ left: (dayNumber(item.date) - first + 0.5) * w - 5 }} /></div>
+          </li>)}
           {data.tasks.map((task) => {
             const start = dayNumber(task.startDate ?? task.dueDate!) - first;
             const end = dayNumber(task.dueDate ?? task.startDate!) - first;
@@ -207,39 +215,42 @@ function Chart({ data, canWrite, onOpen }: { data: Schedule; canWrite: boolean; 
             const progress = task.status === "done" ? 100 : task.progress;
             const label = `${task.title}, ${task.startDate ?? "시작일 없음"} ~ ${task.dueDate ?? "마감일 없음"}, ${TASK_STATUS_NAMES[task.status] ?? task.status}, 진척률 ${progress}%`;
             return (
-              <li key={task.id} className="flex border-b border-[#e0e0e0] hover:bg-[#f9f9f9]">
-                <div className="sticky left-0 z-10 shrink-0 border-r border-[#c6c6c6] bg-white px-3 py-2" style={{ width: LEFT }}>
+              <li key={task.id} className="flex border-b border-(--cds-border-subtle-00) hover:bg-app-surface-hover">
+                <div className="sticky left-0 z-10 shrink-0 border-r border-app-border bg-app-surface px-3 py-2" style={{ width: LEFT }}>
                   <button type="button" className="cds--link block w-full truncate text-left text-sm" title={task.title} onClick={() => onOpen(task)}>
                     {task.title}
                   </button>
-                  <span className="block truncate text-xs text-[#6f6f6f]">
+                  <span className="block truncate text-xs text-(--cds-text-helper)">
                     {task.assignee?.name ?? "담당자 없음"}
                     {task.cycle ? ` · 주기 ${task.cycle.number}` : " · 백로그"}
                   </span>
+                  {task.predecessor ? <span className="block truncate text-xs" title={task.predecessor.title}>
+                    {task.predecessor.status === "done" ? "선행 완료" : "선행 대기"} · {task.predecessor.title}
+                  </span> : null}
                 </div>
-                <div className="relative h-14" style={{ width }}>
+                <div className="relative min-h-14" style={{ width }}>
                   {/* 주말 바탕과 오늘 선 */}
                   {w >= 6
-                    ? list.map((d, n) => (weekend(d) ? <div key={n} aria-hidden className="absolute inset-y-0 bg-[#f4f4f4]" style={{ left: n * w, width: w }} /> : null))
+                    ? list.map((d, n) => (weekend(d) ? <div key={n} aria-hidden className="absolute inset-y-0 bg-app-surface-muted" style={{ left: n * w, width: w }} /> : null))
                     : null}
-                  {todayIndex >= 0 && todayIndex < days ? <div aria-hidden className="absolute inset-y-0 z-[1] w-px bg-[#0f62fe]" style={{ left: todayIndex * w + w / 2 }} /> : null}
+                  {todayIndex >= 0 && todayIndex < days ? <div aria-hidden className="absolute inset-y-0 z-[1] w-px bg-app-chart-info" style={{ left: todayIndex * w + w / 2 }} /> : null}
                   <button
                     type="button"
                     aria-label={canWrite ? `${label}. 일정 고치기` : label}
                     title={label}
                     onClick={() => onOpen(task)}
-                    className={`absolute top-4 z-[2] h-6 overflow-hidden ${colors.track} outline-offset-2 hover:ring-2 hover:ring-[#0f62fe] focus:ring-2 focus:ring-[#0f62fe] ${start < 0 ? "" : "rounded-l-sm"} ${end >= days ? "" : "rounded-r-sm"}`}
+                    className={`absolute top-4 z-[2] h-6 overflow-hidden ${colors.track} outline-offset-2 hover:ring-2 hover:ring-(--cds-focus) focus:ring-2 focus:ring-(--cds-focus) ${start < 0 ? "" : "rounded-l-sm"} ${end >= days ? "" : "rounded-r-sm"}`}
                     style={{ left: left * w + 1, width: Math.max(w - 2, (right - left + 1) * w - 2) }}
                   >
                     <span className={`absolute inset-y-0 left-0 ${colors.fill}`} style={{ width: `${progress}%` }} />
-                    <span className={`relative z-[1] block truncate px-1 text-left text-xs leading-6 ${progress >= 50 ? "text-white" : "text-[#161616]"}`}>
+                    <span className={`relative z-[1] block truncate px-1 text-left text-xs leading-6 ${progress >= 50 ? "text-white" : "text-(--cds-text-primary)"}`}>
                       {(right - left + 1) * w >= 40 ? `${progress}%` : ""}
                     </span>
                   </button>
-                  {start < 0 ? <span aria-hidden className="absolute left-0 top-4 z-[3] text-xs leading-6 text-[#525252]">◀</span> : null}
-                  {end >= days ? <span aria-hidden className="absolute right-0 top-4 z-[3] text-xs leading-6 text-[#525252]">▶</span> : null}
+                  {start < 0 ? <span aria-hidden className="absolute left-0 top-4 z-[3] text-xs leading-6 text-(--cds-text-secondary)">◀</span> : null}
+                  {end >= days ? <span aria-hidden className="absolute right-0 top-4 z-[3] text-xs leading-6 text-(--cds-text-secondary)">▶</span> : null}
                   {!task.startDate || !task.dueDate ? (
-                    <span className="absolute top-10 z-[2] whitespace-nowrap text-[10px] text-[#6f6f6f]" style={{ left: left * w }}>
+                    <span className="absolute top-10 z-[2] whitespace-nowrap text-[10px] text-(--cds-text-helper)" style={{ left: left * w }}>
                       {task.startDate ? "마감일 없음" : "시작일 없음"}
                     </span>
                   ) : null}
@@ -249,7 +260,7 @@ function Chart({ data, canWrite, onOpen }: { data: Schedule; canWrite: boolean; 
           })}
         </ul>
       </div>
-      <div className="flex flex-wrap gap-4 border-t border-[#e0e0e0] px-3 py-2 text-xs text-[#525252]">
+      <div className="flex flex-wrap gap-4 border-t border-(--cds-border-subtle-00) px-3 py-2 text-xs text-(--cds-text-secondary)">
         {Object.entries(STATUS_COLORS).map(([status, c]) => (
           <span key={status} className="flex items-center gap-1">
             <span className={`inline-block h-3 w-6 ${c.track}`}>

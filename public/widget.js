@@ -54,6 +54,7 @@
   }
 
   function start(config) {
+    if (!config.types.length) return;
     var host = el("div", { id: "unknot-widget" });
     var root = host.attachShadow({ mode: "open" });
     // 봇 방지 화면은 Shadow DOM 안에서 그려지지 않을 수 있어 바깥 요소에 그리고 slot 으로 끼운다.
@@ -70,6 +71,18 @@
     var subtypeRow = el("div", {}, [el("label", { htmlFor: "s", text: "요청 종류" }), subtype]);
     var title = el("input", { id: "ti", type: "text", maxLength: 200, required: true });
     var body = el("textarea", { id: "b", maxLength: 20000, required: true });
+    var extras = {
+      environment: { label: "환경", max: 2000 },
+      reproSteps: { label: "재현 절차", max: 5000 },
+      expectedResult: { label: "기대 결과", max: 2000 },
+      doneCriteria: { label: "완료 조건", max: 2000 },
+    };
+    Object.keys(extras).forEach(function (field) {
+      var item = extras[field];
+      item.input = el("textarea", { id: field, maxLength: item.max });
+      item.row = el("div", { hidden: true }, [el("label", { htmlFor: field, text: item.label }), item.input]);
+      item.input.addEventListener("input", syncExtras);
+    });
     var email = el("input", { id: "e", type: "email", autocomplete: "email" });
     var error = el("div", { className: "error", hidden: true });
     error.setAttribute("role", "alert");
@@ -79,6 +92,7 @@
       subtypeRow,
       el("label", { htmlFor: "ti", text: "제목" }), title,
       el("label", { htmlFor: "b", text: "내용" }), body,
+      el("div", {}, Object.keys(extras).map(function (field) { return extras[field].row; })),
       el("label", { htmlFor: "e", text: "이메일 (선택) — 적으면 처리 결과를 알려 드립니다" }), email,
       el("div", { className: "bot" }, [el("slot", { name: "bot" })]),
       error,
@@ -101,6 +115,21 @@
 
     function syncSubtype() {
       subtypeRow.hidden = type.value !== "service_request";
+      syncExtras();
+    }
+    function syncExtras() {
+      var required = (config.requiredFields || {})[type.value] || [];
+      var rules = (config.conditionalFields || {})[type.value] || [];
+      Object.keys(extras).forEach(function (field) {
+        var conditions = rules.filter(function (rule) { return rule.field === field; });
+        var matched = conditions.some(function (rule) {
+          var source = extras[rule.whenField];
+          return source && source.input.value.trim().toLowerCase() === rule.equals.toLowerCase();
+        });
+        var item = extras[field];
+        item.input.required = required.includes(field) || matched;
+        item.row.hidden = !item.input.required && !rules.some(function (rule) { return rule.whenField === field; });
+      });
     }
     function fail(message) {
       error.textContent = message;
@@ -146,6 +175,8 @@
       submitKey = newKey();
       title.value = "";
       body.value = "";
+      Object.keys(extras).forEach(function (field) { extras[field].input.value = ""; });
+      syncExtras();
       done.hidden = true;
       form.hidden = false;
       renderBot();
@@ -159,6 +190,13 @@
       var payload = { type: type.value, title: title.value, body: body.value, botToken: botToken };
       if (type.value === "service_request") payload.subtype = subtype.value;
       if (email.value.trim()) payload.email = email.value.trim();
+      var visible = Object.keys(extras).filter(function (field) { return !extras[field].row.hidden; });
+      var missing = visible.find(function (field) { return extras[field].input.required && !extras[field].input.value.trim(); });
+      if (missing) return fail(extras[missing].label + " 항목을 입력해 주세요.");
+      visible.forEach(function (field) {
+        var value = extras[field].input.value.trim();
+        if (value) payload[field] = value;
+      });
       send.disabled = true;
       fetch(base + "/submissions", {
         method: "POST",

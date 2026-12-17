@@ -86,13 +86,13 @@ export function Problem({ problemId }: { problemId: string }) {
       <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-sm text-[#525252]">{problem.number}</span>
+            <span className="font-mono text-sm text-(--cds-text-secondary)">{problem.number}</span>
             <Tag size="sm" type={PROBLEM_STATUS_TAGS[problem.status] ?? "gray"}>
               {PROBLEM_STATUS_NAMES[problem.status] ?? problem.status}
             </Tag>
           </div>
           <h1 className="mt-1 break-words text-2xl font-semibold">{problem.title}</h1>
-          <p className="mt-1 text-sm text-[#525252]">
+          <p className="mt-1 text-sm text-(--cds-text-secondary)">
             {problem.service} · 담당 {problem.owner?.name ?? "없음"} · 등록 {problem.createdBy.name} {dateTime(problem.createdAt)}
             {problem.resolvedAt ? ` · 해결 ${dateTime(problem.resolvedAt)}` : ""}
           </p>
@@ -125,7 +125,7 @@ type Run = (action: () => Promise<Detail>, done: string, failureOf?: (failure: u
 
 function Box({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="border border-[#e0e0e0] p-4">
+    <section className="border border-(--cds-border-subtle-00) p-4">
       <h2 className="mb-2 text-sm font-semibold">{title}</h2>
       {children}
     </section>
@@ -142,7 +142,7 @@ function Analysis({ problem, onEdit }: { problem: Detail; onEdit(): void }) {
         {problem.cause ? (
           <p className="whitespace-pre-wrap break-words text-sm">{problem.cause}</p>
         ) : (
-          <div className="text-sm text-[#525252]">
+          <div className="text-sm text-(--cds-text-secondary)">
             <p>아직 원인과 대응을 기록하지 않았습니다. 원인 확인·해결로 바꾸려면 원인을 먼저 적어야 합니다.</p>
             <Button className="mt-2" kind="ghost" size="sm" onClick={onEdit}>
               원인 적기
@@ -265,7 +265,7 @@ function LinkedTickets({ problem, run }: { problem: Detail; run: Run }) {
 
   return (
     <div>
-      <p className="mb-3 text-sm text-[#525252]">이 문제로 생긴 장애 티켓입니다. 연결하거나 빼면 티켓의 진행 내역에 내부 기록이 남습니다. 연결해도 티켓을 볼 수 있는 사람은 바뀌지 않습니다.</p>
+      <p className="mb-3 text-sm text-(--cds-text-secondary)">이 문제로 생긴 장애 티켓입니다. 연결하거나 빼면 티켓의 진행 내역에 내부 기록이 남습니다. 연결해도 티켓을 볼 수 있는 사람은 바뀌지 않습니다.</p>
       {problem.hiddenTickets > 0 ? (
         <InlineNotification className="mb-3" kind="info" lowContrast hideCloseButton title={`권한 밖 티켓 ${problem.hiddenTickets}건`} subtitle="내가 볼 수 없는 고객사의 티켓도 이 문제에 연결돼 있습니다." />
       ) : null}
@@ -307,7 +307,7 @@ function LinkedTickets({ problem, run }: { problem: Detail; run: Run }) {
           </TableBody>
         </Table>
       ) : (
-        <p className="bg-[#f4f4f4] px-4 py-6 text-center text-sm text-[#525252]">{problem.hiddenTickets ? "내가 볼 수 있는 연결 티켓이 없습니다." : "연결된 티켓이 없습니다. 아래에서 티켓을 찾아 연결하세요."}</p>
+        <p className="bg-app-surface-muted px-4 py-6 text-center text-sm text-(--cds-text-secondary)">{problem.hiddenTickets ? "내가 볼 수 있는 연결 티켓이 없습니다." : "연결된 티켓이 없습니다. 아래에서 티켓을 찾아 연결하세요."}</p>
       )}
 
       <div className="mt-6 max-w-2xl">
@@ -326,18 +326,18 @@ function LinkedTickets({ problem, run }: { problem: Detail; run: Run }) {
             찾기
           </Button>
         </form>
-        {hits && hits.length === 0 ? <p className="mt-2 text-sm text-[#525252]">찾은 티켓이 없습니다.</p> : null}
+        {hits && hits.length === 0 ? <p className="mt-2 text-sm text-(--cds-text-secondary)">찾은 티켓이 없습니다.</p> : null}
         {hits?.length ? (
           <ul className="mt-2 text-sm">
             {hits.map((hit) => (
-              <li key={hit.id} className="flex flex-wrap items-center gap-2 border-b border-[#e0e0e0] py-1.5">
-                <span className="font-mono text-xs text-[#525252]">{hit.number}</span>
+              <li key={hit.id} className="flex flex-wrap items-center gap-2 border-b border-(--cds-border-subtle-00) py-1.5">
+                <span className="font-mono text-xs text-(--cds-text-secondary)">{hit.number}</span>
                 <span className="min-w-0 flex-1 break-words">{hit.title}</span>
                 <Tag size="sm" type={STATUS_TAGS[hit.status] ?? "gray"}>
                   {STATUS_NAMES[hit.status] ?? hit.status}
                 </Tag>
                 {linked.has(hit.id) ? (
-                  <span className="text-xs text-[#6f6f6f]">연결됨</span>
+                  <span className="text-xs text-(--cds-text-helper)">연결됨</span>
                 ) : (
                   <Button kind="ghost" size="sm" onClick={() => void run(() => api<Detail>("PUT", `/problems/${problem.id}/tickets/${hit.id}`), `${hit.number}을 연결했습니다.`, notFound)}>
                     연결
@@ -378,7 +378,7 @@ function LinkedTasks({ problem, run }: { problem: Detail; run: Run }) {
 
   return (
     <div>
-      <p className="mb-3 text-sm text-[#525252]">같은 장애가 다시 나지 않도록 하는 작업입니다. 작업을 누르면 그 프로젝트 화면에서 작업을 엽니다.</p>
+      <p className="mb-3 text-sm text-(--cds-text-secondary)">같은 장애가 다시 나지 않도록 하는 작업입니다. 작업을 누르면 그 프로젝트 화면에서 작업을 엽니다.</p>
       {problem.hiddenTasks > 0 ? <InlineNotification className="mb-3" kind="info" lowContrast hideCloseButton title={`권한 밖 작업 ${problem.hiddenTasks}건`} /> : null}
       {problem.tasks.length ? (
         <Table size="md" aria-label="재발 방지 작업">
@@ -399,9 +399,9 @@ function LinkedTasks({ problem, run }: { problem: Detail; run: Run }) {
                   <Link className="cds--link" href={`/ops/projects/${task.projectId}?task=${task.id}`}>
                     {task.title}
                   </Link>
-                  <span className="block text-xs text-[#6f6f6f]">{staff.projects.find((p) => p.id === task.projectId)?.name ?? ""}</span>
+                  <span className="block text-xs text-(--cds-text-helper)">{staff.projects.find((p) => p.id === task.projectId)?.name ?? ""}</span>
                 </TableCell>
-                <TableCell>{task.assignee?.name ?? <span className="text-[#6f6f6f]">없음</span>}</TableCell>
+                <TableCell>{task.assignee?.name ?? <span className="text-(--cds-text-helper)">없음</span>}</TableCell>
                 <TableCell className="whitespace-nowrap">{task.dueDate ?? "—"}</TableCell>
                 <TableCell>
                   <Tag size="sm" type={task.status === "done" ? "green" : task.status === "in_progress" ? "blue" : "gray"}>
@@ -419,7 +419,7 @@ function LinkedTasks({ problem, run }: { problem: Detail; run: Run }) {
           </TableBody>
         </Table>
       ) : (
-        <p className="bg-[#f4f4f4] px-4 py-6 text-center text-sm text-[#525252]">연결된 재발 방지 작업이 없습니다. 아래에서 프로젝트와 작업을 골라 연결하세요.</p>
+        <p className="bg-app-surface-muted px-4 py-6 text-center text-sm text-(--cds-text-secondary)">연결된 재발 방지 작업이 없습니다. 아래에서 프로젝트와 작업을 골라 연결하세요.</p>
       )}
 
       <div className="mt-6 max-w-2xl">

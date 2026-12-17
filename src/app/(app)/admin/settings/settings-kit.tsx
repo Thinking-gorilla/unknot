@@ -45,7 +45,7 @@ export function useAction() {
 }
 
 export const Toolbar = ({ children }: { children: ReactNode }) => <div className="mb-4 flex flex-wrap items-end gap-4">{children}</div>;
-export const Empty = ({ text }: { text: string }) => <p className="border-b border-[#e0e0e0] bg-[#f4f4f4] px-4 py-6 text-center text-sm text-[#525252]">{text}</p>;
+export const Empty = ({ text }: { text: string }) => <p className="border-b border-(--cds-border-subtle-00) bg-app-surface-muted px-4 py-6 text-center text-sm text-(--cds-text-secondary)">{text}</p>;
 
 /** 고를 수 있는 시간대. 브라우저가 목록을 주지 않으면 자주 쓰는 것만. */
 export function timeZones(current: string) {

@@ -1,5 +1,6 @@
 import { and, eq, ilike, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import { TICKET_WORK_PHASES } from "@/lib/ticket-work";
 import type { App } from "../app";
 import { denyToken, isCustomerRole, isStaff, requireScope, type Actor } from "../auth/actor";
 import {
@@ -21,6 +22,7 @@ import {
   ticketEvents,
   ticketMessages,
   ticketParticipants,
+  ticketSatisfaction,
   tickets,
   timeEntries,
   users,
@@ -77,6 +79,7 @@ export const updateTicketInput = z.strictObject({
   projectId: idOrNull,
   cycleId: idOrNull,
   taskId: idOrNull,
+  estimatedMinutes: z.number().int().min(1).max(1_000_000).nullable().optional(),
 });
 
 export const messageInput = z.strictObject({
@@ -100,11 +103,12 @@ export const participantInput = z.strictObject({ userId: uuid });
 export const draftInput = z.strictObject({ body: bodyText(20000) });
 export const approveDraftInput = z.strictObject({ body: bodyText(20000).optional() });
 const workDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-export const timeEntryInput = z.strictObject({ workDate, minutes: z.number().int().min(1).max(1440), note: text(500) });
+export const timeEntryInput = z.strictObject({ workDate, minutes: z.number().int().min(1).max(1440), note: text(500), phase: z.enum(TICKET_WORK_PHASES).nullish() });
 export const timeEntryPatch = z.strictObject({
   workDate: workDate.optional(),
   minutes: z.number().int().min(1).max(1440).optional(),
   note: text(500).optional(),
+  phase: z.enum(TICKET_WORK_PHASES).nullish(),
 });
 
 // ── 공통 ────────────────────────────────────────────────────────
@@ -226,6 +230,10 @@ export async function updateTicket(
     const ticket = await lockTicket(app, tx, actor, publicId);
     checkVersion(ticket, input.expectedVersion);
     const set: Partial<Ticket> = {};
+    if (input.estimatedMinutes !== undefined) {
+      if (ticket.status === "closed") throw fail("TICKET_CLOSED");
+      set.estimatedMinutes = input.estimatedMinutes;
+    }
     const events: [TicketEventKind, Record<string, unknown>][] = [];
     const now = app.now();
 
@@ -314,6 +322,8 @@ export async function updateTicket(
         projectId = project.id;
       }
       if (projectId !== ticket.projectId) {
+        const [child] = await tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.parentTicketId, ticket.id)).limit(1);
+        if (child) throw invalid("projectId", "NOT_ALLOWED");
         cycleId = null;
         taskId = null;
         events.push(["project_linked", { from: ticket.projectId, to: projectId }]);
@@ -693,6 +703,22 @@ export async function recordDisposition(app: App, actor: Actor, publicId: string
 
 export const feedbackInput = z.strictObject({ expectedVersion: z.number().int().min(1), accepted: z.boolean(), reason: bodyText(20000).optional() });
 
+export const satisfactionInput = z.strictObject({ rating: z.number().int().min(1).max(5), comment: text(1000).optional() });
+
+export async function submitSatisfaction(app: App, actor: Actor, publicId: string, input: z.infer<typeof satisfactionInput>, requestId: string) {
+  const ticketId = await app.db.transaction(async (tx) => {
+    const ticket = await lockTicket(app, tx, actor, publicId);
+    if (ticket.requesterUserId !== actor.userId) throw fail("ACTION_NOT_ALLOWED");
+    if (ticket.status !== "closed" || ticket.closeReason !== "confirmed") throw fail("INVALID_TRANSITION");
+    const [inserted] = await tx.insert(ticketSatisfaction).values({
+      ticketId: ticket.id, reopenCount: ticket.reopenCount, submittedBy: actor.userId, ...input,
+    }).onConflictDoNothing().returning({ ticketId: ticketSatisfaction.ticketId });
+    if (inserted) await audit(tx, { actor, requestId }, { action: "ticket.satisfaction_submitted", targetType: "ticket", targetId: ticket.publicId });
+    return ticket.id;
+  });
+  return viewOf(app, actor, ticketId);
+}
+
 /** 수락은 종료(confirm), 미해결은 사유와 함께 처리 중으로(reopen). 요청자 쪽만 쓴다. */
 export async function resolutionFeedback(app: App, actor: Actor, publicId: string, input: z.infer<typeof feedbackInput>, requestId: string) {
   if (isStaff(actor.role)) throw fail("ACTION_NOT_ALLOWED");
@@ -960,6 +986,7 @@ const entryView = (e: typeof timeEntries.$inferSelect, user: { publicId: string;
   id: e.publicId,
   workDate: e.workDate,
   minutes: e.minutes,
+  phase: e.phase,
   note: e.note,
   user: { id: user.publicId, name: user.name },
   voidedAt: iso(e.voidedAt),
@@ -1013,7 +1040,7 @@ export async function changeTimeEntry(
       action: "void" in change ? "time_entry.voided" : "time_entry.updated",
       targetType: "time_entry",
       targetId: entry.publicId,
-      before: { workDate: entry.workDate, minutes: entry.minutes, note: entry.note },
+      before: { workDate: entry.workDate, minutes: entry.minutes, note: entry.note, phase: entry.phase },
       after: "void" in change ? { voided: true } : change.patch,
     });
     const [user] = await tx.select().from(users).where(eq(users.id, entry.userId));

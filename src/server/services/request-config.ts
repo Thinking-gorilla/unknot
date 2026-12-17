@@ -1,5 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
+import { fieldVisible, type RequestFieldRule } from "@/lib/project-workspace";
 import type { App } from "../app";
 import { isStaff, type Actor } from "../auth/actor";
 import { assignmentRules, organizations, requestTypeSettings, teams, type TicketType, type TypeVisibility } from "../db/schema";
@@ -17,13 +18,20 @@ const TICKET_TYPES = ["incident", "bug", "service_request", "improvement"] as co
 const VISIBILITIES = ["public", "portal", "staff"] as const;
 export type Audience = "portal" | "public" | "staff";
 
-type Setting = { type: TicketType; isActive: boolean; visibility: TypeVisibility; requiredFields: string[] };
+type Setting = { type: TicketType; isActive: boolean; visibility: TypeVisibility; requiredFields: string[]; conditionalFields: RequestFieldRule[] };
+
+const configurableFields = (type: TicketType): (keyof TicketFields)[] => type === "incident" ? ["environment", "reproSteps", "expectedResult"] : ALLOWED_EXTRA[type];
+
+export function allowedExtraFor(setting: Setting) {
+  const configured = new Set([...setting.requiredFields, ...setting.conditionalFields.flatMap(({ whenField, field }) => [whenField, field])]);
+  return configurableFields(setting.type).filter((field) => ALLOWED_EXTRA[setting.type].includes(field) || configured.has(field));
+}
 
 export async function settingsOf(db: Db, organizationId: number): Promise<Setting[]> {
   const rows = await db.select().from(requestTypeSettings).where(eq(requestTypeSettings.organizationId, organizationId));
   return TICKET_TYPES.map((type) => {
     const row = rows.find((r) => r.ticketType === type);
-    return { type, isActive: row?.isActive ?? true, visibility: row?.visibility ?? "public", requiredFields: row?.requiredFields ?? [] };
+    return { type, isActive: row?.isActive ?? true, visibility: row?.visibility ?? "public", requiredFields: row?.requiredFields ?? [], conditionalFields: row?.conditionalFields ?? [] };
   });
 }
 
@@ -47,13 +55,25 @@ export async function applyRequestRules(db: Db, organizationId: number, audience
     const value = input[name as keyof TicketFields];
     if (typeof value !== "string" || !value.trim()) fields.push({ field: name, code: "REQUIRED" });
   }
+  for (const name of new Set(setting.conditionalFields.map((rule) => rule.field))) {
+    const value = input[name as keyof TicketFields];
+    const present = typeof value === "string" && !!value.trim();
+    const visible = fieldVisible(name, setting.conditionalFields, input);
+    if (visible && !present) fields.push({ field: name, code: "REQUIRED" });
+    if (!visible && present) fields.push({ field: name, code: "NOT_ALLOWED" });
+  }
   if (fields.length) throw new ApiError("VALIDATION_FAILED", { fields });
 }
 
 /** 공개 양식·위젯에서 고를 수 있는 유형과 필수 항목. */
 export async function publicTypes(db: Db, organizationId: number) {
   const settings = (await settingsOf(db, organizationId)).filter((s) => visibleTo(s, "public"));
-  return { types: settings.map((s) => s.type), requiredFields: Object.fromEntries(settings.map((s) => [s.type, s.requiredFields])) };
+  return {
+    types: settings.map((s) => s.type),
+    requiredFields: Object.fromEntries(settings.map((s) => [s.type, s.requiredFields])),
+    allowedFields: Object.fromEntries(settings.map((s) => [s.type, allowedExtraFor(s)])),
+    conditionalFields: Object.fromEntries(settings.map((s) => [s.type, s.conditionalFields])),
+  };
 }
 
 const ENTRIES = [
@@ -72,7 +92,7 @@ export async function portalCatalog(app: App, actor: Actor) {
   return {
     configVersion: await versionOf(app.db, actor.organizationId),
     entries,
-    types: settings.map((s) => ({ type: s.type, requiredFields: s.requiredFields, allowedFields: ALLOWED_EXTRA[s.type] })),
+    types: settings.map((s) => ({ type: s.type, requiredFields: s.requiredFields, conditionalFields: s.conditionalFields, allowedFields: allowedExtraFor(s) })),
     subtypes,
   };
 }
@@ -88,6 +108,7 @@ export const requestConfigInput = z.strictObject({
         isActive: z.boolean(),
         visibility: z.enum(VISIBILITIES),
         requiredFields: z.array(z.string().max(30)).max(10),
+        conditionalFields: z.array(z.strictObject({ whenField: z.string().max(30), equals: z.string().trim().min(1).max(100), field: z.string().max(30) })).max(10).optional(),
         defaultTeamId: uuid.nullable(),
       }),
     )
@@ -109,7 +130,7 @@ export async function getRequestConfig(app: App, actor: Actor, db: Db = app.db) 
     version: await versionOf(db, actor.organizationId),
     types: settings.map((s) => {
       const rule = rules.find((r) => r.rule.ticketType === s.type);
-      return { ...s, allowedFields: ALLOWED_EXTRA[s.type], defaultTeam: rule ? { id: rule.team.publicId, name: rule.team.name } : null };
+      return { ...s, allowedFields: ALLOWED_EXTRA[s.type], conditionalChoices: configurableFields(s.type), defaultTeam: rule ? { id: rule.team.publicId, name: rule.team.name } : null };
     }),
   };
 }
@@ -123,9 +144,14 @@ export async function putRequestConfig(app: App, actor: Actor, input: z.infer<ty
     const fields: FieldError[] = [];
     const teamIds = new Map<string, number>();
     for (const item of input.types) {
-      const allowed = ALLOWED_EXTRA[item.type] as string[];
-      if (item.requiredFields.some((f) => !allowed.includes(f)) || new Set(item.requiredFields).size !== item.requiredFields.length) {
+      const allowed = configurableFields(item.type) as string[];
+      if (item.requiredFields.some((f) => !(ALLOWED_EXTRA[item.type] as string[]).includes(f)) || new Set(item.requiredFields).size !== item.requiredFields.length) {
         fields.push({ field: "requiredFields", code: "NOT_ALLOWED" });
+      }
+      const conditions = item.conditionalFields ?? before.types.find((type) => type.type === item.type)?.conditionalFields ?? [];
+      const targets = new Set(conditions.map(({ field }) => field));
+      if (conditions.some(({ whenField, field }) => !allowed.includes(whenField) || !allowed.includes(field) || targets.has(whenField) || item.requiredFields.includes(field))) {
+        fields.push({ field: "conditionalFields", code: "NOT_ALLOWED" });
       }
       if (item.defaultTeamId) {
         const [team] = await tx
@@ -139,7 +165,8 @@ export async function putRequestConfig(app: App, actor: Actor, input: z.infer<ty
     if (fields.length) throw new ApiError("VALIDATION_FAILED", { fields: [...new Map(fields.map((f) => [f.field, f])).values()] });
     const now = app.now();
     for (const item of input.types) {
-      const values = { isActive: item.isActive, visibility: item.visibility, requiredFields: item.requiredFields, updatedBy: actor.userId, updatedAt: now };
+      const values = { isActive: item.isActive, visibility: item.visibility, requiredFields: item.requiredFields,
+        conditionalFields: item.conditionalFields ?? before.types.find((type) => type.type === item.type)?.conditionalFields ?? [], updatedBy: actor.userId, updatedAt: now };
       await tx
         .insert(requestTypeSettings)
         .values({ organizationId: actor.organizationId, ticketType: item.type, ...values })

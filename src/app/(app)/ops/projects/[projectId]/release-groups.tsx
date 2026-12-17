@@ -47,13 +47,13 @@ export function ReleaseGroups({ projectId }: { projectId: string }) {
       </div>
       {failure ? <InlineNotification kind="error" lowContrast hideCloseButton title={failure} /> : null}
       {!page && !failure ? <SkeletonText paragraph lineCount={3} /> : null}
-      {page?.items.length === 0 ? <p className="text-sm text-[#525252]">저장소 릴리스 계획에 같은 그룹 이름을 지정하면 여기에 함께 표시됩니다.</p> : null}
+      {page?.items.length === 0 ? <p className="text-sm text-(--cds-text-secondary)">저장소 릴리스 계획에 같은 그룹 이름을 지정하면 여기에 함께 표시됩니다.</p> : null}
       {page?.items.map((group) => {
         const total = group.repositories.length;
         const stage = group.repositories.filter((repo) => repo.stage?.status === "deployed").length;
         const prod = group.repositories.filter((repo) => repo.prod?.status === "deployed").length;
         return (
-          <article key={group.name} className="border border-[#e0e0e0] bg-white p-4">
+          <article key={group.name} className="border border-(--cds-border-subtle-00) bg-app-surface p-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h3 className="break-all font-semibold">{group.name}</h3>
               <div>

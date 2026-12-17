@@ -174,7 +174,7 @@ export function NotificationBell({ staff }: { staff: boolean }) {
         ) : null}
       </div>
       {open ? (
-        <div id="app-notification-panel" ref={panel} role="dialog" aria-label="알림" className="cds--white absolute right-0 top-12 z-[8000] flex max-h-[calc(100dvh-3rem)] w-[24rem] max-w-full flex-col border border-(--cds-border-subtle-00) bg-(--cds-background) text-(--cds-text-primary) shadow-lg scheme-light">
+        <div id="app-notification-panel" ref={panel} role="dialog" aria-label="알림" className="app-notification-panel cds--white absolute right-0 top-12 z-[8000] flex max-h-[calc(100dvh-3rem)] w-[24rem] max-w-full flex-col border border-(--cds-border-subtle-00) bg-(--cds-background) text-(--cds-text-primary) shadow-lg">
           <div className="flex items-center justify-between border-b border-(--cds-border-subtle-00) px-4 py-2">
             <h2 className="text-sm font-semibold">알림 {unread ? <span className="font-normal text-(--cds-text-secondary)">· 읽지 않음 {unread}</span> : null}</h2>
             <Button kind="ghost" size="sm" disabled={!unread} onClick={() => void readAll()}>

@@ -17,7 +17,7 @@ export function ReleaseBranchFields({ prefix, value, onChange, failure, optional
   return (
     <fieldset className="min-w-0">
       <legend className="mb-2 text-sm font-semibold">배포 환경 브랜치{optional ? " (선택)" : ""}</legend>
-      {optional ? <p className="mb-3 text-sm text-[#525252]">릴리스를 관리하려면 GitHub에 있는 브랜치 이름 세 개를 입력하세요.</p> : null}
+      {optional ? <p className="mb-3 text-sm text-(--cds-text-secondary)">릴리스를 관리하려면 GitHub에 있는 브랜치 이름 세 개를 입력하세요.</p> : null}
       <div className="grid gap-3 sm:grid-cols-3">
         {(["dev", "stage", "prod"] as const).map((environment) => {
           const code = failure instanceof ApiFailure ? failure.fieldCode(`releaseBranches.${environment}`) : undefined;

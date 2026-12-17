@@ -4,8 +4,8 @@ import { PublicForm } from "./public-form";
 export default async function RequestPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   return (
-    <main className="min-h-dvh bg-[#f4f4f4] px-4 py-12">
-      <div className="mx-auto w-full max-w-2xl bg-white p-8">
+    <main className="min-h-dvh bg-app-surface-muted px-4 py-12">
+      <div className="mx-auto w-full max-w-2xl bg-app-surface p-8">
         <PublicForm slug={slug} />
       </div>
     </main>

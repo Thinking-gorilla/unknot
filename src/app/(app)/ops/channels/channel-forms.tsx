@@ -175,14 +175,14 @@ export function ChannelComposer({ channelId, parentId, onPosted }: { channelId: 
         <ul className="flex flex-wrap gap-1" aria-label="선택한 멘션">
           {selected.map((person) => (
             <li key={person.id}>
-              <button type="button" className="rounded bg-(--cds-highlight) px-2 py-1 text-xs text-(--cds-link-secondary) hover:bg-[#a6c8ff]"
+              <button type="button" className="rounded bg-(--cds-highlight) px-2 py-1 text-xs text-(--cds-link-secondary) hover:bg-app-info-hover"
                 aria-label={`${person.name} 멘션 빼기`} onClick={() => setSelected(selected.filter((item) => item.id !== person.id))}>@{person.name} ×</button>
             </li>
           ))}
         </ul>
       )}
       {mentionOpen && (
-        <div className="grid gap-2 border border-[#c6c6c6] bg-(--cds-background) p-3">
+        <div className="grid gap-2 border border-app-border bg-(--cds-background) p-3">
           <TextInput id={parentId ? "thread-mention-search" : "channel-mention-search"} labelText="멘션할 사람 찾기" value={query}
             onChange={(e) => { setPeople(null); setQuery(e.target.value); }} maxLength={50} />
           {people === null ? <InlineLoading description="담당자 찾는 중" /> : (

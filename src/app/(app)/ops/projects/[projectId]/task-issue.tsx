@@ -156,7 +156,7 @@ export function TaskIssue({
       {link === undefined ? (
         <SkeletonText />
       ) : link === null ? (
-        <p className="text-sm text-[#525252]">
+        <p className="text-sm text-(--cds-text-secondary)">
           {repositories.length ? "연결된 이슈가 없습니다." : "쓸 수 있는 프로젝트 저장소가 없습니다. 저장소를 연결하면 이 작업을 이슈로 만들 수 있습니다."}
         </p>
       ) : (
@@ -176,15 +176,15 @@ export function TaskIssue({
                 </span>
               )
             ) : (
-              <span className="font-mono text-[#525252]">{link.repository.fullName}</span>
+              <span className="font-mono text-(--cds-text-secondary)">{link.repository.fullName}</span>
             )}
-            {link.issueState ? <span className="text-xs text-[#525252]">이슈 {ISSUE_STATE_NAMES[link.issueState] ?? link.issueState}</span> : null}
+            {link.issueState ? <span className="text-xs text-(--cds-text-secondary)">이슈 {ISSUE_STATE_NAMES[link.issueState] ?? link.issueState}</span> : null}
             <Tag size="sm" type={link.origin === "imported" ? "cyan" : "outline"}>
               {TASK_ISSUE_ORIGIN_NAMES[link.origin] ?? link.origin}
             </Tag>
           </div>
           {link.assignee ? (
-            <p className="mt-1 text-xs text-[#525252]">
+            <p className="mt-1 text-xs text-(--cds-text-secondary)">
               GitHub 담당자 <span className="font-mono">{link.assignee.login}</span>
               {link.assignee.user ? ` → ${link.assignee.user.name}` : " (대응하는 사용자가 없어 작업 담당자를 비웠습니다. 관리자가 운영 설정 > GitHub에서 계정을 대응할 수 있습니다.)"}
             </p>
@@ -199,20 +199,20 @@ export function TaskIssue({
               subtitle={`${link.syncPausedReason} 저장소를 다시 쓸 수 있게 되면 이슈를 다시 읽어 맞춥니다.`}
             />
           ) : null}
-          {moving(link.status) ? <p className="mt-1 text-xs text-[#525252]">GitHub에 이슈를 만드는 중입니다. 잠시 뒤 자동으로 다시 읽습니다.</p> : null}
+          {moving(link.status) ? <p className="mt-1 text-xs text-(--cds-text-secondary)">GitHub에 이슈를 만드는 중입니다. 잠시 뒤 자동으로 다시 읽습니다.</p> : null}
           {link.status === "needs_review" ? (
-            <p className="mt-1 text-xs text-[#a2191f]">
+            <p className="mt-1 text-xs text-app-danger-emphasis">
               이슈가 만들어졌는지 확실하지 않습니다. 먼저 대조로 GitHub에서 이 작업의 식별표가 있는 이슈를 찾아 보세요. 없으면 다시 시도하고, 여러 건이면 관리자가 이슈 번호로 연결하거나 만들지 않음으로 확정합니다.
             </p>
           ) : null}
-          {link.status === "disconnected" ? <p className="mt-1 text-xs text-[#525252]">GitHub에서 이슈가 지워지거나 옮겨져 연결이 끊겼습니다. 작업은 그대로 남습니다.</p> : null}
+          {link.status === "disconnected" ? <p className="mt-1 text-xs text-(--cds-text-secondary)">GitHub에서 이슈가 지워지거나 옮겨져 연결이 끊겼습니다. 작업은 그대로 남습니다.</p> : null}
           {link.error ? (
-            <p className="mt-1 text-xs text-[#a2191f]">
+            <p className="mt-1 text-xs text-app-danger-emphasis">
               {TRANSFER_ERROR_NAMES[link.error.kind] ?? link.error.kind}
               {link.error.message ? ` · ${link.error.message}` : ""}
             </p>
           ) : null}
-          <p className="mt-1 text-xs text-[#6f6f6f]">
+          <p className="mt-1 text-xs text-(--cds-text-helper)">
             시도 {link.attempts}회 · 마지막 변경 {dateTime(link.updatedAt)}
           </p>
           {canWrite && (status === "needs_review" || status === "not_created") ? (

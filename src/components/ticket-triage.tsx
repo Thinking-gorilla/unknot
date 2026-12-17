@@ -91,7 +91,7 @@ export function TriagePanel({ ticket, teams, run }: { ticket: BaseDetail; teams:
     }
   }
 
-  if (!view) return <Panel title="AI 분류 추천">{loadError ? <p className="text-sm text-[#da1e28]">{loadError}</p> : <p className="text-sm text-(--cds-text-secondary)">불러오는 중…</p>}</Panel>;
+  if (!view) return <Panel title="AI 분류 추천">{loadError ? <p className="text-sm text-app-danger">{loadError}</p> : <p className="text-sm text-(--cds-text-secondary)">불러오는 중…</p>}</Panel>;
   const editable = ticket.can.includes("edit");
   const recommendation = latest?.status === "succeeded" ? latest.recommendation : null;
 
@@ -129,9 +129,9 @@ export function TriagePanel({ ticket, teams, run }: { ticket: BaseDetail; teams:
                 </button>
               </p>
             ) : null}
-            {latest.status === "failed" ? <p className="mt-2 text-xs text-[#da1e28]">{latest.error ?? "추천하지 못했습니다."} 수동으로 분류하면 됩니다.</p> : null}
+            {latest.status === "failed" ? <p className="mt-2 text-xs text-app-danger">{latest.error ?? "추천하지 못했습니다."} 수동으로 분류하면 됩니다.</p> : null}
             {recommendation ? (
-              <div className="mt-2 border-l-4 border-[#8a3ffc] bg-white p-3">
+              <div className="mt-2 border-l-4 border-app-pending-border bg-app-surface p-3">
                 <p className="text-xs text-(--cds-text-secondary)">참고값 · 수락하거나 고쳐 적용하기 전에는 티켓이 바뀌지 않습니다.</p>
                 <dl className="mt-1">
                   <div className="py-0.5">
@@ -178,7 +178,7 @@ export function TriagePanel({ ticket, teams, run }: { ticket: BaseDetail; teams:
                   <p>
                     <span className="font-semibold">{ACTION_NAMES[decision.action] ?? decision.action}</span> · {classText(decision.before)} → {classText(decision.after)}
                   </p>
-                  <p className="break-words text-[#393939]">{decision.reason}</p>
+                  <p className="break-words text-app-emphasis">{decision.reason}</p>
                   <p className="text-(--cds-text-secondary)">
                     {decision.decidedBy.name} · {dateTime(decision.createdAt)}
                   </p>

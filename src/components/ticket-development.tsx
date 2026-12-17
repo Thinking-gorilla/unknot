@@ -169,7 +169,7 @@ export function DevelopmentSection({ ticket, run, reload, primary }: { ticket: D
       </div>
 
       {primary && !transfers.length ? (
-        <div className="mb-3 border-l-4 border-[#0043ce] bg-[#edf5ff] p-3 text-sm" role="status">
+        <div className="mb-3 border-l-4 border-(--cds-link-primary) bg-app-info-tint p-3 text-sm" role="status">
           <p className="font-semibold">중복 티켓입니다. 대표 티켓({primary.number})에서 이관하세요.</p>
           <Link className="cds--link mt-1 inline-block" href={`/ops/tickets/${primary.id}`}>
             대표 티켓 {primary.number} 열기
@@ -203,7 +203,7 @@ export function DevelopmentSection({ ticket, run, reload, primary }: { ticket: D
           ))}
         </div>
       ) : (
-        <p className="bg-[#f4f4f4] px-4 py-4 text-sm text-(--cds-text-secondary)">
+        <p className="bg-app-surface-muted px-4 py-4 text-sm text-(--cds-text-secondary)">
           GitHub로 이관하지 않았습니다.{" "}
           {canTransfer
             ? "코드 수정이 필요하면 GitHub 이슈로 이관하세요."
@@ -513,7 +513,7 @@ function TransferModal({
             </div>
             <div>
               <p className="mb-1 text-xs text-(--cds-text-secondary)">이슈 본문 (이대로 보냅니다)</p>
-              <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border border-(--cds-border-subtle-00) bg-[#f4f4f4] p-3 font-mono text-xs">{preview.body}</pre>
+              <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border border-(--cds-border-subtle-00) bg-app-surface-muted p-3 font-mono text-xs">{preview.body}</pre>
             </div>
             <p className="text-xs text-(--cds-text-secondary)">
               고객 연락처, 고객사 이름, 내부 메모, 첨부는 보내지 않습니다. 마지막 줄의 식별표는 이관할 때 채워집니다. 이 미리보기는 {dateTime(preview.expiresAt)}까지 유효합니다.
@@ -614,7 +614,7 @@ const isHttp = (value: string) => /^https?:\/\/\S+$/i.test(value.trim());
 const localInput = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
 
 function Check({ ok, children }: { ok: boolean; children: ReactNode }) {
-  return <span className={ok ? "font-semibold text-[#198038]" : "text-(--cds-text-secondary)"}>{ok ? "✓" : "○"} {children}</span>;
+  return <span className={ok ? "font-semibold text-app-success" : "text-(--cds-text-secondary)"}>{ok ? "✓" : "○"} {children}</span>;
 }
 
 /**
@@ -718,7 +718,7 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
                     {pull.repository.label}
                   </Tag>
                 ) : null}
-                <span className={pull.excluded ? "text-[#8d8d8d] line-through" : ""}>
+                <span className={pull.excluded ? "text-(--cds-text-helper) line-through" : ""}>
                   <ExternalLink href={pull.url}>
                     <span className="font-mono">PR #{pull.number}</span>
                   </ExternalLink>{" "}
@@ -786,7 +786,7 @@ export function VerificationSection({ ticket, run }: { ticket: DevTicket; run: R
                   </Tag>
                 )}
               </div>
-              {!qa.current ? <p className="mt-1 text-xs text-[#a2191f]">변경 집합이 바뀌어 이 결과는 더 이상 쓰이지 않습니다. 지금 버전으로 다시 QA를 기록하세요.</p> : null}
+              {!qa.current ? <p className="mt-1 text-xs text-app-danger-emphasis">변경 집합이 바뀌어 이 결과는 더 이상 쓰이지 않습니다. 지금 버전으로 다시 QA를 기록하세요.</p> : null}
               <p className="mt-2 whitespace-pre-wrap break-words">{qa.note}</p>
               {qa.evidenceUrl ? (
                 <p className="mt-1 break-all">
@@ -909,8 +909,8 @@ function VerificationText({ verification }: { verification: VerificationView }) 
           </Tag>
         ) : null}
       </div>
-      {verification.rolledBack ? <p className="mt-1 text-xs text-[#a2191f]">근거로 삼은 배포가 롤백되어 이 확인은 운영 반영 조건을 채우지 않습니다. 다시 배포한 기록으로 확인하세요.</p> : null}
-      {verification.result !== "success" ? <p className="mt-1 text-xs text-[#a2191f]">운영 반영이 실패로 기록됐습니다. 다시 확인해 성공을 기록해야 해결할 수 있습니다.</p> : null}
+      {verification.rolledBack ? <p className="mt-1 text-xs text-app-danger-emphasis">근거로 삼은 배포가 롤백되어 이 확인은 운영 반영 조건을 채우지 않습니다. 다시 배포한 기록으로 확인하세요.</p> : null}
+      {verification.result !== "success" ? <p className="mt-1 text-xs text-app-danger-emphasis">운영 반영이 실패로 기록됐습니다. 다시 확인해 성공을 기록해야 해결할 수 있습니다.</p> : null}
       <Facts
         items={[
           ["확인 시각", dateTime(verification.verifiedAt)],
@@ -1099,7 +1099,7 @@ function DeployModal({
           {!candidates ? (
             loadError ? null : <SkeletonText paragraph lineCount={3} />
           ) : candidates.length === 0 ? (
-            <p className="bg-[#f4f4f4] px-4 py-4 text-center text-sm text-(--cds-text-secondary)">고를 수 있는 운영 배포가 없습니다. GitHub에서 운영에 배포한 뒤 다시 열거나 직접 입력하세요.</p>
+            <p className="bg-app-surface-muted px-4 py-4 text-center text-sm text-(--cds-text-secondary)">고를 수 있는 운영 배포가 없습니다. GitHub에서 운영에 배포한 뒤 다시 열거나 직접 입력하세요.</p>
           ) : (
             <RadioButtonGroup legendText="운영 배포 (최근 순)" name="deploy-record" orientation="vertical" valueSelected={choice} onChange={(value) => setChoice(String(value))}>
               {candidates.map((record) => (

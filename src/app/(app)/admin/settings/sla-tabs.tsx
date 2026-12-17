@@ -121,7 +121,7 @@ export function CalendarsTab() {
   return (
     <>
       <NoteBanner note={note} onClose={() => setNote(null)} />
-      <p className="mb-4 max-w-3xl text-sm text-[#525252]">
+      <p className="mb-4 max-w-3xl text-sm text-(--cds-text-secondary)">
         SLA 기한은 영업시간만 셉니다. 캘린더의 시간대로 요일별 영업 구간과 휴일을 정하고, 영업 구간 밖과 휴일에는 시간이 흐르지 않습니다. 캘린더는 고객 SLA 정책에서 고릅니다.
       </p>
       <Toolbar>
@@ -184,12 +184,12 @@ export function CalendarsTab() {
             </div>
             <fieldset>
               <legend className="cds--label">요일별 영업 구간 (하루 최대 4개, 비우면 휴무)</legend>
-              <div className="flex flex-col divide-y divide-[#e0e0e0] border-y border-[#e0e0e0]">
+              <div className="flex flex-col divide-y divide-(--cds-border-subtle-00) border-y border-(--cds-border-subtle-00)">
                 {form.hours.map((day, n) => (
                   <div key={n} className="flex flex-wrap items-start gap-3 py-2">
                     <span className="w-8 pt-2 text-sm font-semibold">{DAYS[n]}</span>
                     <div className="flex flex-1 flex-col gap-2">
-                      {day.length === 0 ? <span className="pt-2 text-sm text-[#6f6f6f]">휴무</span> : null}
+                      {day.length === 0 ? <span className="pt-2 text-sm text-(--cds-text-helper)">휴무</span> : null}
                       {day.map((interval, k) => (
                         <div key={k} className="flex items-center gap-2">
                           <TextInput
@@ -220,7 +220,7 @@ export function CalendarsTab() {
                           </Button>
                         </div>
                       ))}
-                      {problems[n] ? <span className="text-xs text-[#da1e28]">{problems[n]}</span> : null}
+                      {problems[n] ? <span className="text-xs text-app-danger">{problems[n]}</span> : null}
                     </div>
                     <Button kind="ghost" size="sm" disabled={day.length >= 4} onClick={() => setDay(n, [...day, day.length ? { start: day[day.length - 1].end, end: "24:00" } : { start: "09:00", end: "18:00" }])}>
                       구간 추가
@@ -234,7 +234,7 @@ export function CalendarsTab() {
             </fieldset>
             <fieldset>
               <legend className="cds--label">휴일 (저장하면 목록 전체를 바꿉니다)</legend>
-              {form.holidays.length === 0 ? <p className="text-sm text-[#6f6f6f]">휴일이 없습니다.</p> : null}
+              {form.holidays.length === 0 ? <p className="text-sm text-(--cds-text-helper)">휴일이 없습니다.</p> : null}
               <div className="flex flex-col gap-2">
                 {form.holidays.map((holiday) => (
                   <div key={holiday.key} className="flex items-start gap-2">
@@ -269,7 +269,7 @@ export function CalendarsTab() {
               <Button className="mt-2" kind="ghost" size="sm" disabled={form.holidays.length >= 400} onClick={() => setForm({ ...form, holidays: [...form.holidays, { key: newKeyOf(), date: "", name: "" }] })}>
                 휴일 추가
               </Button>
-              {holidayBad ? <p className="mt-1 text-xs text-[#da1e28]">휴일마다 날짜와 이름을 모두 적으세요.</p> : null}
+              {holidayBad ? <p className="mt-1 text-xs text-app-danger">휴일마다 날짜와 이름을 모두 적으세요.</p> : null}
             </fieldset>
           </Stack>
         ) : null}
@@ -418,11 +418,11 @@ export function SlaPoliciesTab({ customers }: { customers: Named[] }) {
       <div className="w-20">
         <TextInput id={`${id}-h`} size="sm" labelText={`${label} 시간`} hideLabel inputMode="numeric" value={value.h} invalid={invalid} onChange={(e) => set({ ...value, h: e.target.value.replace(/\D/g, "") })} />
       </div>
-      <span className="text-xs text-[#525252]">시간</span>
+      <span className="text-xs text-(--cds-text-secondary)">시간</span>
       <div className="w-16">
         <TextInput id={`${id}-m`} size="sm" labelText={`${label} 분`} hideLabel inputMode="numeric" value={value.m} invalid={invalid} onChange={(e) => set({ ...value, m: e.target.value.replace(/\D/g, "") })} />
       </div>
-      <span className="text-xs text-[#525252]">분</span>
+      <span className="text-xs text-(--cds-text-secondary)">분</span>
     </div>
   );
   // 비활성·삭제된 항목이 이미 걸려 있으면 선택지에 남긴다.
@@ -432,7 +432,7 @@ export function SlaPoliciesTab({ customers }: { customers: Named[] }) {
   return (
     <>
       <NoteBanner note={note} onClose={() => setNote(null)} />
-      <p className="mb-4 max-w-3xl text-sm text-[#525252]">
+      <p className="mb-4 max-w-3xl text-sm text-(--cds-text-secondary)">
         접수 때 티켓 고객사의 활성 정책을, 없으면 조직 기본 정책을 붙입니다. 우선순위별 첫 응답·해결 목표는 영업시간 기준입니다. 경고 시점이 지나면 담당자와 에스컬레이션 대상에게 알리고, 기한을
         넘기면 한 번 더 알립니다. 정책을 바꿔도 이미 붙은 기한은 바꾸지 않습니다.
       </p>
@@ -472,7 +472,7 @@ export function SlaPoliciesTab({ customers }: { customers: Named[] }) {
                   </TableCell>
                 ))}
                 <TableCell className="whitespace-nowrap text-xs">
-                  {policy.warnPercent}%{policy.pauseOnWaiting ? <span className="block text-[#6f6f6f]">답변 대기 때 멈춤</span> : null}
+                  {policy.warnPercent}%{policy.pauseOnWaiting ? <span className="block text-(--cds-text-helper)">답변 대기 때 멈춤</span> : null}
                 </TableCell>
                 <TableCell>
                   <Tag size="sm" type={policy.isActive ? "green" : "gray"}>
@@ -543,18 +543,18 @@ export function SlaPoliciesTab({ customers }: { customers: Named[] }) {
             </div>
             <fieldset>
               <legend className="cds--label">우선순위별 목표 (영업시간 기준)</legend>
-              <div className="border-y border-[#e0e0e0]">
-                <div className="grid grid-cols-[6rem_1fr_1fr] gap-3 border-b border-[#e0e0e0] py-2 text-xs text-[#525252]">
+              <div className="border-y border-(--cds-border-subtle-00)">
+                <div className="grid grid-cols-[6rem_1fr_1fr] gap-3 border-b border-(--cds-border-subtle-00) py-2 text-xs text-(--cds-text-secondary)">
                   <span>우선순위</span>
                   <span>첫 응답</span>
                   <span>해결</span>
                 </div>
                 {LEVELS.map((p) => (
-                  <div key={p} className="grid grid-cols-[6rem_1fr_1fr] items-center gap-3 border-b border-[#e0e0e0] py-2 last:border-b-0">
+                  <div key={p} className="grid grid-cols-[6rem_1fr_1fr] items-center gap-3 border-b border-(--cds-border-subtle-00) py-2 last:border-b-0">
                     <span className="text-sm font-semibold">{PRIORITY_NAMES[p]}</span>
                     {hm(`pol-${p}-response`, `${PRIORITY_NAMES[p]} 첫 응답`, form.targets[p].response, (value) => setForm({ ...form, targets: { ...form.targets, [p]: { ...form.targets[p], response: value } } }), !!problems[p])}
                     {hm(`pol-${p}-resolution`, `${PRIORITY_NAMES[p]} 해결`, form.targets[p].resolution, (value) => setForm({ ...form, targets: { ...form.targets, [p]: { ...form.targets[p], resolution: value } } }), !!problems[p])}
-                    {problems[p] ? <span className="col-span-3 text-xs text-[#da1e28]">{problems[p]}</span> : null}
+                    {problems[p] ? <span className="col-span-3 text-xs text-app-danger">{problems[p]}</span> : null}
                   </div>
                 ))}
               </div>

@@ -103,7 +103,7 @@ export function AttachmentLinks({ files }: { files: AttachmentView[] }) {
           <a className="cds--link" href={`/api/v1/attachments/${file.id}`}>
             {file.fileName}
           </a>{" "}
-          <span className="text-[#6f6f6f]">{fileSize(file.sizeBytes)}</span>
+          <span className="text-(--cds-text-helper)">{fileSize(file.sizeBytes)}</span>
         </li>
       ))}
     </ul>

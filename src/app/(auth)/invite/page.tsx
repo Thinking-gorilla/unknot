@@ -45,7 +45,7 @@ export default function InvitePage() {
     return (
       <Stack gap={6}>
         <h1 className="text-2xl font-semibold">초대 링크를 쓸 수 없습니다</h1>
-        <p className="text-sm text-[#525252]">링크가 만료됐거나 이미 사용됐습니다. 초대한 사람에게 다시 보내 달라고 요청하세요.</p>
+        <p className="text-sm text-(--cds-text-secondary)">링크가 만료됐거나 이미 사용됐습니다. 초대한 사람에게 다시 보내 달라고 요청하세요.</p>
         <Link href="/login">로그인</Link>
       </Stack>
     );
@@ -54,7 +54,7 @@ export default function InvitePage() {
     <form onSubmit={submit} noValidate>
       <Stack gap={6}>
         <h1 className="text-2xl font-semibold">계정 만들기</h1>
-        <p className="text-sm text-[#525252]">
+        <p className="text-sm text-(--cds-text-secondary)">
           {invitation!.organizationName}
           {invitation!.customerName ? ` · ${invitation!.customerName}` : ""}에 {ROLE_NAMES[invitation!.role]}(으)로 초대받았습니다.
         </p>

@@ -62,7 +62,7 @@ export function deploymentSubject(event: string, payload: Record<string, unknown
       deployment: {
         id: num(d.id),
         sha: str(d.sha, 64),
-        ref: str(d.ref, 100),
+        ref: str(d.ref, 255),
         environment: str(d.environment, 100) ?? str(s.environment, 100),
         task: str(d.task, 100),
         production: typeof d.production_environment === "boolean" ? d.production_environment : null,
@@ -123,6 +123,7 @@ type NewRecord = {
   kind: DeploymentKind;
   result: DeploymentResult;
   githubDeploymentId?: number | null;
+  deploymentRef?: string | null;
   releaseVersion?: string | null;
   environment?: string | null;
   isProduction?: boolean;
@@ -311,7 +312,8 @@ export async function handleDeploymentEvent(
         kind: rollback ? "rollback" : "deployment",
         result,
         githubDeploymentId: (d.id as number | null) ?? null,
-        releaseVersion: (d.version as string | null) ?? (d.ref as string | null) ?? null,
+        deploymentRef: str(d.ref, 255),
+        releaseVersion: str(d.version, 100) ?? str(d.ref, 100),
         environment,
         isProduction: isProd(environment, (d.production as boolean | null) ?? null),
         commitSha: sha,

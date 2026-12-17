@@ -56,6 +56,8 @@ export const CHANNEL_EVENT_NAMES: Record<string, string> = {
   transfer_failed: "GitHub 이관 실패·확인 필요",
   mail_held: "수신 메일 보류",
   repository_deployment: "저장소 운영 배포·롤백",
+  project_qa_ready: "개발 작업 완료 · 검증 요청",
+  deployment_confirmation_missing: "운영 반영 확인 누락",
 };
 const FORMAT_NAMES = { slack: "Slack 호환 웹훅", json: "서명한 JSON" } as const;
 const DELIVERY_STATUS = { queued: ["보내는 중", "blue"], sent: ["보냄", "green"], failed: ["실패", "red"] } as const;
@@ -142,7 +144,7 @@ export function ChannelsTab({ guarded }: { guarded: Guard }) {
   return (
     <>
       {banner}
-      <p className="mb-4 max-w-3xl text-sm text-[#525252]">
+      <p className="mb-4 max-w-3xl text-sm text-(--cds-text-secondary)">
         팀 채팅방 같은 외부 주소로 알림을 보냅니다. 사건 이름, 티켓 번호와 제목, 링크만 보내고 고객 연락처·본문·내부 메모는 보내지 않습니다. 채널은 조회 범위를 거치지 않으므로 받는 방의 구성원을 확인해 주세요.
       </p>
       {secret ? (
@@ -189,18 +191,18 @@ export function ChannelsTab({ guarded }: { guarded: Guard }) {
               <TableRow key={channel.id}>
                 <TableCell>
                   {channel.name}
-                  <span className="block text-xs text-[#6f6f6f]">{FORMAT_NAMES[channel.format]}</span>
+                  <span className="block text-xs text-(--cds-text-helper)">{FORMAT_NAMES[channel.format]}</span>
                 </TableCell>
                 <TableCell className="break-all font-mono text-xs">{channel.urlHost}</TableCell>
                 <TableCell className="max-w-xs text-sm">{channel.events.map((e) => CHANNEL_EVENT_NAMES[e] ?? e).join(", ")}</TableCell>
                 <TableCell className="text-sm">{filters(channel)}</TableCell>
                 <TableCell>
                   {status(channel)}
-                  {channel.consecutiveFailures ? <span className="block text-xs text-[#da1e28]">연속 실패 {channel.consecutiveFailures}회</span> : null}
+                  {channel.consecutiveFailures ? <span className="block text-xs text-app-danger">연속 실패 {channel.consecutiveFailures}회</span> : null}
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-sm">
                   {channel.lastSentAt ? dateTime(channel.lastSentAt) : "—"}
-                  {channel.lastError && channel.lastFailedAt ? <span className="block max-w-56 truncate text-xs text-[#da1e28]" title={channel.lastError}>{channel.lastError}</span> : null}
+                  {channel.lastError && channel.lastFailedAt ? <span className="block max-w-56 truncate text-xs text-app-danger" title={channel.lastError}>{channel.lastError}</span> : null}
                 </TableCell>
                 <TableCell className="w-12">
                   <OverflowMenu size="sm" flipped aria-label={`${channel.name} 메뉴`}>
@@ -278,7 +280,7 @@ export function ChannelsTab({ guarded }: { guarded: Guard }) {
               {events.map((code) => (
                 <Checkbox key={code} id={`channel-event-${code}`} labelText={CHANNEL_EVENT_NAMES[code] ?? code} checked={form.events.includes(code)} onChange={(_, { checked }) => toggleEvent(code, checked)} />
               ))}
-              {errors.events ? <p className="cds--form-requirement block text-[#da1e28]">{errors.events}</p> : null}
+              {errors.events ? <p className="cds--form-requirement block text-app-danger">{errors.events}</p> : null}
             </fieldset>
             <div className="grid gap-4 md:grid-cols-2">
               <Select id="channel-team" labelText="팀으로 거르기 (선택)" helperText="고르면 그 팀 티켓의 알림만 보냅니다. 저장소 배포는 받지 않습니다." value={form.teamId} onChange={(e) => setForm({ ...form, teamId: e.target.value })}>
@@ -325,7 +327,7 @@ export function ChannelsTab({ guarded }: { guarded: Guard }) {
                     <Tag size="sm" type={DELIVERY_STATUS[d.status][1]}>
                       {DELIVERY_STATUS[d.status][0]}
                     </Tag>
-                    {d.lastError ? <span className="block text-xs text-[#da1e28]">{d.lastError}</span> : null}
+                    {d.lastError ? <span className="block text-xs text-app-danger">{d.lastError}</span> : null}
                   </TableCell>
                   <TableCell>{d.attempts}</TableCell>
                   <TableCell className="whitespace-nowrap">{dateTime(d.sentAt ?? d.createdAt)}</TableCell>
@@ -334,7 +336,7 @@ export function ChannelsTab({ guarded }: { guarded: Guard }) {
             </TableBody>
           </Table>
         ) : (
-          <p className="text-sm text-[#525252]">최근 30일 동안 보낸 기록이 없습니다.</p>
+          <p className="text-sm text-(--cds-text-secondary)">최근 30일 동안 보낸 기록이 없습니다.</p>
         )}
       </Modal>
 

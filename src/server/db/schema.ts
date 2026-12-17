@@ -2,6 +2,8 @@
 // 같은 구조를 만드는지 `pnpm check:design` 이 비교한다. 설계를 먼저 고친 뒤 이 파일을 맞춘다.
 import { sql } from "drizzle-orm";
 import type { MergeBack, ReleaseCandidate, ReleaseEnvironment, ReleaseKind, ReleasePromotion, ReleaseQa, ReleaseReference } from "@/lib/release-plans";
+import type { TicketWorkPhase } from "@/lib/ticket-work";
+import type { RequestFieldRule } from "@/lib/project-workspace";
 import {
   type AnyPgColumn,
   type PgTableExtraConfigValue,
@@ -36,7 +38,7 @@ const NOTIFICATION_KINDS = sql.raw(
   "('ticket_created', 'ticket_assigned', 'mentioned', 'requester_replied', 'reopen_requested', 'draft_created', " +
     "'task_assigned', 'participant_added', 'public_reply', 'resolved', 'waiting_reminder', 'closed_no_response', 'transfer_failed', " +
     "'mail_held', 'ticket_received', 'sla_warning', 'sla_breached', 'approval_requested', 'approval_decided', " +
-    "'repository_assigned', 'repository_deployment')",
+    "'repository_assigned', 'repository_deployment', 'project_qa_ready', 'deployment_confirmation_missing')",
 );
 
 // ── A. 계정·권한 ────────────────────────────────────────────────
@@ -373,6 +375,8 @@ export const projects = pgTable(
     description: text("description"),
     goal: text("goal"),
     targetDate: date("target_date"),
+    qaDate: date("qa_date"),
+    releaseDate: date("release_date"),
     version: integer("version").notNull().default(1),
     repositoryId: ref("repository_id").references((): AnyPgColumn => githubRepositories.id),
     githubProjectId: text("github_project_id"),
@@ -483,6 +487,7 @@ export const tickets = pgTable(
     waitingSeconds: integer("waiting_seconds").notNull().default(0),
     reminderSentAt: at("reminder_sent_at"),
     timeSpentMinutes: integer("time_spent_minutes").notNull().default(0),
+    estimatedMinutes: integer("estimated_minutes"),
     changeSetVersion: integer("change_set_version").notNull().default(0),
     releasedVersion: text("released_version"),
     reopenCount: integer("reopen_count").notNull().default(0),
@@ -490,7 +495,7 @@ export const tickets = pgTable(
     createdAt: now("created_at"),
     updatedAt: now("updated_at"),
   },
-  (t) => [
+  (t): PgTableExtraConfigValue[] => [
     check("tickets_number_ck", sql`number >= 1`),
     check("tickets_urgency_ck", sql`urgency IN ('low', 'medium', 'high', 'critical')`),
     check("tickets_impact_ck", sql`impact IN ('low', 'medium', 'high')`),
@@ -500,6 +505,7 @@ export const tickets = pgTable(
     check("tickets_resolved_ck", sql`status NOT IN ('resolved', 'closed') OR resolved_at IS NOT NULL OR close_reason = 'no_response'`),
     check("tickets_waiting_ck", sql`(status = 'waiting_for_requester') = (waiting_since IS NOT NULL)`),
     check("tickets_counts_ck", sql`waiting_seconds >= 0 AND time_spent_minutes >= 0 AND reopen_count >= 0 AND change_set_version >= 0`),
+    check("tickets_estimated_minutes_ck", sql`${t.estimatedMinutes} > 0`),
     check("tickets_released_version_ck", sql`char_length(released_version) BETWEEN 1 AND 100`),
     check("tickets_cycle_ck", sql`cycle_id IS NULL OR project_id IS NOT NULL`),
     check("tickets_task_ck", sql`task_id IS NULL OR project_id IS NOT NULL`),
@@ -527,6 +533,7 @@ export const tickets = pgTable(
     check("tickets_reply_email_ck", sql`char_length(reply_email) BETWEEN 3 AND 254`),
     unique("tickets_org_number_key").on(t.organizationId, t.number),
     unique("tickets_org_id_key").on(t.organizationId, t.id),
+    unique("tickets_project_id_key").on(t.projectId, t.id),
     foreignKey({ columns: [t.organizationId, t.customerId], foreignColumns: [customers.organizationId, customers.id] }),
     foreignKey({ columns: [t.organizationId, t.projectId], foreignColumns: [projects.organizationId, projects.id] }),
     foreignKey({ columns: [t.organizationId, t.formId], foreignColumns: [requestForms.organizationId, requestForms.id] }),
@@ -963,6 +970,7 @@ export const timeEntries = pgTable(
       .references(() => users.id),
     workDate: date("work_date").notNull(),
     minutes: integer("minutes").notNull(),
+    phase: text("phase").$type<TicketWorkPhase>(),
     note: text("note").notNull(),
     createdAt: now("created_at"),
     updatedAt: now("updated_at"),
@@ -971,6 +979,7 @@ export const timeEntries = pgTable(
   },
   (t) => [
     check("time_entries_minutes_ck", sql`minutes BETWEEN 1 AND 1440`),
+    check("time_entries_phase_ck", sql`phase IN ('analysis', 'implementation', 'verification', 'deployment', 'other')`),
     check("time_entries_note_ck", sql`char_length(note) BETWEEN 1 AND 500`),
     check("time_entries_void_ck", sql`(voided_at IS NULL) = (voided_by IS NULL)`),
     index("time_entries_ticket_idx").on(t.ticketId, t.workDate),
@@ -1146,6 +1155,8 @@ export const tasks = pgTable(
       .notNull()
       .references(() => projects.id),
     cycleId: ref("cycle_id"),
+    parentTicketId: ref("parent_ticket_id"),
+    predecessorId: ref("predecessor_id"),
     title: text("title").notNull(),
     description: text("description"),
     assigneeUserId: ref("assignee_user_id").references(() => users.id),
@@ -1160,15 +1171,19 @@ export const tasks = pgTable(
     createdAt: now("created_at"),
     updatedAt: now("updated_at"),
   },
-  (t) => [
+  (t): PgTableExtraConfigValue[] => [
     check("tasks_title_ck", sql`char_length(title) BETWEEN 1 AND 200`),
     check("tasks_description_ck", sql`char_length(description) <= 5000`),
     check("tasks_status_ck", sql`status IN ('todo', 'in_progress', 'done')`),
     check("tasks_progress_ck", sql`progress BETWEEN 0 AND 100 AND (status <> 'done' OR progress = 100)`),
     check("tasks_dates_ck", sql`due_date >= start_date`),
     check("tasks_version_ck", sql`version >= 1`),
+    check("tasks_predecessor_ck", sql`${t.predecessorId} <> ${t.id}`),
     unique("tasks_project_id_key").on(t.projectId, t.id),
     foreignKey({ columns: [t.projectId, t.cycleId], foreignColumns: [cycles.projectId, cycles.id] }),
+    foreignKey({ columns: [t.projectId, t.predecessorId], foreignColumns: [t.projectId, t.id] }),
+    foreignKey({ columns: [t.projectId, t.parentTicketId], foreignColumns: [tickets.projectId, tickets.id] }),
+    index("tasks_parent_ticket_idx").on(t.parentTicketId).where(sql`parent_ticket_id IS NOT NULL`),
     index("tasks_project_idx").on(t.projectId, t.status),
   ],
 );
@@ -1790,6 +1805,7 @@ export const deploymentRecords = pgTable(
     externalId: text("external_id").notNull(),
     kind: text("kind").$type<DeploymentKind>().notNull(),
     githubDeploymentId: bigint("github_deployment_id", { mode: "number" }),
+    deploymentRef: text("deployment_ref"),
     releaseVersion: text("release_version"),
     environment: text("environment"),
     isProduction: boolean("is_production").notNull().default(false),
@@ -1810,6 +1826,7 @@ export const deploymentRecords = pgTable(
       sql`(kind = 'release' AND result = 'published') OR (kind IN ('deployment', 'rollback') AND result IN ('success', 'failure')) OR (kind = 'approval' AND result IN ('approved', 'rejected'))`,
     ),
     check("deployment_records_rollback_ck", sql`(rolled_back_at IS NULL) = (rolled_back_by_id IS NULL)`),
+    check("deployment_records_ref_ck", sql`char_length(deployment_ref) BETWEEN 1 AND 255`),
     check(
       "deployment_records_text_ck",
       sql`char_length(external_id) BETWEEN 1 AND 100 AND char_length(release_version) <= 100 AND char_length(environment) <= 100 AND char_length(commit_sha) <= 64 AND char_length(url) <= 500`,
@@ -2146,6 +2163,7 @@ export const requestTypeSettings = pgTable(
     isActive: boolean("is_active").notNull().default(true),
     visibility: text("visibility").$type<TypeVisibility>().notNull().default("public"),
     requiredFields: jsonb("required_fields").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    conditionalFields: jsonb("conditional_fields").$type<RequestFieldRule[]>().notNull().default(sql`'[]'::jsonb`),
     updatedBy: ref("updated_by").references(() => users.id),
     updatedAt: now("updated_at"),
   },
@@ -2156,6 +2174,26 @@ export const requestTypeSettings = pgTable(
     check("request_type_settings_required_ck", sql`jsonb_typeof(required_fields) = 'array'`),
   ],
 );
+
+export const ticketSatisfaction = pgTable("ticket_satisfaction", {
+  ticketId: ref("ticket_id").notNull().references(() => tickets.id),
+  reopenCount: integer("reopen_count").notNull(),
+  submittedBy: ref("submitted_by").notNull().references(() => users.id),
+  rating: integer("rating").notNull(),
+  comment: text("comment"),
+  createdAt: now("created_at"),
+}, (t) => [
+  primaryKey({ columns: [t.ticketId, t.reopenCount] }),
+  check("ticket_satisfaction_rating_ck", sql`${t.rating} BETWEEN 1 AND 5`),
+  check("ticket_satisfaction_comment_ck", sql`char_length(${t.comment}) <= 1000`),
+]);
+
+export const projectAutomationRuns = pgTable("project_automation_runs", {
+  ticketId: ref("ticket_id").notNull().references(() => tickets.id),
+  event: text("event").notNull(),
+  revision: text("revision").notNull(),
+  createdAt: now("created_at"),
+}, (t) => [primaryKey({ columns: [t.ticketId, t.event, t.revision] })]);
 
 export const ticketViews = pgTable(
   "ticket_views",
@@ -2435,6 +2473,8 @@ export const NOTIFICATION_KIND_LIST = [
   "approval_decided",
   "repository_assigned",
   "repository_deployment",
+  "project_qa_ready",
+  "deployment_confirmation_missing",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KIND_LIST)[number];
 export type TokenScope = "tickets:read" | "tickets:write" | "notes:write" | "projects:read" | "projects:write";
@@ -2661,6 +2701,8 @@ export const CHANNEL_EVENTS = [
   "transfer_failed",
   "mail_held",
   "repository_deployment",
+  "project_qa_ready",
+  "deployment_confirmation_missing",
 ] as const;
 export type ChannelEvent = (typeof CHANNEL_EVENTS)[number];
 const CHANNEL_EVENT_LIST = sql.raw(`ARRAY[${CHANNEL_EVENTS.map((k) => `'${k}'`).join(", ")}]::text[]`);
@@ -2738,7 +2780,7 @@ export const notificationChannels = pgTable(
     check("notification_channels_name_ck", sql`char_length(name) BETWEEN 1 AND 60`),
     check("notification_channels_format_ck", sql`format IN ('slack', 'json') AND (format = 'json') = (secret_sealed IS NOT NULL)`),
     check("notification_channels_host_ck", sql`char_length(url_host) BETWEEN 1 AND 255`),
-    check("notification_channels_events_ck", sql`cardinality(events) BETWEEN 1 AND 8 AND events <@ ${CHANNEL_EVENT_LIST}`),
+    check("notification_channels_events_ck", sql`cardinality(events) BETWEEN 1 AND ${sql.raw(String(CHANNEL_EVENTS.length))} AND events <@ ${CHANNEL_EVENT_LIST}`),
     check("notification_channels_failures_ck", sql`consecutive_failures >= 0 AND version >= 1`),
     check("notification_channels_error_ck", sql`char_length(last_error) <= 500`),
     check("notification_channels_disabled_ck", sql`auto_disabled_at IS NULL OR NOT is_active`),

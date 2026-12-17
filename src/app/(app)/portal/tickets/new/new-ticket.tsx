@@ -7,10 +7,12 @@ import { TicketForm, type FieldRules, type TicketOptions } from "@/components/ti
 import { api, ApiFailure, failureText, isConflict, newKey } from "@/lib/api";
 
 /** GET /portal/catalog(API 명세 21.1). types는 요청자에게 보이고 켜진 유형이다. */
+import type { RequestFieldRule } from "@/lib/project-workspace";
+
 export type Catalog = {
   configVersion: number;
   entries: { key: string; type?: string; subtype?: string | null }[];
-  types: { type: string; requiredFields: string[]; allowedFields: string[] }[];
+  types: { type: string; requiredFields: string[]; allowedFields: string[]; conditionalFields?: RequestFieldRule[] }[];
   subtypes: { code: string; name: string }[];
 };
 
@@ -40,7 +42,7 @@ export function NewTicket({ initialType, initialSubtype }: { initialType?: strin
         subtitle="이미 접수한 요청은 내 티켓에서 볼 수 있습니다. 급한 일은 담당자에게 직접 연락해 주세요."
       />
     );
-  const rules: FieldRules = Object.fromEntries(catalog.types.map((t) => [t.type, { allowed: t.allowedFields, required: t.requiredFields }]));
+  const rules: FieldRules = Object.fromEntries(catalog.types.map((t) => [t.type, { allowed: t.allowedFields, required: t.requiredFields, conditional: t.conditionalFields }]));
   return (
     <>
       <TicketForm
@@ -67,7 +69,7 @@ export function NewTicket({ initialType, initialSubtype }: { initialType?: strin
           }
         }}
       />
-      <p className="mt-6 text-sm text-[#525252]">
+      <p className="mt-6 text-sm text-(--cds-text-secondary)">
         먼저 답을 찾아보시겠어요?{" "}
         <Button kind="ghost" size="sm" href="/portal/faq">
           자주 묻는 질문

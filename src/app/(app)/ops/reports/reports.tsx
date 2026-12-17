@@ -42,8 +42,6 @@ const GROUPS: [string, string][] = [
   ["channel", "접수 경로"],
 ];
 const PRESETS = [7, 30, 90];
-const CREATED = "#0f62fe";
-const RESOLVED = "#24a148";
 
 /** 오늘(브라우저 기준)에서 days-1 일 전까지. 서버는 조직 시간대로 다시 계산한다. */
 function lastDays(days: number) {
@@ -177,10 +175,10 @@ export function Reports() {
 function Stat({ title, value, notes }: { title: string; value: string; notes: string[] }) {
   return (
     <Tile className="min-w-44 flex-1">
-      <p className="text-sm text-[#525252]">{title}</p>
+      <p className="text-sm text-(--cds-text-secondary)">{title}</p>
       <p className="mt-2 text-3xl font-semibold tabular-nums">{value}</p>
       {notes.map((note) => (
-        <p key={note} className="mt-1 text-xs text-[#6f6f6f]">
+        <p key={note} className="mt-1 text-xs text-(--cds-text-helper)">
           {note}
         </p>
       ))}
@@ -190,7 +188,7 @@ function Stat({ title, value, notes }: { title: string; value: string; notes: st
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="border border-[#e0e0e0] p-4">
+    <section className="border border-(--cds-border-subtle-00) p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-semibold">{title}</h2>
         {action}
@@ -204,7 +202,7 @@ function Body({ report: r, groupBy, onGroupBy }: { report: Report; groupBy: stri
   const period = `${r.period.from} ~ ${r.period.to} · ${r.period.days}일`;
   return (
     <div className="flex flex-col gap-6">
-      <p className="text-sm text-[#525252]">
+      <p className="text-sm text-(--cds-text-secondary)">
         {period} · 시간대 {r.timezone}. 시간 값은 달력 시간이고, 업무시간 기준은 SLA 준수율로 봅니다.
       </p>
       <div className="flex flex-wrap gap-4">
@@ -266,14 +264,14 @@ function Body({ report: r, groupBy, onGroupBy }: { report: Report; groupBy: stri
                   <TableCell className="tabular-nums">{duration(g.resolutionMedianMinutes)}</TableCell>
                   <TableCell className="tabular-nums">
                     {percent(g.slaRate)}
-                    {g.slaDecided ? <span className="ml-1 text-xs text-[#6f6f6f]">({g.slaMet}/{g.slaDecided})</span> : null}
+                    {g.slaDecided ? <span className="ml-1 text-xs text-(--cds-text-helper)">({g.slaMet}/{g.slaDecided})</span> : null}
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         ) : (
-          <p className="text-sm text-[#525252]">이 기간에 센 티켓이 없습니다.</p>
+          <p className="text-sm text-(--cds-text-secondary)">이 기간에 센 티켓이 없습니다.</p>
         )}
       </Section>
     </div>
@@ -301,10 +299,10 @@ function Trend({ trend }: { trend: Report["trend"] }) {
     >
       <ul className="mb-3 flex gap-4 text-sm" aria-label="범례">
         <li className="flex items-center gap-2">
-          <span className="inline-block h-3 w-3 rounded-sm" style={{ background: CREATED }} aria-hidden /> 접수
+          <span className="inline-block h-3 w-3 rounded-sm bg-app-chart-info" aria-hidden /> 접수
         </li>
         <li className="flex items-center gap-2">
-          <span className="inline-block h-3 w-3 rounded-sm" style={{ background: RESOLVED }} aria-hidden /> 해결
+          <span className="inline-block h-3 w-3 rounded-sm bg-app-chart-success" aria-hidden /> 해결
         </li>
       </ul>
       {asTable ? (
@@ -328,23 +326,23 @@ function Trend({ trend }: { trend: Report["trend"] }) {
         </Table>
       ) : (
         <div className="relative">
-          <div className="flex h-44 items-end gap-0.5 border-b border-[#8d8d8d]" onPointerLeave={() => setActive(null)}>
+          <div className="flex h-44 items-end gap-0.5 border-b border-(--cds-border-strong-01)" onPointerLeave={() => setActive(null)}>
             {trend.items.map((item, index) => (
               <button
                 key={item.start}
                 type="button"
-                className={`flex h-full min-w-0 flex-1 items-end justify-center gap-[2px] px-[1px] outline-offset-0 ${active === index ? "bg-[#f4f4f4]" : ""}`}
+                className={`flex h-full min-w-0 flex-1 items-end justify-center gap-[2px] px-[1px] outline-offset-0 ${active === index ? "bg-app-surface-muted" : ""}`}
                 aria-label={`${label(item.start)} 접수 ${item.created}건, 해결 ${item.resolved}건`}
                 onPointerEnter={() => setActive(index)}
                 onFocus={() => setActive(index)}
                 onBlur={() => setActive(null)}
               >
-                <span className="w-1/2 max-w-3 rounded-t" style={{ height: `${(item.created / max) * 100}%`, background: CREATED }} />
-                <span className="w-1/2 max-w-3 rounded-t" style={{ height: `${(item.resolved / max) * 100}%`, background: RESOLVED }} />
+                <span className="w-1/2 max-w-3 rounded-t bg-app-chart-info" style={{ height: `${(item.created / max) * 100}%` }} />
+                <span className="w-1/2 max-w-3 rounded-t bg-app-chart-success" style={{ height: `${(item.resolved / max) * 100}%` }} />
               </button>
             ))}
           </div>
-          <div className="mt-1 flex gap-0.5 text-[11px] text-[#6f6f6f]" aria-hidden>
+          <div className="mt-1 flex gap-0.5 text-[11px] text-(--cds-text-helper)" aria-hidden>
             {trend.items.map((item, index) => (
               <span key={item.start} className="min-w-0 flex-1 overflow-visible whitespace-nowrap text-center">
                 {index % every === 0 ? label(item.start) : ""}
@@ -354,11 +352,11 @@ function Trend({ trend }: { trend: Report["trend"] }) {
           <p className="mt-2 h-5 text-sm" aria-live="polite">
             {shown ? (
               <>
-                <span className="text-[#525252]">{label(shown.start)}</span> · 접수 <strong className="tabular-nums">{shown.created}</strong> · 해결{" "}
+                <span className="text-(--cds-text-secondary)">{label(shown.start)}</span> · 접수 <strong className="tabular-nums">{shown.created}</strong> · 해결{" "}
                 <strong className="tabular-nums">{shown.resolved}</strong>
               </>
             ) : (
-              <span className="text-[#6f6f6f]">막대에 올리거나 Tab 으로 옮기면 값이 보입니다. 가장 큰 값 {max}건.</span>
+              <span className="text-(--cds-text-helper)">막대에 올리거나 Tab 으로 옮기면 값이 보입니다. 가장 큰 값 {max}건.</span>
             )}
           </p>
         </div>

@@ -75,6 +75,6 @@ export function BotCheck({ siteKey, binding, round, onToken }: { siteKey: string
       window.turnstile?.reset(widget.current);
     }
   }, [round, siteKey]);
-  if (!siteKey) return <p className="text-xs text-[#6f6f6f]">봇 방지 검증이 설정되지 않은 개발 환경입니다.</p>;
+  if (!siteKey) return <p className="text-xs text-(--cds-text-helper)">봇 방지 검증이 설정되지 않은 개발 환경입니다.</p>;
   return <div ref={holder} />;
 }

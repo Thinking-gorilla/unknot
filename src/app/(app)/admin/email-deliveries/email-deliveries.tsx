@@ -160,7 +160,7 @@ export function EmailDeliveries({ initialStatus, initialMailbox, initialOpen }: 
       {!items ? (
         error ? null : <SkeletonText paragraph lineCount={6} />
       ) : items.length === 0 ? (
-        <p className="border-b border-[#e0e0e0] bg-[#f4f4f4] px-4 py-8 text-center text-sm text-[#525252]">{status || mailbox ? "조건에 맞는 메일이 없습니다." : "아직 받은 메일이 없습니다."}</p>
+        <p className="border-b border-(--cds-border-subtle-00) bg-app-surface-muted px-4 py-8 text-center text-sm text-(--cds-text-secondary)">{status || mailbox ? "조건에 맞는 메일이 없습니다." : "아직 받은 메일이 없습니다."}</p>
       ) : (
         <Table size="md" aria-label="수신 기록">
           <TableHead>
@@ -179,8 +179,8 @@ export function EmailDeliveries({ initialStatus, initialMailbox, initialOpen }: 
                 <TableCell className="whitespace-nowrap">{dateTime(item.receivedAt)}</TableCell>
                 <TableCell className="break-all">
                   {item.from.name ? `${item.from.name} ` : ""}
-                  <span className="text-[#525252]">&lt;{item.from.email}&gt;</span>
-                  <span className="block text-xs text-[#6f6f6f]">→ {item.mailbox.address}</span>
+                  <span className="text-(--cds-text-secondary)">&lt;{item.from.email}&gt;</span>
+                  <span className="block text-xs text-(--cds-text-helper)">→ {item.mailbox.address}</span>
                 </TableCell>
                 <TableCell className="break-words">
                   <button type="button" className="cds--link text-left" onClick={() => setOpenId(item.id)}>
@@ -189,8 +189,8 @@ export function EmailDeliveries({ initialStatus, initialMailbox, initialOpen }: 
                 </TableCell>
                 <TableCell>
                   <StatusTag item={item} />
-                  {item.holdReason ? <span className="mt-1 block text-xs text-[#a2191f]">{HOLD_REASON_NAMES[item.holdReason] ?? item.holdReason}</span> : null}
-                  {item.autoKind ? <span className="mt-1 block text-xs text-[#6f6f6f]">{AUTO_KIND_NAMES[item.autoKind] ?? item.autoKind}</span> : null}
+                  {item.holdReason ? <span className="mt-1 block text-xs text-app-danger-emphasis">{HOLD_REASON_NAMES[item.holdReason] ?? item.holdReason}</span> : null}
+                  {item.autoKind ? <span className="mt-1 block text-xs text-(--cds-text-helper)">{AUTO_KIND_NAMES[item.autoKind] ?? item.autoKind}</span> : null}
                 </TableCell>
                 <TableCell className="whitespace-nowrap">
                   {item.ticket ? (
@@ -317,14 +317,14 @@ function DeliveryDetail({ id, onClose, onChange }: { id: string; onClose(): void
           {note ? <InlineNotification kind={note.kind} lowContrast title={note.text} role={note.kind === "error" ? "alert" : "status"} onCloseButtonClick={() => setNote(null)} /> : null}
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <StatusTag item={item} />
-            {item.holdReason ? <span className="font-semibold text-[#a2191f]">{HOLD_REASON_NAMES[item.holdReason] ?? item.holdReason}</span> : null}
+            {item.holdReason ? <span className="font-semibold text-app-danger-emphasis">{HOLD_REASON_NAMES[item.holdReason] ?? item.holdReason}</span> : null}
             {item.ticket ? (
               <Link className="cds--link" href={`/ops/tickets/${item.ticket.id}`}>
                 <span className="font-mono">{item.ticket.number}</span> {item.ticket.title}
               </Link>
             ) : null}
           </div>
-          {held && item.holdReason && HOLD_HINT[item.holdReason] ? <p className="text-sm text-[#525252]">{HOLD_HINT[item.holdReason]}</p> : null}
+          {held && item.holdReason && HOLD_HINT[item.holdReason] ? <p className="text-sm text-(--cds-text-secondary)">{HOLD_HINT[item.holdReason]}</p> : null}
           <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
             {(
               [
@@ -339,21 +339,21 @@ function DeliveryDetail({ id, onClose, onChange }: { id: string; onClose(): void
               ] as [string, string][]
             ).map(([label, value]) => (
               <div key={label} className="py-1">
-                <dt className="text-xs text-[#6f6f6f]">{label}</dt>
+                <dt className="text-xs text-(--cds-text-helper)">{label}</dt>
                 <dd className={`break-all ${label === "Message-ID" ? "font-mono text-xs" : ""}`}>{value}</dd>
               </div>
             ))}
           </dl>
           {item.review ? (
             <p className="text-sm">
-              <span className="text-[#6f6f6f]">검토</span> {item.review.by.name} · {dateTime(item.review.at)}
+              <span className="text-(--cds-text-helper)">검토</span> {item.review.by.name} · {dateTime(item.review.at)}
               {item.review.note ? ` · ${item.review.note}` : ""}
             </p>
           ) : null}
           <section>
             <h3 className="mb-1 text-sm font-semibold">본문</h3>
-            <p className="max-h-72 overflow-auto whitespace-pre-wrap break-words border border-[#e0e0e0] bg-[#f4f4f4] p-3 text-sm">{item.body || "(본문 없음)"}</p>
-            <p className="mt-1 text-xs text-[#6f6f6f]">인용한 이전 메일은 잘라 내고 저장합니다.</p>
+            <p className="max-h-72 overflow-auto whitespace-pre-wrap break-words border border-(--cds-border-subtle-00) bg-app-surface-muted p-3 text-sm">{item.body || "(본문 없음)"}</p>
+            <p className="mt-1 text-xs text-(--cds-text-helper)">인용한 이전 메일은 잘라 내고 저장합니다.</p>
           </section>
           {item.attachments?.length ? (
             <section>
@@ -361,15 +361,15 @@ function DeliveryDetail({ id, onClose, onChange }: { id: string; onClose(): void
               <ul className="text-sm">
                 {item.attachments.map((file, index) => (
                   <li key={`${file.name}-${index}`}>
-                    {file.name} <span className="text-[#6f6f6f]">· {file.contentType} · {sizeText(file.size)}</span>
+                    {file.name} <span className="text-(--cds-text-helper)">· {file.contentType} · {sizeText(file.size)}</span>
                   </li>
                 ))}
               </ul>
-              <p className="mt-1 text-xs text-[#6f6f6f]">메일 첨부는 이름·형식·크기만 기록합니다. 필요하면 요청자에게 포털에서 올려 달라고 하세요.</p>
+              <p className="mt-1 text-xs text-(--cds-text-helper)">메일 첨부는 이름·형식·크기만 기록합니다. 필요하면 요청자에게 포털에서 올려 달라고 하세요.</p>
             </section>
           ) : null}
           {held ? (
-            <section className="border-t border-[#e0e0e0] pt-4">
+            <section className="border-t border-(--cds-border-subtle-00) pt-4">
               <h3 className="mb-2 text-sm font-semibold">다시 처리</h3>
               <RadioButtonGroup legendText="처리 방법" name="reprocess-action" orientation="vertical" valueSelected={action} onChange={(value) => setAction(String(value) as Action)}>
                 {ACTIONS.map(([code, label, help]) => (
@@ -442,7 +442,7 @@ function TicketPicker({ selected, onSelect, suggested }: { selected: TicketHit |
           찾기
         </Button>
       </div>
-      {hits && hits.length === 0 ? <p className="mt-2 text-sm text-[#525252]">찾은 티켓이 없습니다.</p> : null}
+      {hits && hits.length === 0 ? <p className="mt-2 text-sm text-(--cds-text-secondary)">찾은 티켓이 없습니다.</p> : null}
       {hits?.length ? (
         <RadioButtonGroup className="mt-2" legendText="티켓 고르기" name="reprocess-ticket-pick" orientation="vertical" valueSelected={selected?.id ?? ""} onChange={(value) => onSelect(hits.find((hit) => hit.id === value) ?? null)}>
           {hits.map((hit) => (

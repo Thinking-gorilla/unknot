@@ -181,7 +181,7 @@ export function OpsTicketList() {
           <button
             key={view.label}
             type="button"
-            className="rounded-full border border-[#8d8d8d] bg-white px-3 py-1 text-sm text-[#161616] hover:border-[#0f62fe] hover:bg-[#edf5ff] hover:text-[#0f62fe] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0f62fe]"
+            className="rounded-full border border-(--cds-border-strong-01) bg-app-surface px-3 py-1 text-sm text-(--cds-text-primary) hover:border-(--cds-link-primary) hover:bg-app-info-tint hover:text-(--cds-link-primary) focus-visible:outline focus-visible:outline-2 focus-visible:outline-(--cds-focus)"
             onClick={() => {
               setQuery("");
               apply(view.params, true);
@@ -271,7 +271,7 @@ export function OpsTicketList() {
         </div>
       ) : null}
       {state === "error" ? <InlineNotification kind="error" lowContrast hideCloseButton title={error} role="alert" /> : null}
-      <div className="mb-2 flex min-h-10 flex-wrap items-center gap-3 bg-[#f4f4f4] px-3 py-1 text-sm" aria-live="polite">
+      <div className="mb-2 flex min-h-10 flex-wrap items-center gap-3 bg-app-surface-muted px-3 py-1 text-sm" aria-live="polite">
         {selected.size ? (
           <>
             <span>
@@ -352,7 +352,7 @@ export function OpsTicketList() {
                   </Tag>
                 </TableCell>
                 <TableCell>{item.team?.name ?? "—"}</TableCell>
-                <TableCell>{item.assignee?.name ?? <span className="text-[#da1e28]">미배정</span>}</TableCell>
+                <TableCell>{item.assignee?.name ?? <span className="text-app-danger">미배정</span>}</TableCell>
                 <TableCell>{item.customer?.name ?? "—"}</TableCell>
                 <TableCell>
                   {item.pendingDrafts ? (
@@ -373,7 +373,7 @@ export function OpsTicketList() {
         </Table>
       </div>
       {state === "ready" && items.length === 0 ? (
-        <p className="border-b border-(--cds-border-subtle-00) bg-[#f4f4f4] px-4 py-8 text-center text-sm text-(--cds-text-secondary)">{chips.length ? "조건에 맞는 티켓이 없습니다." : "아직 티켓이 없습니다."}</p>
+        <p className="border-b border-(--cds-border-subtle-00) bg-app-surface-muted px-4 py-8 text-center text-sm text-(--cds-text-secondary)">{chips.length ? "조건에 맞는 티켓이 없습니다." : "아직 티켓이 없습니다."}</p>
       ) : null}
       {cursor ? (
         <div className="mt-4">

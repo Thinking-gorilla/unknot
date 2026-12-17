@@ -30,9 +30,9 @@ const REFRESH_MS = 60_000;
 function Summary({ title, value, ok, note }: { title: string; value: ReactNode; ok: boolean; note?: string }) {
   return (
     <Tile className="min-w-40 flex-1">
-      <p className="text-sm text-[#525252]">{title}</p>
-      <p className={`mt-2 text-2xl font-semibold tabular-nums ${ok ? "text-[#198038]" : "text-[#da1e28]"}`}>{value}</p>
-      {note ? <p className="mt-1 text-xs text-[#6f6f6f]">{note}</p> : null}
+      <p className="text-sm text-(--cds-text-secondary)">{title}</p>
+      <p className={`mt-2 text-2xl font-semibold tabular-nums ${ok ? "text-app-success" : "text-app-danger"}`}>{value}</p>
+      {note ? <p className="mt-1 text-xs text-(--cds-text-helper)">{note}</p> : null}
     </Tile>
   );
 }
@@ -41,10 +41,10 @@ function Section({ title, count, empty, children }: { title: string; count: numb
   return (
     <section>
       <h2 className="mb-2 text-lg font-semibold">
-        {title} <span className="font-normal text-[#525252]">{count}건</span>
+        {title} <span className="font-normal text-(--cds-text-secondary)">{count}건</span>
       </h2>
-      {count === 0 ? <p className="border-b border-[#e0e0e0] bg-[#f4f4f4] px-4 py-6 text-center text-sm text-[#525252]">{empty}</p> : children}
-      {count > 20 ? <p className="mt-1 text-xs text-[#6f6f6f]">최근 20건만 보여 줍니다.</p> : null}
+      {count === 0 ? <p className="border-b border-(--cds-border-subtle-00) bg-app-surface-muted px-4 py-6 text-center text-sm text-(--cds-text-secondary)">{empty}</p> : children}
+      {count > 20 ? <p className="mt-1 text-xs text-(--cds-text-helper)">최근 20건만 보여 줍니다.</p> : null}
     </section>
   );
 }
@@ -101,7 +101,7 @@ export function Operations() {
         <Button size="sm" kind="tertiary" onClick={() => void load()}>
           새로 읽기
         </Button>
-        <p className="text-sm text-[#525252]" aria-live="polite">
+        <p className="text-sm text-(--cds-text-secondary)" aria-live="polite">
           {at ? `${at} 기준 · 1분마다 갱신` : null}
         </p>
       </div>
@@ -152,7 +152,7 @@ export function Operations() {
                 </TableCell>
                 <TableCell className="break-words">
                   {row.errorKind ? (TRANSFER_ERROR_NAMES[row.errorKind] ?? row.errorKind) : "—"}
-                  {row.errorMessage ? <span className="block text-xs text-[#525252]">{row.errorMessage}</span> : null}
+                  {row.errorMessage ? <span className="block text-xs text-(--cds-text-secondary)">{row.errorMessage}</span> : null}
                 </TableCell>
                 <TableCell className="whitespace-nowrap">{dateTime(row.updatedAt)}</TableCell>
               </TableRow>
@@ -190,7 +190,7 @@ export function Operations() {
             ))}
           </TableBody>
         </Table>
-        <p className="mt-2 text-xs text-[#525252]">
+        <p className="mt-2 text-xs text-(--cds-text-secondary)">
           저장소 허용과 설치 연결은{" "}
           <Link className="cds--link" href="/admin/settings?tab=github">
             운영 설정의 GitHub 탭
@@ -214,8 +214,8 @@ export function Operations() {
               <TableRow key={row.id}>
                 <TableCell className="break-all">
                   {row.from.name ? `${row.from.name} ` : ""}
-                  <span className="text-[#525252]">&lt;{row.from.email}&gt;</span>
-                  <span className="block text-xs text-[#6f6f6f]">→ {row.mailbox.address}</span>
+                  <span className="text-(--cds-text-secondary)">&lt;{row.from.email}&gt;</span>
+                  <span className="block text-xs text-(--cds-text-helper)">→ {row.mailbox.address}</span>
                 </TableCell>
                 <TableCell className="break-words">
                   <Link className="cds--link" href={`/admin/email-deliveries?status=held&open=${row.id}`}>
@@ -228,7 +228,7 @@ export function Operations() {
             ))}
           </TableBody>
         </Table>
-        <p className="mt-2 text-xs text-[#525252]">
+        <p className="mt-2 text-xs text-(--cds-text-secondary)">
           <Link className="cds--link" href="/admin/email-deliveries?status=held">
             수신 기록
           </Link>
@@ -286,7 +286,7 @@ export function Operations() {
             ))}
           </TableBody>
         </Table>
-        <p className="mt-2 text-xs text-[#525252]">
+        <p className="mt-2 text-xs text-(--cds-text-secondary)">
           보내기가 10번 이어서 실패해 껐습니다. 받는 주소를 확인하고{" "}
           <Link className="cds--link" href="/admin/settings?tab=channels">
             운영 설정 › 알림 채널
@@ -321,7 +321,7 @@ export function Operations() {
             ))}
           </TableBody>
         </Table>
-        <p className="mt-2 text-xs text-[#525252]">여러 번 다시 시도한 뒤에도 처리하지 못한 전달입니다. 연결된 이슈·PR 상태가 티켓과 어긋날 수 있으니 오류를 확인해 주세요.</p>
+        <p className="mt-2 text-xs text-(--cds-text-secondary)">여러 번 다시 시도한 뒤에도 처리하지 못한 전달입니다. 연결된 이슈·PR 상태가 티켓과 어긋날 수 있으니 오류를 확인해 주세요.</p>
       </Section>
     </div>
   );

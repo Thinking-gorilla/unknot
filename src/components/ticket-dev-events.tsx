@@ -84,7 +84,7 @@ export function DevelopmentEvents({ ticketId, version }: { ticketId: string; ver
                       {PROJECT_ITEM_STATUS_NAMES[item.status] ?? item.status}
                     </Tag>
                     {item.registeredAt ? <span className="text-xs text-(--cds-text-secondary)">{dateTime(item.registeredAt)}</span> : null}
-                    {item.error ? <span className="w-full text-xs text-[#a2191f]">{item.error}</span> : null}
+                    {item.error ? <span className="w-full text-xs text-app-danger-emphasis">{item.error}</span> : null}
                   </li>
                 ))}
               </ul>

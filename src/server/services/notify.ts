@@ -24,6 +24,8 @@ export const STAFF_KINDS: NotificationKind[] = [
   "approval_decided",
   "repository_assigned",
   "repository_deployment",
+  "project_qa_ready",
+  "deployment_confirmation_missing",
 ];
 
 type TicketRef = { id: number; publicId: string; number: number; title: string; organizationId: number };

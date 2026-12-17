@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { POST as login } from "@/app/api/v1/auth/login/route";
+import { GET as deploymentOverview } from "@/app/api/v1/projects/[projectId]/deployment-overview/route";
 import { PUT as setMembers } from "@/app/api/v1/projects/[projectId]/members/route";
 import { GET as releaseGroups } from "@/app/api/v1/projects/[projectId]/release-groups/route";
 import { GET as candidates, PUT as setBranches } from "@/app/api/v1/projects/[projectId]/repositories/[repositoryId]/release-branches/route";
@@ -101,12 +102,12 @@ async function githubEvent(event: string, repoId: number, payload: Record<string
   return processWebhook(t.app, delivery);
 }
 
-async function deployment(repoId: number, version: string, state: "success" | "failure", commitSha: string, rollback = false) {
+async function deployment(repoId: number, version: string, state: "success" | "failure", commitSha: string, rollback = false, environment = "prod-canary", ref = version) {
   const id = deliveryCount + 1;
   t.advance(1000);
   expect(await githubEvent("deployment_status", repoId, {
     action: "created",
-    deployment: { id, sha: commitSha, ref: version, environment: "prod-canary", production_environment: true, task: rollback ? "rollback" : "deploy", payload: { version } },
+    deployment: { id, sha: commitSha, ref, environment, production_environment: environment === "prod-canary", task: rollback ? "rollback" : "deploy", payload: { version } },
     deployment_status: { id, state, created_at: t.app.now().toISOString() },
   })).toBe("processed");
   const [record] = await t.db.select().from(deploymentRecords).where(and(
@@ -258,5 +259,49 @@ describe("저장소별 릴리스 계획", () => {
     const data = { action: "merge_back", note: "동일 수정 반영 확인", expectedVersion: hotfix.body.version };
     expect((await action(hotfix.body.id, { ...data, number: 41 })).status).toBe(422);
     expect((await action(hotfix.body.id, { ...data, number: 42 })).body.plan.mergeBack).toMatchObject({ number: 42, note: data.note });
+  });
+
+  it("환경별 실제 배포와 최신 실패를 구분하고 현재 검증·운영 배포의 릴리스 노트를 표시한다", async () => {
+    const params = { projectId, repositoryId };
+    const repo = (await manager.call(getLink, "GET", "/x", { params })).body;
+    await deployment(130, "dev-1", "success", sha("a"), false, "development", "refs/heads/feature/dev-preview");
+    const stage = await deployment(130, "stage-1", "success", sha("b"), false, "qa-preview", "refs/tags/stage-1");
+    const prod = await deployment(130, "prod-1", "success", sha("c"), false, "prod-canary", "refs/tags/prod-1");
+    for (const entry of [
+      { environment: "stage", deploymentEnvironment: "qa-preview", record: stage, notes: "검증 결과와 체크리스트" },
+      { environment: "prod", deploymentEnvironment: "prod-canary", record: prod, notes: "운영 변경 사항" },
+    ]) {
+      const plan = await manager.call(createPlan, "POST", "/x", { params, body: {
+        name: `배포 현황 ${entry.environment}`, environment: entry.environment, deploymentEnvironment: entry.deploymentEnvironment,
+        notes: entry.notes, branches: [], references: [{ kind: "tag", ref: entry.record.releaseVersion, reason: "태그 배포" }],
+        expectedRepositoryVersion: repo.version,
+      } });
+      expect(plan.status).toBe(201);
+      const linked = await action(plan.body.id, { action: "deployment", deploymentId: entry.record.publicId, expectedVersion: plan.body.version, evidence: "배포 결과를 확인했습니다." });
+      expect(linked.status).toBe(200);
+    }
+    const failure = await deployment(130, "stage-failed", "failure", sha("d"), false, "QA-PREVIEW", "refs/heads/hotfix/stage");
+    const overview = (id = projectId) => reader.call(deploymentOverview, "GET", "/x", { params: { projectId: id } });
+    const first = await overview();
+    expect(first.status).toBe(200);
+    expect(first.body.items).toHaveLength(2);
+    expect(first.body.items).toContainEqual(expect.objectContaining({
+      repository: expect.objectContaining({ id: repositoryId }), environments: {
+        dev: expect.objectContaining({ current: expect.objectContaining({ ref: "refs/heads/feature/dev-preview" }), releaseNotes: [] }),
+        stage: expect.objectContaining({
+          configuredBranch: refs.stage, current: expect.objectContaining({ id: stage.publicId, ref: "refs/tags/stage-1", version: "stage-1" }),
+          latest: expect.objectContaining({ id: failure.publicId, result: "failure" }),
+          releaseNotes: [expect.objectContaining({ notes: "검증 결과와 체크리스트" })],
+        }),
+        prod: expect.objectContaining({ current: expect.objectContaining({ id: prod.publicId, ref: "refs/tags/prod-1" }),
+          releaseNotes: [expect.objectContaining({ notes: "운영 변경 사항" })] }),
+      },
+    }));
+    const other = await overview(otherProjectId);
+    expect(other.body.items[0].environments.prod.releaseNotes).toEqual([]);
+    const rollback = await deployment(130, "prod-previous", "success", sha("a"), true);
+    const after = await overview();
+    expect(after.body.items.find((item: { repository: { id: string } }) => item.repository.id === repositoryId).environments.prod)
+      .toMatchObject({ current: { id: rollback.publicId, kind: "rollback" }, releaseNotes: [] });
   });
 });

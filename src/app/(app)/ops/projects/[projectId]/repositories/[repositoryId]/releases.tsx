@@ -100,20 +100,20 @@ export function RepositoryReleases({ path, link, reloadRepository }: RepositoryP
           </div>
         ) : null}
         {!releases && !failure ? <SkeletonText paragraph lineCount={3} /> : null}
-        {releases?.items.length === 0 && !editor ? <p className="border border-[#e0e0e0] p-4 text-sm text-[#525252]">저장한 릴리스 계획이 없습니다.</p> : null}
+        {releases?.items.length === 0 && !editor ? <p className="border border-(--cds-border-subtle-00) p-4 text-sm text-(--cds-text-secondary)">저장한 릴리스 계획이 없습니다.</p> : null}
         <div className="grid gap-2">
           {releases?.items.map((plan) => (
-            <details key={plan.id} className="border border-[#e0e0e0] bg-white px-4 py-3">
+            <details key={plan.id} className="border border-(--cds-border-subtle-00) bg-app-surface px-4 py-3">
               <summary className="cursor-pointer">
                 <span className="ml-1 font-semibold">{plan.name}</span>
                 <Tag size="sm" type={plan.environment === "prod" ? "purple" : "blue"}>{plan.environment}</Tag>
                 {plan.kind === "hotfix" ? <Tag size="sm" type="magenta">핫픽스</Tag> : null}
-                <span className="break-all font-mono text-xs text-[#525252]">{plan.targetBranch}</span>
-                <span className="ml-2 text-xs text-[#525252]">{RELEASE_STATUS_LABELS[plan.status]}</span>
+                <span className="break-all font-mono text-xs text-(--cds-text-secondary)">{plan.targetBranch}</span>
+                <span className="ml-2 text-xs text-(--cds-text-secondary)">{RELEASE_STATUS_LABELS[plan.status]}</span>
               </summary>
-              <div className="mt-3 grid gap-3 border-t border-[#e0e0e0] pt-3 text-sm">
+              <div className="mt-3 grid gap-3 border-t border-(--cds-border-subtle-00) pt-3 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="break-all text-[#525252]">{plan.sourceBranch} → {plan.targetBranch} · {plan.deploymentEnvironment} · {dateTime(plan.updatedAt)} 수정</p>
+                  <p className="break-all text-(--cds-text-secondary)">{plan.sourceBranch} → {plan.targetBranch} · {plan.deploymentEnvironment} · {dateTime(plan.updatedAt)} 수정</p>
                   {canPlan ? <div className="flex flex-wrap gap-2">
                     <Button size="sm" kind="tertiary" disabled={!!editor || loadingMore} onClick={() => { setEditor({ plan }); setNotice(""); }}>편집</Button>
                     {plan.environment === "stage" && link.releaseBranches ? (
@@ -129,7 +129,7 @@ export function RepositoryReleases({ path, link, reloadRepository }: RepositoryP
                     {plan.branches.map((pull) => (
                       <li key={pull.number} className="break-words">
                         <span className="font-mono">{pull.branch}</span>{" "}
-                        <span className="font-mono text-xs text-[#525252]" title={pull.sha}>{pull.sha.slice(0, 12)}</span>{" · "}
+                        <span className="font-mono text-xs text-(--cds-text-secondary)" title={pull.sha}>{pull.sha.slice(0, 12)}</span>{" · "}
                         <PullLink repo={link.repository.fullName} pull={pull} /> {pull.title}
                       </li>
                     ))}
@@ -147,7 +147,7 @@ export function RepositoryReleases({ path, link, reloadRepository }: RepositoryP
                 ) : null}
                 <div>
                   <h3 className="mb-1 font-semibold">릴리스 노트</h3>
-                  <p className="whitespace-pre-wrap break-words bg-[#f4f4f4] p-3">{plan.notes || "작성한 노트가 없습니다."}</p>
+                  <p className="whitespace-pre-wrap break-words bg-app-surface-muted p-3">{plan.notes || "작성한 노트가 없습니다."}</p>
                 </div>
                 <ReleaseProgress path={path} plan={plan} canEdit={canPlan && !editor} usable={link.usable} repo={link.repository.fullName} onSaved={saveDisplayedPlan}
                   onConflict={() => setReload((value) => value + 1)} />
@@ -183,7 +183,7 @@ function ReleaseBranchSettings({ path, link, reloadRepository, onSaved }: Reposi
   }
 
   return (
-    <section className="border border-[#e0e0e0] bg-white p-4" aria-labelledby="release-branches-heading">
+    <section className="border border-(--cds-border-subtle-00) bg-app-surface p-4" aria-labelledby="release-branches-heading">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="release-branches-heading" className="font-semibold">배포 환경 브랜치</h2>
         {!open && link.can.includes("edit") && link.usable ? (
@@ -194,12 +194,12 @@ function ReleaseBranchSettings({ path, link, reloadRepository, onSaved }: Reposi
         <dl className="mt-2 grid gap-2 sm:grid-cols-3">
           {Object.entries(link.releaseBranches).map(([environment, branch]) => (
             <div key={environment} className="min-w-0">
-              <dt className="text-xs text-[#525252]">{environment}</dt>
+              <dt className="text-xs text-(--cds-text-secondary)">{environment}</dt>
               <dd className="break-all font-mono text-sm">{branch}</dd>
             </div>
           ))}
         </dl>
-      ) : <p className="mt-2 text-sm text-[#525252]">릴리스 계획을 만들려면 dev·stage·prod 브랜치를 설정하세요.</p>}
+      ) : <p className="mt-2 text-sm text-(--cds-text-secondary)">릴리스 계획을 만들려면 dev·stage·prod 브랜치를 설정하세요.</p>}
       {open ? (
         <form className="mt-4 grid gap-3" onSubmit={(event) => void save(event)}>
           <ReleaseBranchFields prefix="repo-release-branches" value={values} onChange={setValues} failure={failure} disabled={busy} />
@@ -307,7 +307,7 @@ function ReleaseEditor({ path, link, plan, fromStage, onSaved, onCancel, onConfl
   const busyFields = busy || loadingCandidates;
 
   return (
-    <form className="mb-4 grid gap-4 border border-[#e0e0e0] bg-white p-4" onSubmit={(event) => void save(event)}>
+    <form className="mb-4 grid gap-4 border border-(--cds-border-subtle-00) bg-app-surface p-4" onSubmit={(event) => void save(event)}>
       <h3 className="font-semibold">{plan ? `${plan.name} 편집` : fromStage ? `${fromStage.name}에서 prod 초안 만들기` : "새 릴리스 계획"}</h3>
       <div className="grid gap-3 sm:grid-cols-[minmax(12rem,1fr)_2fr]">
         <Select id="release-environment" labelText="대상 환경" value={environment} disabled={!!plan || !!fromStage || kind === "hotfix" || busyFields}
@@ -337,33 +337,33 @@ function ReleaseEditor({ path, link, plan, fromStage, onSaved, onCancel, onConfl
           onChange={(event) => { setDeploymentEnvironment(event.target.value); setCandidates(null); }}
           invalid={!!fieldError("deploymentEnvironment")} invalidText={fieldText(fieldError("deploymentEnvironment"))} />
       </div>
-      <p className="break-all font-mono text-sm text-[#525252]">{source} → {target}</p>
-      <fieldset className="min-w-0 border-t border-[#e0e0e0] pt-3">
+      <p className="break-all font-mono text-sm text-(--cds-text-secondary)">{source} → {target}</p>
+      <fieldset className="min-w-0 border-t border-(--cds-border-subtle-00) pt-3">
         <legend className="pr-2 text-sm font-semibold">포함 브랜치 ({selected.length}/{MAX_RELEASE_BRANCHES})</legend>
         {selected.length ? (
           <ul className="mb-3 grid gap-1 text-sm">
             {selected.map((pull) => (
               <li key={pull.number} className="flex flex-wrap items-center gap-2">
                 <span className="break-all font-mono">{pull.branch}</span>
-                <span className="font-mono text-xs text-[#525252]" title={pull.sha}>{pull.sha.slice(0, 12)}</span>
+                <span className="font-mono text-xs text-(--cds-text-secondary)" title={pull.sha}>{pull.sha.slice(0, 12)}</span>
                 <PullLink repo={repo} pull={pull} />
                 <Button size="sm" kind="ghost" disabled={busy} onClick={() => setSelected((items) => items.filter((item) => item.number !== pull.number))}>빼기</Button>
               </li>
             ))}
           </ul>
-        ) : <p className="mb-3 text-sm text-[#525252]">브랜치를 선택하거나 변경 근거를 직접 추가하세요.</p>}
-        <p className="mb-2 text-sm text-[#525252]">같은 저장소에서 기준 브랜치로 열린 PR과 이미 병합된 PR을 가져옵니다.</p>
+        ) : <p className="mb-3 text-sm text-(--cds-text-secondary)">브랜치를 선택하거나 변경 근거를 직접 추가하세요.</p>}
+        <p className="mb-2 text-sm text-(--cds-text-secondary)">같은 저장소에서 기준 브랜치로 열린 PR과 이미 병합된 PR을 가져옵니다.</p>
         {link.usable ? (
           <Button size="sm" kind="tertiary" disabled={loadingCandidates || busy} onClick={() => void loadCandidates()}>
             {loadingCandidates ? "불러오는 중" : candidates ? "후보 새로고침" : "GitHub 후보 불러오기"}
           </Button>
         ) : null}
         {candidateFailure ? <InlineNotification className="mt-2" kind="error" lowContrast hideCloseButton title={candidateFailure} /> : null}
-        {candidates?.deployment ? <p className="mt-2 text-sm text-[#525252]">최근 성공 기록 · {candidates.deployment.version ?? candidates.deployment.commitSha?.slice(0, 12) ?? candidates.deployment.kind} · {dateTime(candidates.deployment.at)}</p> : null}
-        {candidates?.comparisonUnavailable ? <p className="mt-2 text-sm text-[#525252]">일부 PR은 최근 배포의 커밋과 비교할 수 없습니다.</p> : null}
+        {candidates?.deployment ? <p className="mt-2 text-sm text-(--cds-text-secondary)">최근 성공 기록 · {candidates.deployment.version ?? candidates.deployment.commitSha?.slice(0, 12) ?? candidates.deployment.kind} · {dateTime(candidates.deployment.at)}</p> : null}
+        {candidates?.comparisonUnavailable ? <p className="mt-2 text-sm text-(--cds-text-secondary)">일부 PR은 최근 배포의 커밋과 비교할 수 없습니다.</p> : null}
         {candidates && !candidates.items.length ? <p className="mt-2 text-sm">이 페이지에 선택할 브랜치가 없습니다.</p> : null}
         {candidates?.items.length ? (
-          <ul className="mt-3 max-h-80 divide-y divide-[#e0e0e0] overflow-y-auto border border-[#e0e0e0]">
+          <ul className="mt-3 max-h-80 divide-y divide-(--cds-border-subtle-00) overflow-y-auto border border-(--cds-border-subtle-00)">
             {candidates.items.map((pull) => {
               const checked = selected.some((item) => item.number === pull.number && item.sha === pull.sha);
               const replaces = selected.some((item) => item.branch === pull.branch || item.number === pull.number);
@@ -376,7 +376,7 @@ function ReleaseEditor({ path, link, plan, fromStage, onSaved, onCancel, onConfl
                       const rest = items.filter((item) => item.number !== pull.number && item.branch !== pull.branch);
                       return include ? [...rest, pull] : rest;
                     })} />
-                  <p className="break-words pl-6 text-sm text-[#525252]">
+                  <p className="break-words pl-6 text-sm text-(--cds-text-secondary)">
                     <PullLink repo={repo} pull={pull} /> {pull.title} · {pull.state === "merged" ? "병합됨" : "열림"}
                     {pull.alreadyDeployed ? <Tag size="sm" type="green">최근 배포에 포함</Tag> : null}
                   </p>
@@ -387,11 +387,11 @@ function ReleaseEditor({ path, link, plan, fromStage, onSaved, onCancel, onConfl
         ) : null}
         {candidates?.nextCursor ? <Button className="mt-2" size="sm" kind="ghost" disabled={loadingCandidates || busy} onClick={() => void loadCandidates(candidates.nextCursor)}>후보 더 보기</Button> : null}
       </fieldset>
-      <fieldset className="min-w-0 border-t border-[#e0e0e0] pt-3">
+      <fieldset className="min-w-0 border-t border-(--cds-border-subtle-00) pt-3">
         <legend className="pr-2 text-sm font-semibold">직접 추가한 변경 ({references.length}/20)</legend>
         <div className="grid gap-3">
           {references.map((reference, index) => (
-            <div key={index} className="grid items-end gap-2 border border-[#e0e0e0] p-3 sm:grid-cols-[1fr_2fr_2fr_auto]">
+            <div key={index} className="grid items-end gap-2 border border-(--cds-border-subtle-00) p-3 sm:grid-cols-[1fr_2fr_2fr_auto]">
               <Select id={`release-ref-kind-${index}`} labelText="종류" value={reference.kind} disabled={busy}
                 onChange={(event) => setReferences((items) => items.map((item, i) => i === index ? { ...item, kind: event.target.value as ReleaseReference["kind"] } : item))}>
                 {Object.entries(REFERENCE_LABELS).map(([value, label]) => <SelectItem key={value} value={value} text={label} />)}
@@ -409,7 +409,7 @@ function ReleaseEditor({ path, link, plan, fromStage, onSaved, onCancel, onConfl
         </div>
       </fieldset>
       {baseline ? (
-        <div className="grid gap-2 bg-[#f4f4f4] p-3 text-sm">
+        <div className="grid gap-2 bg-app-surface-muted p-3 text-sm">
           <h4 className="font-semibold">stage 대비 변경</h4>
           <p>{scopeDiff ? "PR 커밋이 바뀌면 이전 SHA는 제외되고 새 SHA가 추가된 것으로 표시합니다." : "stage 계획과 같은 범위입니다."}</p>
           {removed.length || removedRefs.length ? <p className="break-all">제외 · {[...removed.map((item) => `#${item.number} (${item.sha.slice(0, 12)})`), ...removedRefs.map((item) => item.ref)].join(", ")}</p> : null}

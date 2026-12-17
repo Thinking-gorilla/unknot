@@ -7,6 +7,8 @@ export const WORK_CHANNEL_EVENT_NAMES = {
   transfer_failed: "GitHub 이관 실패·확인 필요",
   mail_held: "수신 메일 보류",
   repository_deployment: "저장소 운영 배포·롤백",
+  project_qa_ready: "개발 작업 완료 · 검증 요청",
+  deployment_confirmation_missing: "운영 반영 확인 누락",
 } as const;
 
 export const WORK_CHANNEL_MODES = {

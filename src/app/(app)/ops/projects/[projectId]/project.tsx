@@ -1,15 +1,21 @@
 "use client";
 
 import {
-  Button, Checkbox, ContentSwitcher, InlineNotification, Modal, ProgressBar, ProgressIndicator, ProgressStep, Select, SelectItem, SkeletonText, Stack, Switch, Tag, TextArea, TextInput, Toggle,
+  Button, Checkbox, InlineNotification, Modal, ProgressBar, ProgressIndicator, ProgressStep, Select, SelectItem, SkeletonText, Stack, Tag, TextArea, TextInput, Toggle,
 } from "@carbon/react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { MonthlyWorkReport } from "@/components/work-report";
+import { PROJECT_TABS, projectMilestones, projectTab, type ProjectTab } from "@/lib/project-workspace";
+import type { ProjectTickets } from "@/server/services/project-workspace";
+import { DevelopmentWorkspace, ProjectCalendar, ProjectWorkList, useProjectWorkspace } from "./workspace-views";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ReasonModal } from "@/components/ticket-detail";
 import {
   api, ApiFailure, CONFLICT_TEXT, dateTime, failureText, fieldText, isConflict, newKey, STAGE_NAMES, STATUS_NAMES, STATUS_TAGS, TASK_STATUS_NAMES,
 } from "@/lib/api";
 import { useTicketOptions } from "@/lib/options";
+import { DeploymentOverview } from "./deployment-overview";
 import { ClearReleaseModal, DeploymentHistory, GithubSettings, ReleaseModal, ReleaseText, type CycleRelease, type DeploymentRecord, type RepoRef } from "./deployments";
 import { RepositorySection, type RepoLink } from "./repositories";
 import { ReleaseGroups } from "./release-groups";
@@ -45,6 +51,8 @@ type ProjectView = {
   description: string | null;
   goal: string | null;
   targetDate: string | null;
+  qaDate: string | null;
+  releaseDate: string | null;
   isActive: boolean;
   version: number;
   members: { id: string; name: string; role: "owner" | "member" }[];
@@ -57,7 +65,7 @@ type ProjectView = {
   pastCycles: { id: string; number: number; completedAt: string | null }[];
   counts: { tasks: Record<string, number>; openTickets: number; backlogTickets: number; backlogTasks: number };
 };
-type Task = {
+export type Task = {
   id: string;
   projectId: string;
   cycleId: string | null;
@@ -71,11 +79,15 @@ type Task = {
   version: number;
   ticketCount: number;
   github: TaskGithub;
+  parentTicket: { id: string; number: string; title: string } | null;
+  predecessor: { id: string; title: string; status: string } | null;
 };
 type TaskDetail = Task & { tickets: { id: string; number: string; title: string; status: string }[] };
 
 const STAGES = ["planning", "development", "qa", "release", "notice", "done"];
-const VIEWS = ["board", "gantt", "deployments", "releases"] as const;
+const TAB_NAMES: Record<ProjectTab, string> = {
+  overview: "개요", timeline: "타임라인", board: "칸반 보드", calendar: "캘린더", list: "목록", development: "개발", releases: "릴리즈",
+};
 const STATUSES = ["todo", "in_progress", "done"];
 type Note = { kind: "success" | "error" | "warning"; text: string };
 
@@ -92,8 +104,25 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
   const [note, setNote] = useState<Note | null>(null);
   const [dialog, setDialog] = useState<null | "scope" | "confirm" | "complete" | "edit" | "members">(null);
   const [releaseFor, setReleaseFor] = useState<null | { mode: "set" | "clear"; repository: RepoRef }>(null);
-  const [taskEdit, setTaskEdit] = useState<Task | "new" | null>(null);
-  const [view, setView] = useState<(typeof VIEWS)[number]>("board");
+  const params = useSearchParams();
+  const initialParent = params.get("parentTicket");
+  const [parentId, setParentId] = useState(initialParent);
+  const [taskEdit, setTaskEdit] = useState<Task | "new" | null>(() => initialParent ? "new" : null);
+  const [boardPerson, setBoardPerson] = useState("");
+  const [boardCycle, setBoardCycle] = useState("current");
+  const [revision, setRevision] = useState(0);
+  const view = projectTab(params.get("tab"));
+  const ticketRows = useProjectWorkspace<ProjectTickets>(taskEdit || view === "list" ? `/projects/${projectId}/workspace?revision=${revision}` : null);
+  const closeTask = () => {
+    setTaskEdit(null);
+    setParentId(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("parentTicket") || url.searchParams.has("task")) {
+      url.searchParams.delete("parentTicket");
+      url.searchParams.delete("task");
+      window.history.replaceState(null, "", url);
+    }
+  };
   // 주소의 ?task= 로 들어오면(문제 상세의 재발 방지 작업 등) 처음 읽은 뒤 그 작업을 연다.
   const pendingTask = useRef(initialTask);
 
@@ -103,6 +132,7 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
         ([view, list]) => {
           setProject(view);
           setTasks(list.items);
+          setRevision((previous) => previous + 1);
           const wanted = pendingTask.current ? list.items.find((task) => task.id === pendingTask.current) : undefined;
           pendingTask.current = undefined;
           if (wanted) setTaskEdit(wanted);
@@ -148,8 +178,11 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
   }
   if (!project) return <SkeletonText paragraph lineCount={8} />;
   const cycle = project.cycle;
-  const current = tasks.filter((task) => cycle && task.cycleId === cycle.id);
-  const backlog = tasks.filter((task) => !task.cycleId);
+  const milestones = projectMilestones(project);
+  const boardTasks = tasks.filter((task) => !boardPerson || (task.assignee?.id ?? "none") === boardPerson);
+  const current = boardTasks.filter((task) => boardCycle === "all" || task.cycleId === (boardCycle === "current" ? cycle?.id : boardCycle || null));
+  const backlog = boardCycle === "current" ? boardTasks.filter((task) => !task.cycleId) : [];
+  const boardPeople = [...new Map(tasks.flatMap((task) => task.assignee ? [[task.assignee.id, task.assignee.name] as const] : []))];
   const owners = project.members.filter((m) => m.role === "owner");
   const canAddTask = project.canWrite && project.isActive;
   const repos: RepoRef[] = project.repositories.map((l) => ({ id: l.repository.id, label: l.label, fullName: l.repository.fullName }));
@@ -180,15 +213,27 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
       </div>
       {note ? <InlineNotification className="mt-4" kind={note.kind} lowContrast title={note.text} role={note.kind === "error" ? "alert" : "status"} onCloseButtonClick={() => setNote(null)} /> : null}
 
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="프로젝트 보기" className="flex max-w-full gap-1 overflow-x-auto border-b border-app-border">
+          {PROJECT_TABS.map((tab) => (
+            <Link key={tab} href={`?tab=${tab}`} scroll={false} aria-current={view === tab ? "page" : undefined}
+              className={`shrink-0 border-b-2 px-3 py-2 text-sm ${view === tab ? "border-(--cds-link-primary) font-semibold" : "border-transparent hover:bg-app-surface-hover"}`}>{TAB_NAMES[tab]}</Link>
+          ))}
+        </nav>
+        {canAddTask ? <Button size="md" onClick={() => { setParentId(null); setTaskEdit("new"); }}>새 작업</Button> : null}
+      </div>
+      {view === "overview" ? <>
       <div className="mt-6 grid gap-4 md:grid-cols-3">
         <Box title="개요">
           <dl className="text-sm">
             <Fact label="목표일" value={project.targetDate ?? "—"} />
+            <Fact label="검증 예정일" value={project.qaDate ?? "—"} />
+            <Fact label="운영 배포 예정일" value={project.releaseDate ?? "—"} />
             <Fact label="담당자" value={owners.map((m) => m.name).join(", ") || "—"} />
             <Fact label="구성원" value={project.members.filter((m) => m.role === "member").map((m) => m.name).join(", ") || "—"} />
             <Fact label="GitHub 저장소" value={repos.length ? repos.map((r) => r.label).join(", ") : "연결 안 함"} />
           </dl>
-          {project.description ? <p className="mt-2 whitespace-pre-wrap break-words text-sm text-[#393939]">{project.description}</p> : null}
+          {project.description ? <p className="mt-2 whitespace-pre-wrap break-words text-sm text-app-emphasis">{project.description}</p> : null}
         </Box>
         <Box title="작업">
           <dl className="text-sm">
@@ -213,71 +258,71 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
 
       {cycle ? <CycleSection project={project} cycle={cycle} onAction={setDialog} onRelease={(mode, repository) => setReleaseFor({ mode, repository })} /> : null}
 
-      <div className="mt-10 flex flex-wrap items-center justify-between gap-3">
-        <ContentSwitcher
-          className="w-full max-w-xl"
-          size="md"
-          selectedIndex={VIEWS.indexOf(view)}
-          onChange={({ name }) => setView(VIEWS.includes(name as (typeof VIEWS)[number]) ? (name as (typeof VIEWS)[number]) : "board")}
-        >
-          <Switch name="board" text="작업 보드" />
-          <Switch name="gantt" text="간트" />
-          <Switch name="deployments" text="배포 이력" />
-          <Switch name="releases" text="릴리스 그룹" />
-        </ContentSwitcher>
-        {canAddTask ? (
-          <Button size="md" onClick={() => setTaskEdit("new")}>
-            새 작업
-          </Button>
-        ) : null}
-      </div>
+      <MonthlyWorkReport staff projectId={project.id} compact />
+      </> : null}
 
-      {view === "gantt" ? (
+      {view === "timeline" ? (
         <section className="mt-6">
           <h2 className="mb-1 text-lg font-semibold">일정</h2>
-          <p className="mb-3 text-sm text-[#525252]">주기와 백로그를 가리지 않고 이 프로젝트의 작업을 시작일·마감일로 그립니다. 날짜가 하나만 있으면 그 날 하루로 그립니다.</p>
-          <Gantt projectId={project.id} canWrite={project.canWrite} onChanged={() => void reload()} />
+          <p className="mb-3 text-sm text-(--cds-text-secondary)">주기와 백로그를 가리지 않고 이 프로젝트의 작업을 시작일·마감일로 그립니다. 날짜가 하나만 있으면 그 날 하루로 그립니다.</p>
+          <Gantt projectId={project.id} canWrite={project.canWrite} milestones={milestones} onChanged={() => void reload()} />
         </section>
       ) : null}
 
-      {view === "deployments" ? (
+      {view === "releases" ? (
         <section className="mt-6">
-          <h2 className="mb-1 text-lg font-semibold">배포 이력</h2>
+          {repos.length ? <DeploymentOverview key={project.id} projectId={project.id} /> : null}
+          <ReleaseGroups projectId={project.id} />
+          <h2 className="mb-1 mt-8 text-lg font-semibold">배포 이력</h2>
           <DeploymentHistory projectId={project.id} repositories={repos} />
         </section>
       ) : null}
 
-      {view === "releases" ? <ReleaseGroups projectId={project.id} /> : null}
+      {view === "calendar" ? <ProjectCalendar tasks={tasks} milestones={milestones} onOpenTask={setTaskEdit} /> : null}
+      {view === "list" ? (ticketRows?.error ? <InlineNotification kind="error" title={ticketRows.error} hideCloseButton lowContrast /> :
+        ticketRows?.data ? <ProjectWorkList tickets={ticketRows.data.items} tasks={tasks} onOpenTask={setTaskEdit} /> : <SkeletonText paragraph lineCount={5} />) : null}
+      {view === "development" ? <DevelopmentWorkspace projectId={project.id} /> : null}
 
       {view === "board" ? (
         <>
           <section className="mt-6">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold">{cycle ? `주기 ${cycle.number} 작업` : "작업"}</h2>
+              <h2 className="text-lg font-semibold">칸반 보드</h2>
+              <div className="flex flex-wrap items-end gap-2">
+                <Select id="board-cycle" size="md" labelText="주기" value={boardCycle} onChange={(event) => setBoardCycle(event.target.value)}>
+                  <SelectItem value="current" text={cycle ? `현재 주기 ${cycle.number}` : "현재 주기"} />
+                  <SelectItem value="all" text="전체 작업" /><SelectItem value="" text="백로그" />
+                  {project.pastCycles.map((past) => <SelectItem key={past.id} value={past.id} text={`주기 ${past.number} (완료)`} />)}
+                </Select>
+                <Select id="board-assignee" size="md" labelText="담당자" value={boardPerson} onChange={(event) => setBoardPerson(event.target.value)}>
+                  <SelectItem value="" text="전체" /><SelectItem value="none" text="미지정" />
+                  {boardPeople.map(([id, name]) => <SelectItem key={id} value={id} text={name} />)}
+                </Select>
+              </div>
             </div>
             <div className="grid gap-4 md:grid-cols-3">
               {STATUSES.map((status) => {
                 const column = current.filter((task) => task.status === status);
                 return (
-                  <div key={status} className="bg-[#f4f4f4] p-3">
+                  <div key={status} className="bg-app-surface-muted p-3">
                     <h3 className="mb-2 text-sm font-semibold">
-                      {TASK_STATUS_NAMES[status]} <span className="font-normal text-[#525252]">{column.length}</span>
+                      {TASK_STATUS_NAMES[status]} <span className="font-normal text-(--cds-text-secondary)">{column.length}</span>
                     </h3>
                     <ul className="flex flex-col gap-2">
                       {column.map((task) => (
                         <TaskCard key={task.id} task={task} canWrite={project.canWrite} onOpen={() => setTaskEdit(task)} onStatus={(next) => run(() => api("PATCH", `/tasks/${task.id}`, { body: { expectedVersion: task.version, status: next } }), `"${task.title}"을 ${TASK_STATUS_NAMES[next]}(으)로 옮겼습니다.`)} />
                       ))}
                     </ul>
-                    {column.length === 0 ? <p className="py-4 text-center text-xs text-[#6f6f6f]">없음</p> : null}
+                    {column.length === 0 ? <p className="py-4 text-center text-xs text-(--cds-text-helper)">없음</p> : null}
                   </div>
                 );
               })}
             </div>
           </section>
 
-          <section className="mt-10">
+          {boardCycle === "current" ? <section className="mt-10">
             <h2 className="mb-1 text-lg font-semibold">백로그</h2>
-            <p className="mb-3 text-sm text-[#525252]">아직 주기에 넣지 않은 작업입니다. 작업을 열어 주기로 옮길 수 있습니다.</p>
+            <p className="mb-3 text-sm text-(--cds-text-secondary)">아직 주기에 넣지 않은 작업입니다. 작업을 열어 주기로 옮길 수 있습니다.</p>
             {backlog.length ? (
               <ul className="grid gap-2 md:grid-cols-2">
                 {backlog.map((task) => (
@@ -285,20 +330,20 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
                 ))}
               </ul>
             ) : (
-              <p className="bg-[#f4f4f4] px-4 py-4 text-center text-sm text-[#525252]">백로그가 비어 있습니다.</p>
+              <p className="bg-app-surface-muted px-4 py-4 text-center text-sm text-(--cds-text-secondary)">백로그가 비어 있습니다.</p>
             )}
-          </section>
+          </section> : null}
         </>
       ) : null}
 
-      {project.pastCycles.length ? (
+      {view === "overview" && project.pastCycles.length ? (
         <section className="mt-10">
           <h2 className="mb-3 text-lg font-semibold">지난 주기</h2>
           <ul className="text-sm">
             {project.pastCycles.map((past) => (
-              <li key={past.id} className="flex flex-wrap gap-3 border-b border-[#e0e0e0] py-2">
+              <li key={past.id} className="flex flex-wrap gap-3 border-b border-(--cds-border-subtle-00) py-2">
                 <span className="font-semibold">주기 {past.number}</span>
-                <span className="text-[#525252]">완료 {dateTime(past.completedAt)}</span>
+                <span className="text-(--cds-text-secondary)">완료 {dateTime(past.completedAt)}</span>
                 <Link className="cds--link" href={`/ops/tickets?project=${project.id}&cycle=${past.id}`}>
                   티켓 보기
                 </Link>
@@ -384,14 +429,15 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
       ) : null}
       {dialog === "edit" ? <ProjectEdit project={project} onClose={() => setDialog(null)} run={run} /> : null}
       {dialog === "members" ? <MembersEdit project={project} onClose={() => setDialog(null)} run={run} /> : null}
-      {taskEdit ? <TaskModal project={project} isAdmin={isAdmin} task={taskEdit === "new" ? null : taskEdit} onClose={() => setTaskEdit(null)} onSaved={reload} /> : null}
+      {taskEdit ? <TaskModal project={project} isAdmin={isAdmin} task={taskEdit === "new" ? null : taskEdit} tasks={tasks} parentId={parentId} tickets={ticketRows?.data?.items ?? []} onClose={closeTask}
+        onSaved={async (done) => { await reload(); if (done) setNote({ kind: "success", text: done }); }} /> : null}
     </article>
   );
 }
 
 function Box({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="border border-[#e0e0e0] p-4">
+    <section className="border border-(--cds-border-subtle-00) p-4">
       <h2 className="mb-2 text-sm font-semibold">{title}</h2>
       {children}
     </section>
@@ -401,7 +447,7 @@ function Box({ title, children }: { title: string; children: ReactNode }) {
 function Fact({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex justify-between gap-3 py-1">
-      <dt className="text-[#525252]">{label}</dt>
+      <dt className="text-(--cds-text-secondary)">{label}</dt>
       <dd className="text-right">{value}</dd>
     </div>
   );
@@ -463,7 +509,7 @@ function CycleSection({
     <section className="mt-10">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">
-          주기 {cycle.number} · 지금 단계 <span className="text-[#0f62fe]">{STAGE_NAMES[cycle.stage]}</span>
+          주기 {cycle.number} · 지금 단계 <span className="text-(--cds-link-primary)">{STAGE_NAMES[cycle.stage]}</span>
         </h2>
         <div className="flex gap-2">
           {cycle.confirmable && project.canWrite ? (
@@ -487,12 +533,12 @@ function CycleSection({
         {rows.map((row) => {
           const i = STAGES.indexOf(row.stage);
           return (
-            <li key={row.stage} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e0e0e0] py-2">
+            <li key={row.stage} className="flex flex-wrap items-center justify-between gap-2 border-b border-(--cds-border-subtle-00) py-2">
               <span className="flex min-w-0 flex-1">
                 <span className="mr-2 inline-block w-20 shrink-0 font-semibold">{STAGE_NAMES[row.stage]}</span>
                 <span className="min-w-0 flex-1">
                   {row.text ? (
-                    <span className={i < index ? "text-[#24a148]" : i === index ? "" : "text-[#6f6f6f]"}>
+                    <span className={i < index ? "text-app-success" : i === index ? "" : "text-(--cds-text-helper)"}>
                       {i < index ? "✓ " : ""}
                       {row.text}
                     </span>
@@ -505,7 +551,7 @@ function CycleSection({
           );
         })}
       </ul>
-      <p className="mt-2 text-xs text-[#6f6f6f]">단계는 매번 다시 계산합니다. 작업을 되돌리거나 티켓이 다시 열리면 가장 이른 미충족 단계로 돌아갑니다.</p>
+      <p className="mt-2 text-xs text-(--cds-text-helper)">단계는 매번 다시 계산합니다. 작업을 되돌리거나 티켓이 다시 열리면 가장 이른 미충족 단계로 돌아갑니다.</p>
     </section>
   );
 }
@@ -524,7 +570,7 @@ function ReleaseRows({ project, cycle, onRelease }: { project: ProjectView; cycl
   const canSet = (id: string) => linked.some((l) => l.id === id);
   return (
     <div className="mt-1 flex flex-col gap-2">
-      {referenceOnly ? <span className="text-xs text-[#6f6f6f]">코드 변경 티켓이 있는 주기라 배포 지정은 참고 기록입니다. 단계는 티켓마다의 운영 반영 확인으로 판단합니다.</span> : null}
+      {referenceOnly ? <span className="text-xs text-(--cds-text-helper)">코드 변경 티켓이 있는 주기라 배포 지정은 참고 기록입니다. 단계는 티켓마다의 운영 반영 확인으로 판단합니다.</span> : null}
       <ul className="flex flex-col gap-1">
         {rows.map((repo) => {
           const release = cycle.releases.find((r) => r.repository.id === repo.id) ?? null;
@@ -537,9 +583,9 @@ function ReleaseRows({ project, cycle, onRelease }: { project: ProjectView; cycl
                 {release ? (
                   <ReleaseText release={release} />
                 ) : (
-                  <span className={referenceOnly || !cycle.releaseTargets.length ? "text-[#6f6f6f]" : "text-[#a2191f]"}>{cycle.releaseTargets.length && !referenceOnly ? "지정 필요" : "지정 안 함"}</span>
+                  <span className={referenceOnly || !cycle.releaseTargets.length ? "text-(--cds-text-helper)" : "text-app-danger-emphasis"}>{cycle.releaseTargets.length && !referenceOnly ? "지정 필요" : "지정 안 함"}</span>
                 )}
-                {release && !release.valid ? <span className="ml-2 text-[#a2191f]">다시 배포한 기록을 지정하세요.</span> : null}
+                {release && !release.valid ? <span className="ml-2 text-app-danger-emphasis">다시 배포한 기록을 지정하세요.</span> : null}
               </span>
               {editable && canSet(repo.id) ? (
                 <span className="flex gap-1">
@@ -566,16 +612,18 @@ function ReleaseRows({ project, cycle, onRelease }: { project: ProjectView; cycl
 function TaskCard({ task, canWrite, onOpen, onStatus }: { task: Task; canWrite: boolean; onOpen(): void; onStatus(status: string): Promise<boolean> }) {
   const locked = issueLocked(task.github);
   return (
-    <li className="bg-white p-3 shadow-[0_1px_2px_rgba(0,0,0,0.15)]">
+    <li className="bg-app-surface p-3 shadow-[0_1px_2px_rgba(0,0,0,0.15)]">
       <div className="flex items-start justify-between gap-2">
         <button type="button" className="cds--link text-left text-sm font-semibold" onClick={onOpen}>
           {task.title}
         </button>
         <IssueBadge github={task.github} />
       </div>
-      <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-[#525252]">
+      <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-(--cds-text-secondary)">
         <span>{task.assignee?.name ?? "담당자 없음"}</span>
         {task.dueDate ? <span>마감 {task.dueDate}</span> : null}
+        {task.parentTicket ? <Link className="cds--link" href={`/ops/tickets/${task.parentTicket.id}`}>{task.parentTicket.number}</Link> : null}
+        {task.predecessor && task.predecessor.status !== "done" ? <span>선행 작업 대기 · {task.predecessor.title}</span> : null}
         {task.ticketCount ? <span>티켓 {task.ticketCount}건</span> : null}
       </div>
       <ProgressBar className="mt-2" size="small" label={`진척률 ${task.progress}%`} hideLabel value={task.progress} max={100} />
@@ -586,14 +634,15 @@ function TaskCard({ task, canWrite, onOpen, onStatus }: { task: Task; canWrite: 
           ))}
         </Select>
       ) : null}
-      {locked && canWrite && task.status !== "done" ? <p className="mt-1 text-xs text-[#6f6f6f]">GitHub 이슈를 닫으면 완료됩니다.</p> : null}
+      {locked && canWrite && task.status !== "done" ? <p className="mt-1 text-xs text-(--cds-text-helper)">GitHub 이슈를 닫으면 완료됩니다.</p> : null}
     </li>
   );
 }
 
-type TaskForm = { title: string; description: string; assigneeId: string; startDate: string; dueDate: string; status: string; progress: string; cycleId: string };
+type TaskForm = { title: string; description: string; assigneeId: string; startDate: string; dueDate: string; status: string; progress: string; cycleId: string; parentTicketId: string; predecessorId: string };
 
-function TaskModal({ project, isAdmin, task, onClose, onSaved }: { project: ProjectView; isAdmin: boolean; task: Task | null; onClose(): void; onSaved(): Promise<void> }) {
+function TaskModal({ project, isAdmin, task, tasks, parentId, tickets, onClose, onSaved }: { project: ProjectView; isAdmin: boolean; task: Task | null;
+  tasks: Task[]; parentId: string | null; tickets: ProjectTickets["items"]; onClose(): void; onSaved(done?: string): Promise<void> }) {
   const { staff } = useTicketOptions();
   const initial: TaskForm = {
     title: task?.title ?? "",
@@ -604,6 +653,8 @@ function TaskModal({ project, isAdmin, task, onClose, onSaved }: { project: Proj
     status: task?.status ?? "todo",
     progress: String(task?.progress ?? 0),
     cycleId: task ? (task.cycleId ?? "") : (project.cycle?.id ?? ""),
+    parentTicketId: task?.parentTicket?.id ?? parentId ?? "",
+    predecessorId: task?.predecessor?.id ?? "",
   };
   const [form, setForm] = useState(initial);
   const [version, setVersion] = useState(task?.version ?? 0);
@@ -649,6 +700,8 @@ function TaskModal({ project, isAdmin, task, onClose, onSaved }: { project: Proj
       status: form.status,
       ...(form.status === "done" ? {} : { progress }),
       cycleId: form.cycleId || null,
+      parentTicketId: form.parentTicketId || null,
+      predecessorId: form.predecessorId || null,
     };
     try {
       if (task) {
@@ -664,7 +717,7 @@ function TaskModal({ project, isAdmin, task, onClose, onSaved }: { project: Proj
         key.current ||= newKey();
         await api("POST", `/projects/${project.id}/tasks`, { body: Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null)), idempotencyKey: key.current });
       }
-      await onSaved();
+      await onSaved(task ? "작업을 저장했습니다." : "작업을 등록했습니다.");
       onClose();
     } catch (failure) {
       if (isConflict(failure) && task) {
@@ -722,6 +775,16 @@ function TaskModal({ project, isAdmin, task, onClose, onSaved }: { project: Proj
               <SelectItem key={c.id} value={c.id} text={c.text} />
             ))}
           </Select>
+          <Select id="task-parent" labelText="상위 요청 티켓" disabled={!editable} value={form.parentTicketId} onChange={(e) => set({ parentTicketId: e.target.value })}>
+            <SelectItem value="" text="연결 없음" />
+            {form.parentTicketId && !tickets.some((ticket) => ticket.id === form.parentTicketId) ? <SelectItem value={form.parentTicketId} text={task?.parentTicket?.number ?? "선택한 요청 티켓"} /> : null}
+            {tickets.map((ticket) => <SelectItem key={ticket.id} value={ticket.id} text={`${ticket.number} · ${ticket.title}`} />)}
+          </Select>
+          <Select id="task-predecessor" labelText="선행 작업" disabled={!editable} value={form.predecessorId} onChange={(e) => set({ predecessorId: e.target.value })}>
+            <SelectItem value="" text="없음" />
+            {task?.predecessor && !tasks.some((item) => item.id === task.predecessor?.id) ? <SelectItem value={task.predecessor.id} text={task.predecessor.title} /> : null}
+            {tasks.filter((candidate) => candidate.id !== task?.id).map((candidate) => <SelectItem key={candidate.id} value={candidate.id} text={candidate.title} />)}
+          </Select>
           <TextInput id="task-start" type="date" labelText="시작일" readOnly={!editable} value={form.startDate} onChange={(e) => set({ startDate: e.target.value })} />
           <TextInput id="task-due" type="date" labelText="마감일" readOnly={!editable} value={form.dueDate} invalid={!datesOk} invalidText="시작일보다 앞설 수 없습니다." onChange={(e) => set({ dueDate: e.target.value })} />
           <Select id="task-status" labelText="상태" disabled={!editable} value={form.status} onChange={(e) => set({ status: e.target.value })}>
@@ -761,7 +824,7 @@ function TaskModal({ project, isAdmin, task, onClose, onSaved }: { project: Proj
               <ul className="text-sm">
                 {detail.tickets.map((ticket) => (
                   <li key={ticket.id} className="flex items-center gap-2 py-1">
-                    <span className="font-mono text-xs text-[#525252]">{ticket.number}</span>
+                    <span className="font-mono text-xs text-(--cds-text-secondary)">{ticket.number}</span>
                     <Link className="cds--link" href={`/ops/tickets/${ticket.id}`}>
                       {ticket.title}
                     </Link>
@@ -772,7 +835,7 @@ function TaskModal({ project, isAdmin, task, onClose, onSaved }: { project: Proj
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-[#525252]">{detail ? "연결된 티켓이 없습니다. 티켓 상세의 분류·배정에서 이 작업을 고르면 연결됩니다." : "불러오는 중…"}</p>
+              <p className="text-sm text-(--cds-text-secondary)">{detail ? "연결된 티켓이 없습니다. 티켓 상세의 분류·배정에서 이 작업을 고르면 연결됩니다." : "불러오는 중…"}</p>
             )}
           </div>
         ) : null}
@@ -786,7 +849,7 @@ function TaskModal({ project, isAdmin, task, onClose, onSaved }: { project: Proj
 type Run = (action: () => Promise<unknown>, done: string) => Promise<boolean>;
 
 function ProjectEdit({ project, onClose, run }: { project: ProjectView; onClose(): void; run: Run }) {
-  const [form, setForm] = useState({ name: project.name, goal: project.goal ?? "", targetDate: project.targetDate ?? "", description: project.description ?? "", isActive: project.isActive });
+  const [form, setForm] = useState({ name: project.name, goal: project.goal ?? "", targetDate: project.targetDate ?? "", qaDate: project.qaDate ?? "", releaseDate: project.releaseDate ?? "", description: project.description ?? "", isActive: project.isActive });
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
   return (
     <Modal
@@ -802,6 +865,8 @@ function ProjectEdit({ project, onClose, run }: { project: ProjectView; onClose(
         if (form.goal.trim() !== (project.goal ?? "")) body.goal = form.goal.trim();
         if (form.description.trim() !== (project.description ?? "")) body.description = form.description.trim();
         if (form.targetDate !== (project.targetDate ?? "")) body.targetDate = form.targetDate || null;
+        if (form.qaDate !== (project.qaDate ?? "")) body.qaDate = form.qaDate || null;
+        if (form.releaseDate !== (project.releaseDate ?? "")) body.releaseDate = form.releaseDate || null;
         if (form.isActive !== project.isActive) body.isActive = form.isActive;
         if (await run(() => api("PATCH", `/projects/${project.id}`, { body }), "프로젝트를 저장했습니다.")) onClose();
       }}
@@ -810,6 +875,8 @@ function ProjectEdit({ project, onClose, run }: { project: ProjectView; onClose(
         <TextInput id="pe-name" labelText="이름" maxLength={100} value={form.name} onChange={(e) => set({ name: e.target.value })} />
         <TextInput id="pe-goal" labelText="목표" maxLength={500} value={form.goal} onChange={(e) => set({ goal: e.target.value })} />
         <TextInput id="pe-target" type="date" labelText="목표일" value={form.targetDate} onChange={(e) => set({ targetDate: e.target.value })} />
+        <TextInput id="pe-qa" type="date" labelText="검증 예정일" value={form.qaDate} onChange={(e) => set({ qaDate: e.target.value })} />
+        <TextInput id="pe-release" type="date" labelText="운영 배포 예정일" value={form.releaseDate} onChange={(e) => set({ releaseDate: e.target.value })} />
         <TextArea id="pe-description" labelText="설명" rows={3} maxCount={2000} value={form.description} onChange={(e) => set({ description: e.target.value })} />
         <Toggle id="pe-active" labelText="상태" labelA="비활성" labelB="활성" toggled={form.isActive} onToggle={(checked) => set({ isActive: checked })} />
       </Stack>
@@ -843,7 +910,7 @@ function MembersEdit({ project, onClose, run }: { project: ProjectView; onClose(
           {people.map((person) => {
             const role = members[person.id];
             return (
-              <li key={person.id} className="flex items-center justify-between gap-3 border-b border-[#e0e0e0] py-1">
+              <li key={person.id} className="flex items-center justify-between gap-3 border-b border-(--cds-border-subtle-00) py-1">
                 <Checkbox
                   id={`member-${person.id}`}
                   labelText={person.name}

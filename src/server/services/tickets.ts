@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { TICKET_WORK_PHASES, ticketElapsed, type TicketWorkPhase, type TicketWorkSummary } from "@/lib/ticket-work";
 import type { App } from "../app";
 import { denyToken, isCustomerRole, isStaff, type Actor } from "../auth/actor";
 import {
@@ -21,6 +22,7 @@ import {
   ticketDispositions,
   ticketEvents,
   ticketParticipants,
+  ticketSatisfaction,
   tickets,
   uploads,
   users,
@@ -45,7 +47,7 @@ import { assertApproved, ensureApproval } from "./approvals";
 import { primaryOf } from "./relations";
 import { syncOla } from "./ola";
 import { attachDeadlines } from "./sla";
-import { applyRequestRules } from "./request-config";
+import { allowedExtraFor, applyRequestRules, settingsOf } from "./request-config";
 import { slaCondition, slaSummary } from "./sla-state";
 import { replyTokenHash, replyTokenOf } from "./reply-token";
 
@@ -100,9 +102,11 @@ export const ALLOWED_EXTRA: Record<TicketType, (keyof TicketFields)[]> = {
 /** 유형에 맞지 않는 칸을 거절하고 세부 유형을 정한다. */
 export async function checkTicketFields(db: Db, organizationId: number, input: TicketFields) {
   const fields: FieldError[] = [];
-  for (const name of ["environment", "reproSteps", "expectedResult", "doneCriteria"] as const) {
-    if (input[name] && !ALLOWED_EXTRA[input.type].includes(name)) fields.push({ field: name, code: "NOT_ALLOWED" });
-  }
+  const extra = (["environment", "reproSteps", "expectedResult", "doneCriteria"] as const).filter((name) => !!input[name]);
+  const enabled = extra.some((name) => !ALLOWED_EXTRA[input.type].includes(name))
+    ? allowedExtraFor((await settingsOf(db, organizationId)).find((setting) => setting.type === input.type)!)
+    : ALLOWED_EXTRA[input.type];
+  for (const name of extra) if (!enabled.includes(name)) fields.push({ field: name, code: "NOT_ALLOWED" });
   let subtypeId: number | null = null;
   if (input.type === "service_request") {
     const [subtype] = await db
@@ -711,6 +715,25 @@ export function dispositionView(row: typeof ticketDispositions.$inferSelect, dec
   };
 }
 
+function summarizeWork(
+  ticket: Ticket,
+  now: Date,
+  closedFromResolved: boolean,
+  entries: { phase: TicketWorkPhase | null; minutes: number }[],
+): TicketWorkSummary {
+  const totals = new Map<TicketWorkPhase | null, number>();
+  for (const { phase, minutes } of entries) totals.set(phase, (totals.get(phase) ?? 0) + minutes);
+  const byPhase = [...TICKET_WORK_PHASES, null].flatMap((phase) => {
+    const minutes = totals.get(phase);
+    return minutes === undefined ? [] : [{ phase, minutes }];
+  });
+  return {
+    totalMinutes: byPhase.reduce((total, { minutes }) => total + minutes, 0),
+    byPhase,
+    ...ticketElapsed(ticket, now, closedFromResolved),
+  };
+}
+
 export async function detailOf(app: App, actor: Actor, ticket: Ticket) {
   const staff = isStaff(actor.role);
   const [org] = await app.db.select().from(organizations).where(eq(organizations.id, ticket.organizationId));
@@ -743,6 +766,13 @@ export async function detailOf(app: App, actor: Actor, ticket: Ticket) {
     .orderBy(asc(ticketParticipants.addedAt));
   const requesterSide = staff ? false : await isRequesterSide(app.db, actor, ticket);
   const now = app.now();
+  // 바로 종료된 티켓의 resolvedAt에는 이전 해결 시각이나 DB 제약을 위한 시각이 남을 수 있다.
+  const lastStatusChange = events.findLast(({ event }) => event.isPublic && event.kind === "status_changed")?.event;
+  const closing = lastStatusChange?.detail as { from?: TicketStatus; to?: TicketStatus } | undefined;
+  const closedFromResolved = ticket.status === "closed" && closing?.from === "resolved" && closing.to === "closed";
+  const canSurvey = ticket.status === "closed" && ticket.closeReason === "confirmed" && ticket.requesterUserId === actor.userId;
+  const [satisfaction] = staff || canSurvey ? await app.db.select({ rating: ticketSatisfaction.rating, comment: ticketSatisfaction.comment })
+    .from(ticketSatisfaction).where(and(eq(ticketSatisfaction.ticketId, ticket.id), eq(ticketSatisfaction.reopenCount, ticket.reopenCount))) : [];
   const reopenWindowOpen =
     ticket.status === "closed" && !!ticket.closedAt && now.getTime() - ticket.closedAt.getTime() <= org.reopenRequestDays * 86_400_000;
   const nameFor = (name: string | null, role: string | null, userId: number | null) => {
@@ -804,14 +834,21 @@ export async function detailOf(app: App, actor: Actor, ticket: Ticket) {
     closeReason: ticket.closeReason,
     releasedVersion: ticket.releasedVersion,
     can: actionsFor(actor, ticket, { requesterSide, reopenWindowOpen }),
+    ...(canSurvey || staff ? { satisfaction: satisfaction ?? null } : {}),
     createdAt: iso(ticket.createdAt),
     updatedAt: iso(ticket.updatedAt),
   };
   if (!staff) {
+    const totals = await app.db
+      .select({ phase: timeEntries.phase, minutes: sql<number>`sum(${timeEntries.minutes})::int` })
+      .from(timeEntries)
+      .where(and(eq(timeEntries.ticketId, ticket.id), isNull(timeEntries.voidedAt)))
+      .groupBy(timeEntries.phase);
     return {
       ...base,
       closeReasonText: ticket.closeReason ? CLOSE_REASON_TEXT[ticket.closeReason] : null,
       times: { resolvedAt: iso(ticket.resolvedAt), closedAt: iso(ticket.closedAt) },
+      workSummary: summarizeWork(ticket, now, closedFromResolved, totals),
     };
   }
   // 담당자·관리자에게만 주는 칸. 고객용 응답에는 회신 이메일, 접수 경로, 분류, 내부 메모가 없다.
@@ -820,6 +857,8 @@ export async function detailOf(app: App, actor: Actor, ticket: Ticket) {
   const [project] = ticket.projectId ? await app.db.select().from(projects).where(eq(projects.id, ticket.projectId)) : [];
   const [cycle] = ticket.cycleId ? await app.db.select().from(cycles).where(eq(cycles.id, ticket.cycleId)) : [];
   const [task] = ticket.taskId ? await app.db.select().from(tasks).where(eq(tasks.id, ticket.taskId)) : [];
+  const childTasks = ticket.projectId ? await app.db.select({ id: tasks.publicId, title: tasks.title, status: tasks.status })
+    .from(tasks).where(eq(tasks.parentTicketId, ticket.id)).orderBy(asc(tasks.id)) : [];
   const drafts = await app.db
     .select({ draft: replyDrafts, authorName: users.name })
     .from(replyDrafts)
@@ -868,6 +907,8 @@ export async function detailOf(app: App, actor: Actor, ticket: Ticket) {
     project: project ? { id: project.publicId, name: project.name } : null,
     cycle: cycle ? { id: cycle.publicId, number: cycle.number, status: cycle.status } : null,
     task: task ? { id: task.publicId, title: task.title } : null,
+    childTasks,
+    estimatedMinutes: ticket.estimatedMinutes,
     times: {
       firstAssignedAt: iso(ticket.firstAssignedAt),
       startedAt: iso(ticket.startedAt),
@@ -880,6 +921,7 @@ export async function detailOf(app: App, actor: Actor, ticket: Ticket) {
       firstResponseSeconds: seconds(ticket.createdAt, ticket.firstResponseAt),
       resolutionSeconds: seconds(ticket.createdAt, ticket.resolvedAt),
     },
+    workSummary: summarizeWork(ticket, now, closedFromResolved, entries.filter(({ entry }) => !entry.voidedAt).map(({ entry }) => entry)),
     reopenCount: ticket.reopenCount,
     reopenRequestedAt: iso(ticket.reopenRequestedAt),
     drafts: drafts.map(({ draft, authorName }) => ({ id: draft.publicId, body: draft.body, author: { name: authorName }, viaToken: !!draft.apiTokenId, createdAt: iso(draft.createdAt) })),
@@ -887,6 +929,7 @@ export async function detailOf(app: App, actor: Actor, ticket: Ticket) {
       id: entry.publicId,
       workDate: entry.workDate,
       minutes: entry.minutes,
+      phase: entry.phase,
       note: entry.note,
       user: { id: userPublicId, name: userName },
       editable: !entry.voidedAt && (entry.userId === actor.userId || actor.role === "admin"),

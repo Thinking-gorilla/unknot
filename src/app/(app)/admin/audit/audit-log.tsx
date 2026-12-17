@@ -115,7 +115,7 @@ export function AuditLog() {
               <TableCell>{VIA[entry.via] ?? entry.via}</TableCell>
               <TableCell className="whitespace-nowrap">{ACTIONS[entry.action] ?? entry.action}</TableCell>
               <TableCell className="max-w-md break-all font-mono text-xs">
-                {show(entry.before) ? <div className="text-[#6f6f6f]">이전 {show(entry.before)}</div> : null}
+                {show(entry.before) ? <div className="text-(--cds-text-helper)">이전 {show(entry.before)}</div> : null}
                 {show(entry.after) ? <div>이후 {show(entry.after)}</div> : null}
               </TableCell>
               <TableCell>{entry.reason ?? ""}</TableCell>
@@ -123,7 +123,7 @@ export function AuditLog() {
           ))}
         </TableBody>
       </Table>
-      {loaded && items.length === 0 && !error ? <p className="border-b border-[#e0e0e0] bg-[#f4f4f4] px-4 py-8 text-center text-sm text-[#525252]">조건에 맞는 이력이 없습니다.</p> : null}
+      {loaded && items.length === 0 && !error ? <p className="border-b border-(--cds-border-subtle-00) bg-app-surface-muted px-4 py-8 text-center text-sm text-(--cds-text-secondary)">조건에 맞는 이력이 없습니다.</p> : null}
       {cursor ? (
         <div className="mt-4">
           <Button kind="tertiary" size="md" onClick={() => void load(cursor)}>

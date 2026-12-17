@@ -43,7 +43,7 @@ export function SlaPanel({ ticketId, version }: { ticketId: string; version: num
 
   return (
     <Panel title="SLA">
-      {error ? <p className="text-sm text-[#da1e28]">{error}</p> : null}
+      {error ? <p className="text-sm text-app-danger">{error}</p> : null}
       {!view && !error ? <InlineLoading description="읽는 중" /> : null}
       {view && !view.policy ? <p className="text-sm text-(--cds-text-secondary)">이 티켓에는 SLA 기한이 없습니다. 접수 때 맞는 고객 SLA 정책이 없었습니다.</p> : null}
       {view?.policy ? (
@@ -54,7 +54,7 @@ export function SlaPanel({ ticketId, version }: { ticketId: string; version: num
           </p>
           <ul className="flex flex-col gap-3">
             {view.deadlines.map((d) => (
-              <li key={d.kind} className="border-l-4 bg-white p-3 text-sm" style={{ borderColor: d.state === "breached" ? "#da1e28" : d.state === "warning" ? "#f1c21b" : d.state === "met" ? "#24a148" : "#c6c6c6" }}>
+              <li key={d.kind} className={`border-l-4 bg-app-surface p-3 text-sm ${d.state === "breached" ? "border-(--cds-support-error)" : d.state === "warning" ? "border-(--cds-support-warning)" : d.state === "met" ? "border-(--cds-support-success)" : "border-app-border"}`}>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold">{DEADLINE_KIND_NAMES[d.kind] ?? d.kind}</span>
                   <Tag size="sm" type={SLA_STATE_TAGS[d.state] ?? "gray"}>
@@ -69,7 +69,7 @@ export function SlaPanel({ ticketId, version }: { ticketId: string; version: num
                   </div>
                   <div>
                     <dt className="text-xs text-(--cds-text-secondary)">{d.state === "met" ? "충족" : d.state === "paused" ? "멈춘 시각" : "남은 업무시간"}</dt>
-                    <dd className={d.state === "breached" ? "font-semibold text-[#da1e28]" : undefined}>
+                    <dd className={d.state === "breached" ? "font-semibold text-app-danger" : undefined}>
                       {d.state === "met" ? dateTimeIn(d.metAt, view.timezone) : d.state === "breached" ? "기한 지남" : d.state === "paused" ? dateTimeIn(d.pausedAt, view.timezone) : businessMinutesText(d.remainingMinutes)}
                     </dd>
                   </div>

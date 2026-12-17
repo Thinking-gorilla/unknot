@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans, IBM_Plex_Sans_KR } from "next/font/google";
+import { cookies } from "next/headers";
+import { AppearanceProvider } from "@/components/appearance-settings";
+import { APPEARANCE_COOKIE, parseAppearance } from "@/lib/appearance";
 import "./carbon.scss";
 import "./globals.css";
 
@@ -15,10 +18,11 @@ export const metadata: Metadata = {
 // 화면마다 nonce 가 있는 CSP 를 쓰므로(src/proxy.ts) 모든 화면을 요청할 때 그린다.
 export const dynamic = "force-dynamic";
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const appearance = parseAppearance((await cookies()).get(APPEARANCE_COOKIE)?.value);
   return (
-    <html lang="ko" className={`${plex.variable} ${plexKr.variable} ${plexMono.variable}`}>
-      <body>{children}</body>
+    <html lang="ko" data-appearance={appearance} className={`${plex.variable} ${plexKr.variable} ${plexMono.variable}`}>
+      <body><AppearanceProvider initialAppearance={appearance}>{children}</AppearanceProvider></body>
     </html>
   );
 }

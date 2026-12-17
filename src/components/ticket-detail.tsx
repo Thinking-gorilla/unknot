@@ -156,13 +156,13 @@ const PURPOSE_NAMES: Record<string, string> = {
 
 /** 대화. 담당자 화면에서는 내부 메모를 노란 바탕과 표시로 공개 답변과 구분한다. */
 export function Conversation({ messages, staff }: { messages: Message[]; staff: boolean }) {
-  if (!messages.length) return <p className="bg-[#f4f4f4] px-4 py-6 text-center text-sm text-(--cds-text-secondary)">아직 주고받은 글이 없습니다.</p>;
+  if (!messages.length) return <p className="bg-app-surface-muted px-4 py-6 text-center text-sm text-(--cds-text-secondary)">아직 주고받은 글이 없습니다.</p>;
   return (
     <ol className="space-y-3">
       {messages.map((message) => {
         const internal = message.visibility === "internal";
         return (
-          <li key={message.id} className={`border-l-4 p-4 ${internal ? "border-[#f1c21b] bg-[#fcf4d6]" : message.author?.isMe ? "border-[#0f62fe] bg-[#edf5ff]" : "border-[#c6c6c6] bg-[#f4f4f4]"}`}>
+          <li key={message.id} id={`message-${message.id}`} className={`scroll-mt-16 border-l-4 p-4 ${internal ? "border-(--cds-support-warning) bg-app-note-tint" : message.author?.isMe ? "border-(--cds-link-primary) bg-app-info-tint" : "border-app-border bg-app-surface-muted"}`}>
             <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
               <span className="font-semibold">{message.author ? `${message.author.name}${message.author.isMe ? " (나)" : ""}` : "unknot"}</span>
               {staff ? (
@@ -309,7 +309,7 @@ function eventText(event: TimelineEvent, staff: boolean) {
 
 export function Timeline({ events, staff }: { events: TimelineEvent[]; staff: boolean }) {
   return (
-    <ol className="border-l border-[#c6c6c6] pl-4 text-sm">
+    <ol className="border-l border-app-border pl-4 text-sm">
       {events.map((event, index) => {
         const extra = eventText(event, staff);
         return (
@@ -331,7 +331,7 @@ export function Timeline({ events, staff }: { events: TimelineEvent[]; staff: bo
 
 export function Panel({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
   return (
-    <section className="bg-[#f4f4f4] p-4">
+    <section className="bg-app-surface-muted p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">{title}</h2>
         {actions}
@@ -453,10 +453,10 @@ export function Participants({ ticket, staff, onChange }: { ticket: BaseDetail; 
               if (e.target.value.trim().length < 2) setCandidates(null);
             }}
           />
-          {searchError ? <p className="mt-1 text-xs text-[#da1e28]">{searchError}</p> : null}
+          {searchError ? <p className="mt-1 text-xs text-app-danger">{searchError}</p> : null}
           {term.length >= 2 && candidates ? (
             candidates.length ? (
-              <ul className="mt-1 bg-white text-sm">
+              <ul className="mt-1 bg-app-surface text-sm">
                 {candidates.map((person) => (
                   <li key={person.id} className="flex items-center justify-between gap-2 border-b border-(--cds-border-subtle-00) px-2 py-1">
                     <span className="min-w-0 break-words">
@@ -578,7 +578,7 @@ export function Composer(props: {
 
   const choices = (props.people ?? []).filter((person) => !mentions.some((m) => m.id === person.id));
   return (
-    <div className={`border p-4 ${internal ? "border-[#f1c21b] bg-[#fcf4d6]" : "border-[#c6c6c6] bg-white"}`}>
+    <div className={`border p-4 ${internal ? "border-(--cds-support-warning) bg-app-note-tint" : "border-app-border bg-app-surface"}`}>
       <Stack gap={4}>
         {props.notice}
         {modes.length > 1 ? (
@@ -597,7 +597,7 @@ export function Composer(props: {
           </ContentSwitcher>
         ) : null}
         {modes.length > 1 ? (
-          <p className="text-sm text-[#393939]">
+          <p className="text-sm text-app-emphasis">
             {internal ? "직원에게만 보입니다. 요청자와 참여자에게는 보이지 않고 알림도 가지 않습니다." : "요청자와 참여자에게 보이고 메일로 알립니다. 첨부도 함께 공개됩니다."}
           </p>
         ) : null}

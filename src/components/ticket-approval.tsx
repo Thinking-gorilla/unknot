@@ -103,7 +103,7 @@ export function ApprovalSection({ ticketId, version, staff, onChanged }: { ticke
   const blocked = approval.state === "pending" || approval.state === "rejected";
   return (
     <section
-      className={`mt-4 border-l-4 p-4 ${approval.state === "rejected" ? "border-[#da1e28] bg-[#fff1f1]" : approval.state === "pending" ? "border-[#8a3ffc] bg-[#f6f2ff]" : "border-[#24a148] bg-[#defbe6]"}`}
+      className={`mt-4 border-l-4 p-4 ${approval.state === "rejected" ? "border-(--cds-support-error) bg-app-danger-tint" : approval.state === "pending" ? "border-app-pending-border bg-app-pending-tint" : "border-(--cds-support-success) bg-app-success-tint"}`}
       aria-labelledby="approval-heading"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -147,7 +147,7 @@ export function ApprovalSection({ ticketId, version, staff, onChanged }: { ticke
       ) : null}
       {approval.canRequest ? (
         <form
-          className="mt-4 border-t border-[#c6c6c6] pt-3"
+          className="mt-4 border-t border-app-border pt-3"
           onSubmit={(event) => {
             event.preventDefault();
             if (summary.trim()) void request();
@@ -161,7 +161,7 @@ export function ApprovalSection({ ticketId, version, staff, onChanged }: { ticke
       ) : null}
       {approval.requests.length > 1 ? (
         <details className="mt-3 text-sm">
-          <summary className="cursor-pointer text-[#0f62fe]">이전 요청 {approval.requests.length - 1}건</summary>
+          <summary className="cursor-pointer text-(--cds-link-primary)">이전 요청 {approval.requests.length - 1}건</summary>
           <ul className="mt-2">
             {approval.requests.slice(1).map((r) => (
               <li key={r.id} className="border-b border-(--cds-border-subtle-00) py-1.5">

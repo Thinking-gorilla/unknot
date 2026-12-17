@@ -83,7 +83,7 @@ export function DirectInbox({ selected }: { selected?: string }) {
             {page?.items.map((item) => (
               <li key={item.id}>
                 <Link href={`/ops/dm?conversation=${item.id}`} aria-current={item.id === selected ? "page" : undefined} scroll={false}
-                  className={`flex items-center gap-2 border-l-2 px-4 py-3 text-sm hover:bg-[#edf5ff] ${item.id === selected ? "border-(--cds-border-interactive) bg-[#edf5ff] font-semibold" : "border-transparent"}`}>
+                  className={`flex items-center gap-2 border-l-2 px-4 py-3 text-sm hover:bg-app-info-tint ${item.id === selected ? "border-(--cds-border-interactive) bg-app-info-tint font-semibold" : "border-transparent"}`}>
                   <Chat size={18} aria-hidden className="shrink-0 text-(--cds-text-secondary)" />
                   <span className="min-w-0 flex-1 truncate">{titleOf(item.people)}</span>
                   {item.unreadCount > 0 && <span aria-label={`읽지 않은 메시지 ${item.unreadCount}개`} className="rounded-full bg-[#0043ce] px-2 py-0.5 text-xs text-white">{item.unreadCount}</span>}
@@ -96,7 +96,7 @@ export function DirectInbox({ selected }: { selected?: string }) {
         {selected ? <ConversationPanel key={selected} id={selected} onChanged={refresh} /> : (
           <section className="flex min-h-64 items-center justify-center border border-(--cds-border-subtle-00) bg-(--cds-background) p-6 text-center">
             <div className="grid justify-items-center gap-3">
-              <Chat size={32} className="text-[#0f62fe]" aria-hidden />
+              <Chat size={32} className="text-(--cds-link-primary)" aria-hidden />
               <h2 className="text-lg font-semibold">대화를 선택하세요</h2>
               <p className="text-sm text-(--cds-text-secondary)">목록에서 이어서 보거나 새 대화를 만듭니다.</p>
             </div>

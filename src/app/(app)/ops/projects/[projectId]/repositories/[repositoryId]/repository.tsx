@@ -101,9 +101,9 @@ export function RepositoryPage({ projectId, repositoryId, initialTab = "transfer
           </a>
         </div>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-[#525252]">담당자</dt>
+          <dt className="text-(--cds-text-secondary)">담당자</dt>
           <dd>{link.owners.map((o) => o.name).join(", ") || "—"}</dd>
-          <dt className="text-[#525252]">마지막 운영 배포</dt>
+          <dt className="text-(--cds-text-secondary)">마지막 운영 배포</dt>
           <dd>
             <LastProduction record={link.lastProduction} />
           </dd>
@@ -154,14 +154,14 @@ function RepoTabs({
   const panels = [transfers, issues, releases, deployments, settings];
   return (
     <div className="mt-6">
-      <div role="tablist" aria-label="저장소 보기" className="flex overflow-x-auto border-b border-[#e0e0e0]">
+      <div role="tablist" aria-label="저장소 보기" className="flex overflow-x-auto border-b border-(--cds-border-subtle-00)">
         {labels.map((text, index) => (
           <button
             key={TABS[index]}
             type="button"
             role="tab"
             aria-selected={tab === index}
-            className={`shrink-0 border-b-2 px-4 py-2 text-sm ${tab === index ? "border-[#0f62fe] font-semibold text-[#161616]" : "border-transparent text-[#525252] hover:text-[#161616]"}`}
+            className={`shrink-0 border-b-2 px-4 py-2 text-sm ${tab === index ? "border-(--cds-link-primary) font-semibold text-(--cds-text-primary)" : "border-transparent text-(--cds-text-secondary) hover:text-(--cds-text-primary)"}`}
             onClick={() => setTab(index)}
           >
             {text}
@@ -237,7 +237,7 @@ function Transfers({ projectId, repositoryId }: { projectId: string; repositoryI
       {!page ? (
         error ? null : <SkeletonText paragraph lineCount={4} />
       ) : page.items.length === 0 ? (
-        <p className="bg-[#f4f4f4] px-4 py-6 text-center text-sm text-[#525252]">이 저장소로 이관한 티켓이 없습니다. 티켓 상세의 GitHub 개발 이관에서 이 저장소를 고르면 여기에 나타납니다.</p>
+        <p className="bg-app-surface-muted px-4 py-6 text-center text-sm text-(--cds-text-secondary)">이 저장소로 이관한 티켓이 없습니다. 티켓 상세의 GitHub 개발 이관에서 이 저장소를 고르면 여기에 나타납니다.</p>
       ) : (
         <>
           <div className="overflow-x-auto">
@@ -326,7 +326,7 @@ function TaskIssues({ projectId, repositoryId }: { projectId: string; repository
       {!page ? (
         error ? null : <SkeletonText paragraph lineCount={4} />
       ) : page.items.length === 0 ? (
-        <p className="bg-[#f4f4f4] px-4 py-6 text-center text-sm text-[#525252]">이 저장소 이슈에 연결된 작업이 없습니다. 작업 창에서 이 저장소를 골라 이슈를 만들거나, 설정 탭에서 이슈 가져오기를 켜세요.</p>
+        <p className="bg-app-surface-muted px-4 py-6 text-center text-sm text-(--cds-text-secondary)">이 저장소 이슈에 연결된 작업이 없습니다. 작업 창에서 이 저장소를 골라 이슈를 만들거나, 설정 탭에서 이슈 가져오기를 켜세요.</p>
       ) : (
         <>
           <div className="overflow-x-auto">
@@ -348,7 +348,7 @@ function TaskIssues({ projectId, repositoryId }: { projectId: string; repository
                       <Link className="cds--link break-words" href={`/ops/projects/${projectId}?task=${task.id}`}>
                         {task.title}
                       </Link>
-                      {task.cycleId ? null : <span className="ml-2 text-xs text-[#6f6f6f]">백로그</span>}
+                      {task.cycleId ? null : <span className="ml-2 text-xs text-(--cds-text-helper)">백로그</span>}
                     </TableCell>
                     <TableCell>{TASK_STATUS_NAMES[task.status] ?? task.status}</TableCell>
                     <TableCell>{task.assignee?.name ?? "—"}</TableCell>
@@ -356,7 +356,7 @@ function TaskIssues({ projectId, repositoryId }: { projectId: string; repository
                       <Tag size="sm" type={TASK_ISSUE_STATUS_TAGS[issue.status] ?? "gray"}>
                         {TASK_ISSUE_STATUS_NAMES[issue.status] ?? issue.status}
                       </Tag>
-                      {issue.syncPausedReason ? <span className="ml-1 text-xs text-[#a2191f]">동기화 멈춤</span> : null}
+                      {issue.syncPausedReason ? <span className="ml-1 text-xs text-app-danger-emphasis">동기화 멈춤</span> : null}
                     </TableCell>
                     <TableCell>
                       {issue.issueNumber ? (
@@ -366,7 +366,7 @@ function TaskIssues({ projectId, repositoryId }: { projectId: string; repository
                       ) : (
                         "—"
                       )}
-                      {issue.issueState ? <span className="ml-1 text-xs text-[#525252]">{ISSUE_STATE_NAMES[issue.issueState] ?? issue.issueState}</span> : null}
+                      {issue.issueState ? <span className="ml-1 text-xs text-(--cds-text-secondary)">{ISSUE_STATE_NAMES[issue.issueState] ?? issue.issueState}</span> : null}
                     </TableCell>
                     <TableCell className="text-xs">{TASK_ISSUE_ORIGIN_NAMES[issue.origin] ?? issue.origin}</TableCell>
                   </TableRow>

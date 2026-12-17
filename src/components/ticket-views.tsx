@@ -330,7 +330,7 @@ function ViewEditor({
                   ))}
                 </div>
               )}
-              {unsaved.length ? <p className="mt-2 text-xs text-[#8a3800]">접수일·해결일 조건은 날마다 달라 저장하지 않습니다.</p> : null}
+              {unsaved.length ? <p className="mt-2 text-xs text-app-warning">접수일·해결일 조건은 날마다 달라 저장하지 않습니다.</p> : null}
               <p className="mt-2 text-xs text-(--cds-text-secondary)">보기를 열 때마다 그 사람의 권한으로 목록을 다시 계산합니다.</p>
             </div>
           </>
@@ -383,7 +383,7 @@ export function BulkTeamModal({ tickets, teams, onClose }: { tickets: BulkTicket
                       <Tag size="sm" type={RESULT_TAGS[row.status]}>
                         {BULK_RESULT_NAMES[row.status] ?? row.status}
                       </Tag>
-                      {row.error ? <span className="block text-xs text-[#da1e28]">{BULK_ERROR_NAMES[row.error.code] ?? row.error.code}</span> : null}
+                      {row.error ? <span className="block text-xs text-app-danger">{BULK_ERROR_NAMES[row.error.code] ?? row.error.code}</span> : null}
                     </TableCell>
                   </TableRow>
                 );

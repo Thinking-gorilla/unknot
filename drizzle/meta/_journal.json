@@ -190,6 +190,27 @@
       "when": 1797310674821,
       "tag": "0026_direct_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797473869735,
+      "tag": "0027_project_deployment_refs",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797475283209,
+      "tag": "0028_ticket_work_phase",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797482776554,
+      "tag": "0029_project_workspace",
+      "breakpoints": true
     }
   ]
 }

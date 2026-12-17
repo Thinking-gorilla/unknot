@@ -34,7 +34,7 @@ export const MAX_OWNERS = 10;
 
 /** 저장소 카드에 쓰는 마지막 운영 배포 한 줄. */
 export function LastProduction({ record }: { record: DeploymentRecord | null }) {
-  if (!record) return <span className="text-[#6f6f6f]">운영 배포 기록 없음</span>;
+  if (!record) return <span className="text-(--cds-text-helper)">운영 배포 기록 없음</span>;
   const failed = record.result !== "success";
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
@@ -64,7 +64,7 @@ export function RepositorySection({ projectId, links, members, canManage, run }:
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold">GitHub 저장소</h2>
-          <p className="text-xs text-[#525252]">FE·BE·앱처럼 소스가 나뉘어 있으면 저장소를 여러 개 연결합니다. 저장소마다 담당자를 정하면 그 저장소의 운영 배포·롤백과 이관 실패를 알려 줍니다.</p>
+          <p className="text-xs text-(--cds-text-secondary)">FE·BE·앱처럼 소스가 나뉘어 있으면 저장소를 여러 개 연결합니다. 저장소마다 담당자를 정하면 그 저장소의 운영 배포·롤백과 이관 실패를 알려 줍니다.</p>
         </div>
         {canManage ? (
           <Button size="md" kind="tertiary" disabled={links.length >= MAX_LINKS} onClick={() => setDialog({ kind: "add" })}>
@@ -73,17 +73,17 @@ export function RepositorySection({ projectId, links, members, canManage, run }:
         ) : null}
       </div>
       {links.length === 0 ? (
-        <p className="bg-[#f4f4f4] px-4 py-6 text-center text-sm text-[#525252]">
+        <p className="bg-app-surface-muted px-4 py-6 text-center text-sm text-(--cds-text-secondary)">
           연결한 저장소가 없습니다. {canManage ? "저장소를 추가하면 티켓을 GitHub 이슈로 이관하고 배포 기록을 받을 수 있습니다." : "프로젝트 담당자가 저장소를 연결할 수 있습니다."}
         </p>
       ) : (
         <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {links.map((link) => (
-            <li key={link.repository.id} className="relative border border-[#e0e0e0] bg-white p-4">
+            <li key={link.repository.id} className="relative border border-(--cds-border-subtle-00) bg-app-surface p-4">
               <div className="flex items-start justify-between gap-2">
                 <Link className="min-w-0 flex-1 no-underline" href={`/ops/projects/${projectId}/repositories/${link.repository.id}`}>
                   <span className="flex flex-wrap items-center gap-2">
-                    <span className="text-base font-semibold text-[#161616]">{link.label}</span>
+                    <span className="text-base font-semibold text-(--cds-text-primary)">{link.label}</span>
                     {link.isDefault ? (
                       <Tag size="sm" type="blue">
                         기본
@@ -95,7 +95,7 @@ export function RepositorySection({ projectId, links, members, canManage, run }:
                       </Tag>
                     )}
                   </span>
-                  <span className="mt-0.5 block break-all font-mono text-xs text-[#525252]">{link.repository.fullName}</span>
+                  <span className="mt-0.5 block break-all font-mono text-xs text-(--cds-text-secondary)">{link.repository.fullName}</span>
                 </Link>
                 {link.can.includes("edit") ? (
                   <OverflowMenu size="sm" flipped aria-label={`${link.label} 메뉴`}>
@@ -106,19 +106,19 @@ export function RepositorySection({ projectId, links, members, canManage, run }:
                 ) : null}
               </div>
               <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                <dt className="text-[#525252]">담당자</dt>
+                <dt className="text-(--cds-text-secondary)">담당자</dt>
                 <dd className="text-right">{link.owners.map((o) => o.name).join(", ") || "—"}</dd>
-                <dt className="text-[#525252]">진행 중 이관</dt>
+                <dt className="text-(--cds-text-secondary)">진행 중 이관</dt>
                 <dd className="text-right">{link.counts.pendingTransfers}건</dd>
-                <dt className="text-[#525252]">열린 작업 이슈</dt>
+                <dt className="text-(--cds-text-secondary)">열린 작업 이슈</dt>
                 <dd className="text-right">{link.counts.openTaskIssues}건</dd>
-                <dt className="text-[#525252]">CI 실패</dt>
-                <dd className={`text-right ${link.counts.checkFailures ? "text-[#a2191f]" : ""}`}>{link.counts.checkFailures}건</dd>
+                <dt className="text-(--cds-text-secondary)">CI 실패</dt>
+                <dd className={`text-right ${link.counts.checkFailures ? "text-app-danger-emphasis" : ""}`}>{link.counts.checkFailures}건</dd>
               </dl>
-              <p className="mt-2 border-t border-[#e0e0e0] pt-2 text-xs">
+              <p className="mt-2 border-t border-(--cds-border-subtle-00) pt-2 text-xs">
                 <LastProduction record={link.lastProduction} />
               </p>
-              {link.usable ? null : <p className="mt-1 text-xs text-[#a2191f]">지금 쓸 수 없습니다(사용 허용 해제, 접근 끊김, 설치 중지). 관리자가 GitHub 설정을 확인해야 합니다.</p>}
+              {link.usable ? null : <p className="mt-1 text-xs text-app-danger-emphasis">지금 쓸 수 없습니다(사용 허용 해제, 접근 끊김, 설치 중지). 관리자가 GitHub 설정을 확인해야 합니다.</p>}
             </li>
           ))}
         </ul>
@@ -135,7 +135,7 @@ function OwnerPicker({ members, value, onChange }: { members: Member[]; value: s
   return (
     <fieldset>
       <legend className="cds--label">저장소 담당자 (여러 명, 최대 {MAX_OWNERS}명)</legend>
-      {members.length === 0 ? <p className="text-xs text-[#6f6f6f]">프로젝트 구성원이 없습니다.</p> : null}
+      {members.length === 0 ? <p className="text-xs text-(--cds-text-helper)">프로젝트 구성원이 없습니다.</p> : null}
       <div className="grid grid-cols-2 gap-x-4">
         {members.map((member) => (
           <Checkbox
@@ -148,7 +148,7 @@ function OwnerPicker({ members, value, onChange }: { members: Member[]; value: s
           />
         ))}
       </div>
-      <p className="mt-1 text-xs text-[#6f6f6f]">프로젝트 구성원만 고를 수 있습니다. 구성원에서 빠지면 담당도 자동으로 풀립니다.</p>
+      <p className="mt-1 text-xs text-(--cds-text-helper)">프로젝트 구성원만 고를 수 있습니다. 구성원에서 빠지면 담당도 자동으로 풀립니다.</p>
     </fieldset>
   );
 }
@@ -249,7 +249,7 @@ function ConnectModal({ projectId, links, members, onClose, run }: { projectId: 
           disabled={links.length === 0}
           onToggle={setIsDefault}
         />
-        <p className="-mt-3 text-xs text-[#6f6f6f]">{links.length === 0 ? "첫 저장소는 기본 저장소가 됩니다." : "새 이관·작업 이슈를 만들 때 먼저 골라지는 저장소입니다."}</p>
+        <p className="-mt-3 text-xs text-(--cds-text-helper)">{links.length === 0 ? "첫 저장소는 기본 저장소가 됩니다." : "새 이관·작업 이슈를 만들 때 먼저 골라지는 저장소입니다."}</p>
       </Stack>
     </Modal>
   );

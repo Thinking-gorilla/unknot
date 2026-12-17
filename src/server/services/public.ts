@@ -22,7 +22,7 @@ import {
   requestHashOf,
   ticketFieldShape,
   ticketNumber,
-  TICKET_TYPES,
+
 } from "./tickets";
 
 const { type, ...restFields } = ticketFieldShape;
@@ -59,7 +59,7 @@ export async function getPublicForm(app: App, slug: string) {
     ...(await (async () => {
       const allowed = await publicTypes(app.db, form.organizationId);
       const types = form.fixedType ? allowed.types.filter((t) => t === form.fixedType) : allowed.types;
-      return { types, requiredFields: Object.fromEntries(types.map((t) => [t, allowed.requiredFields[t]])) };
+      return { types, requiredFields: Object.fromEntries(types.map((t) => [t, allowed.requiredFields[t]])), allowedFields: Object.fromEntries(types.map((t) => [t, allowed.allowedFields[t]])), conditionalFields: Object.fromEntries(types.map((t) => [t, allowed.conditionalFields[t]])) };
     })()),
     subtypes: await activeSubtypes(app.db, form.organizationId),
     limits: LIMITS_VIEW,
@@ -145,8 +145,12 @@ export async function resolveWidget(app: App, key: string, origin: string | null
 
 export async function getWidgetConfig(app: App, key: string, origin: string | null) {
   const { widget, form } = await resolveWidget(app, key, origin);
+  const rules = await publicTypes(app.db, widget.organizationId);
+  const types = form.fixedType ? rules.types.filter((type) => type === form.fixedType) : rules.types;
   return {
-    types: form.fixedType ? [form.fixedType] : [...TICKET_TYPES],
+    types,
+    requiredFields: Object.fromEntries(types.map((t) => [t, rules.requiredFields[t]])),
+    conditionalFields: Object.fromEntries(types.map((t) => [t, rules.conditionalFields[t]])),
     subtypes: await activeSubtypes(app.db, widget.organizationId),
     botSiteKey: app.botCheck.siteKey,
     version: widget.version,

@@ -20,6 +20,7 @@ import { GET as queueSummary } from "@/app/api/v1/queue-summary/route";
 import { GET as getTask, PATCH as patchTask } from "@/app/api/v1/tasks/[taskId]/route";
 import { POST as createDraft } from "@/app/api/v1/tickets/[ticketId]/drafts/route";
 import { POST as addMessage } from "@/app/api/v1/tickets/[ticketId]/messages/route";
+import { POST as recordDisposition } from "@/app/api/v1/tickets/[ticketId]/no-deploy-dispositions/route";
 import { GET as candidates } from "@/app/api/v1/tickets/[ticketId]/participant-candidates/route";
 import { POST as addParticipant } from "@/app/api/v1/tickets/[ticketId]/participants/route";
 import { DELETE as removeParticipant } from "@/app/api/v1/tickets/[ticketId]/participants/[userId]/route";
@@ -27,6 +28,7 @@ import { GET as getTicket, PATCH as patchTicket } from "@/app/api/v1/tickets/[ti
 import { POST as logTime } from "@/app/api/v1/tickets/[ticketId]/time-entries/route";
 import { POST as transition } from "@/app/api/v1/tickets/[ticketId]/transitions/route";
 import { GET as listTickets, POST as createTicket } from "@/app/api/v1/tickets/route";
+import { PATCH as patchTime } from "@/app/api/v1/time-entries/[entryId]/route";
 import { POST as voidTime } from "@/app/api/v1/time-entries/[entryId]/void/route";
 import { apiTokens, customers, mailDeliveries, notifications, organizations, tickets, users, type TokenScope } from "@/server/db/schema";
 import { OPERATIONS } from "@/server/openapi/registry";
@@ -217,16 +219,22 @@ describe("답변·메모와 상태 전이", () => {
     expect(resolved.body.status).toBe("resolved");
     const customer = await detail(custA1, id);
     expect(customer.body.can).toEqual(expect.arrayContaining(["confirm", "reopen"]));
+    expect(customer.body.workSummary).toMatchObject({ through: "resolved" });
     const fromStaff = customer.body.messages.find((m: { purpose: string }) => m.purpose === "resolution");
     expect(fromStaff.author.name).toBe("지원팀");
     expect((await move(custA1, id, { action: "reopen", expectedVersion: resolved.body.version })).status).toBe(422);
+    t.advance(60_000);
     const reopened = await move(custA1, id, { action: "reopen", expectedVersion: resolved.body.version, message: "아직 안 됩니다." });
     expect(reopened.body.status).toBe("in_progress");
+    expect(reopened.body.workSummary.through).toBe("now");
+    expect(reopened.body.workSummary.elapsedSeconds).toBeGreaterThan(customer.body.workSummary.elapsedSeconds);
     v = (await detail(agentA, id)).body.version;
     expect((await detail(agentA, id)).body.reopenCount).toBe(1);
     const again = await move(agentA, id, { action: "resolve", expectedVersion: v, message: "다시 고쳤습니다." });
+    t.advance(60_000);
     const closed = await move(custA1, id, { action: "confirm", expectedVersion: again.body.version });
     expect(closed.body.status).toBe("closed");
+    expect(closed.body.workSummary).toEqual(again.body.workSummary);
     expect(closed.body.closeReasonText).toBe("요청자 확인");
     expect((await move(custA1, id, { action: "confirm", expectedVersion: closed.body.version })).body.error.code).toBe("INVALID_TRANSITION");
   });
@@ -321,6 +329,35 @@ describe("토큰: 초안·메모·투입시간 (계약 문서와 대조)", () =>
     expect(after.body.timeEntries.find((e: { id: string }) => e.id === first.body.id).voidedAt).not.toBeNull();
   });
 
+  it("공개 투입 내역은 유효한 기록만 단계별로 합산하고 작업자·메모를 숨긴다", async () => {
+    const ticket = await newTicket(custA1, "단계별 투입시간 시험");
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(t.app.now());
+    const params = { ticketId: ticket.id };
+    const log = (minutes: number, phase?: string) =>
+      agentA.call(logTime, "POST", "/x", { params, body: { workDate: today, minutes, phase, note: "고객 비공개 작업 메모" } });
+    expect((await log(30, "invalid-phase")).status).toBe(422);
+    const first = await log(30, "analysis");
+    const second = await log(45, "analysis");
+    const verification = await log(60, "verification");
+    const legacy = await log(45);
+    const canceled = await log(15, "verification");
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(verification.status).toBe(201);
+    expect(legacy.body.phase).toBeNull();
+    expect((await agentA.call(voidTime, "POST", "/x", { params: { entryId: canceled.body.id } })).status).toBe(200);
+    const patched = await agentA.call(patchTime, "PATCH", "/x", { params: { entryId: verification.body.id }, body: { phase: "deployment" } });
+    expect(patched.body.phase).toBe("deployment");
+    const customerView = documented("getTicket", await detail(customerApi, ticket.id));
+    expect(customerView.body.workSummary).toMatchObject({
+      totalMinutes: 180,
+      byPhase: [{ phase: "analysis", minutes: 75 }, { phase: "deployment", minutes: 60 }, { phase: null, minutes: 45 }],
+    });
+    expect(customerView.body).not.toHaveProperty("timeEntries");
+    expect(JSON.stringify(customerView.body)).not.toContain("고객 비공개 작업 메모");
+    expect((await detail(custB, ticket.id)).status).toBe(404);
+  });
+
   it("담당자 목록 거르기와 운영 현황의 숫자가 같다", async () => {
     await t.db.update(tickets).set({ assigneeUserId: null }).where(eq(tickets.title, "참여자 시험"));
     const summary = documented("getQueueSummary", await staffApi.call(queueSummary, "GET", "/x"));
@@ -336,6 +373,25 @@ describe("토큰: 초안·메모·투입시간 (계약 문서와 대조)", () =>
     expect(mine.body.items.map((i: { id: string }) => i.id)).toEqual([id]);
     expect((await custA1.call(listTickets, "GET", "/api/v1/tickets?assignee=me")).status).toBe(403);
     expect((await custA1.call(queueSummary, "GET", "/x")).status).toBe(403);
+  });
+});
+
+describe("티켓 처리 및 투입 내역", () => {
+  it("해결 없이 종료되면 종료까지의 경과 시간을 보여 준다", async () => {
+    const ticket = await newTicket(custA1, "직접 종료 처리 내역");
+    expect(ticket.workSummary).toMatchObject({ totalMinutes: 0, byPhase: [], through: "now" });
+    t.advance(120_000);
+    const disposition = await agentA.call(recordDisposition, "POST", "/x", {
+      params: { ticketId: ticket.id },
+      body: { expectedVersion: ticket.version, reason: "withdrawn", evidence: "요청자의 철회 확인", customerMessage: "요청을 철회했습니다." },
+    });
+    expect(disposition.status).toBe(200);
+    const closed = await detail(custA1, ticket.id);
+    expect(closed.body.status).toBe("closed");
+    expect(closed.body.workSummary.through).toBe("closed");
+    expect(closed.body.workSummary.elapsedSeconds).toBeGreaterThanOrEqual(120);
+    t.advance(60_000);
+    expect((await detail(custA1, ticket.id)).body.workSummary).toEqual(closed.body.workSummary);
   });
 });
 

@@ -99,7 +99,7 @@ export function Projects() {
                 <Link className="cds--link" href={`/ops/projects/${project.id}`}>
                   {project.name}
                 </Link>
-                {project.goal ? <div className="text-xs text-[#6f6f6f]">{project.goal}</div> : null}
+                {project.goal ? <div className="text-xs text-(--cds-text-helper)">{project.goal}</div> : null}
               </TableCell>
               <TableCell>{project.owner?.name ?? "—"}</TableCell>
               <TableCell>{project.currentCycle ? `주기 ${project.currentCycle.number} · ${STAGE_NAMES[project.currentCycle.stage]}` : "—"}</TableCell>
@@ -120,7 +120,7 @@ export function Projects() {
         </TableBody>
       </Table>
       {items && items.length === 0 ? (
-        <p className="border-b border-[#e0e0e0] bg-[#f4f4f4] px-4 py-8 text-center text-sm text-[#525252]">
+        <p className="border-b border-(--cds-border-subtle-00) bg-app-surface-muted px-4 py-8 text-center text-sm text-(--cds-text-secondary)">
           {active === "true" ? "활성 프로젝트가 없습니다. 새 프로젝트를 등록하세요." : "프로젝트가 없습니다."}
         </p>
       ) : null}

@@ -953,11 +953,14 @@ M1의 `scope`, `status`, `channel`, `query`, `limit`, `cursor`에 더한다. 아
 | `can`: 지금 할 수 있는 동작 목록(`reply`, `note`, `confirm`, `reopen`, `start`, …) | ● | ● |
 | `classification`: `{ urgency, impact, priority }`, `team`, `assignee` | | ● |
 | `times`: `{ firstAssignedAt, startedAt, firstResponseAt, resolvedAt, closedAt, waitingSeconds, waitingSince, timeSpentMinutes, firstResponseSeconds, resolutionSeconds }` | `resolvedAt`, `closedAt`만 | ● |
+| `workSummary`: `{ totalMinutes, byPhase: [{ phase, minutes }], elapsedSeconds, through }` | ● | ● |
 | `closeReason`, `reopenCount`, `reopenRequestedAt` | `closeReason`(고객용 문구) | ● |
 | `project`, `cycle`, `task` | | ● |
 | `drafts`(대기 중), `timeEntries` | | ● |
 
 M1의 `timeline`은 이력(`ticket_events`)이고 고객 쪽에는 공개 이력만 준다.
+
+`workSummary`는 취소하지 않은 투입시간만 합산한다. 단계가 없는 기록은 `phase: null`로 합산한다. `elapsedSeconds`는 최초 접수부터 현재(`through: now`), 해결(`resolved`) 또는 해결 없이 종료된 시각(`closed`)까지의 초다. 다시 열면 현재까지의 경과 시간을 계산한다.
 
 ### 13.3 분류·배정·연결 `PATCH /tickets/{ticketId}`
 
@@ -1015,9 +1018,11 @@ M1의 `timeline`은 이력(`ticket_events`)이고 고객 쪽에는 공개 이력
 | `POST /tickets/{id}/drafts` | 직원 토큰 `notes:write`(MCP `draft_public_reply`), 직원 세션 | `body`, 머리글 `Idempotency-Key` | 201 · `{ id, body, status, createdAt }`. 담당자에게 알린다 |
 | `POST /drafts/{id}/approve` | 관리자, 범위 안의 담당자(세션만) | `body`(고칠 때만) | 200 · 상세. 공개 답변이 되고 초안을 승인으로 바꾼다 |
 | `POST /drafts/{id}/discard` | 같음 | — | 200 · 상세 |
-| `POST /tickets/{id}/time-entries` | 관리자, 범위 안의 담당자. 토큰 `tickets:write` | `workDate`, `minutes`, `note` | 201 · `{ id, workDate, minutes, note, user, createdAt }`, 합계를 다시 계산한다 |
-| `PATCH /time-entries/{id}` | 기록한 본인, 관리자 | `workDate`, `minutes`, `note` | 200 |
+| `POST /tickets/{id}/time-entries` | 관리자, 범위 안의 담당자. 토큰 `tickets:write` | `workDate`, `minutes`, `note`, `phase`(선택) | 201 · `{ id, workDate, minutes, phase, note, user, voidedAt, createdAt }`, 합계를 다시 계산한다 |
+| `PATCH /time-entries/{id}` | 기록한 본인, 관리자 | `workDate`, `minutes`, `note`, `phase` | 200 |
 | `POST /time-entries/{id}/void` | 기록한 본인, 관리자 | — | 200. 지우지 않고 취소한다 |
+
+`phase`는 `analysis`, `implementation`, `verification`, `deployment`, `other` 중 하나다. `null`을 보내면 단계를 비운다. 개별 기록의 작업자와 메모는 담당자 화면에만 표시한다.
 
 ### 13.7 프로젝트·주기·작업
 
@@ -1399,10 +1404,13 @@ M5의 API다. 테이블은 [테이블 정의서](../DB설계서/02_테이블정�
 | 요청 | 입력 | 성공 |
 |---|---|---|
 | `GET /projects/{projectId}/deployments` | `environment`, `result`, `kind`, `limit`, `cursor` | 200 · `{ items: [19.2의 기록 + designatedCycles: [{ id, number }]], nextCursor }`. 저장소가 없으면 빈 목록 |
+| `GET /projects/{projectId}/deployment-overview` | — | 200 · 현재 연결된 저장소의 개발·검증·운영 배포 현황. 관리자와 담당자 세션이 필요하다. |
 | `PUT /projects/{projectId}/cycles/{cycleId}/release` | `deploymentId` | 200 · 프로젝트 상세(주기 단계 다시 계산). 조건은 코드·상태 정의서 15.5. 완료된 주기는 422 `cycleId`/`NOT_ALLOWED` |
 | `DELETE /projects/{projectId}/cycles/{cycleId}/release` | — | 200 · 프로젝트 상세. 지정 해제 |
 
 주기 응답에 `release: { deployment: 기록, setBy: { name }, setAt, valid } | null`을 더한다. `valid`는 기록이 롤백되지 않았을 때 참.
+
+배포 현황은 `{ items: [{ repository: { id, label, fullName }, environments: { dev, stage, prod } }] }`을 반환한다. 각 환경의 `configuredBranch`는 저장소 설정, `current`는 롤백되지 않은 최근 성공 기록, `latest`는 실패를 포함한 최근 시도다. 배포 기록의 `ref`는 GitHub에서 받은 브랜치·태그·커밋 참조다. 검증·운영의 `releaseNotes`에는 현재 배포에 연결된 이 프로젝트의 릴리스 계획 중 범위가 일치하는 `{ id, name, notes }`가 들어간다.
 
 ### 19.5 작업 이슈(F-23)
 
@@ -1880,3 +1888,19 @@ tasks: [{ id, projectId, title, status, assignee, dueDate, linkedAt }], hiddenTa
 |---|---|---|
 | `channel.deliver` | 발송 기록 한 건을 채널 주소로 보낸다. 성공하면 `sent`, 끝내 실패하면 `failed`와 연속 실패 +1 | 5회, 60초부터 늘어남 |
 | 기존 정리 작업 | 30일 지난 `channel_deliveries` 삭제 | — |
+
+
+## 프로젝트 작업 공간과 월간 투입 리포트
+
+| 요청 | 권한 | 동작 |
+|---|---|---|
+| `GET /projects/{projectId}/workspace` | 관리자·담당자 | 권한 범위의 연결 티켓. `view=development`이면 이관, PR 검사, 검증·운영 반영 상태와 다음 페이지 커서 `next`를 반환한다. |
+| `PATCH /projects/{projectId}` | 관리자·프로젝트 담당자 | 검증·운영 배포 예정일 `qaDate`, `releaseDate`를 선택 입력한다. |
+| `POST /projects/{projectId}/tasks`, `PATCH /tasks/{taskId}` | 프로젝트 쓰기 권한 | 같은 프로젝트의 `parentTicketId`, `predecessorId`를 연결·해제한다. 선행 작업의 순환 연결은 거부한다. |
+| `PATCH /tickets/{ticketId}` | 티켓 편집 권한 | `estimatedMinutes`로 예상 투입 분을 지정한다. `null`은 지우기다. |
+| `GET /reports/work`, `GET /reports/work/export` | 로그인 사용자 | 월간 집계와 CSV. `month=YYYY-MM`을 받고, 담당자는 `project` 및 `department`를 선택할 수 있다. 포털 결과는 호출자의 티켓 범위로 제한한다. |
+| `POST /tickets/{ticketId}/satisfaction` | 티켓 요청자 | 해결 확인 후 `rating`(1~5)과 `comment`(선택)를 저장한다. 같은 해결 회차의 재시도는 첫 제출을 반환한다. |
+
+요청 양식 설정의 `conditionalFields`는 `{ whenField, equals, field }` 목록이다. 같은 대상 항목에 대한 조건 중 하나라도 맞으면 그 항목을 표시하고 응답을 요구한다.
+
+자동 알림은 채널에서 검증 요청 또는 운영 반영 확인 누락 이벤트를 선택해 켠다. 워커가 15분마다 같은 요청 티켓의 하위 작업이 모두 완료되었는지, 최신 QA 통과 후 운영 반영 확인이 24시간 이상 비어 있는지 확인한다.

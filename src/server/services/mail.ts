@@ -133,6 +133,7 @@ export async function cleanupExpired(db: Database, now = new Date()) {
 }
 
 const NOTICE_TEXT: Record<string, (d: Record<string, unknown>) => [string, string]> = {
+  deployment_confirmation_missing: () => ["운영 반영 확인이 필요합니다", "검증 통과 후 24시간이 지났습니다. 운영 반영 확인을 남겨 주세요."],
   sla_warning: (d) => ["처리 기한이 다가옵니다", `${d.deadline === "response" ? "첫 응답" : "해결"} 기한이 곧 지납니다.`],
   sla_breached: (d) => ["처리 기한이 지났습니다", `${d.deadline === "response" ? "첫 응답" : "해결"} 기한을 넘겼습니다.`],
   ticket_created: () => ["새 요청이 접수됐습니다", "배정되지 않은 새 요청입니다."],

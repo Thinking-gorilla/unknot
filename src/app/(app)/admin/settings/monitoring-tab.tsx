@@ -153,17 +153,17 @@ export function MonitoringTab({ customers, guarded }: { customers: Named[]; guar
   return (
     <>
       {banner}
-      <p className="mb-4 max-w-3xl text-sm text-[#525252]">
+      <p className="mb-4 max-w-3xl text-sm text-(--cds-text-secondary)">
         모니터링 도구가 보내는 경보를 장애 티켓으로 받습니다. 같은 경보가 반복되면 열린 장애 티켓 하나에 묶고, 해소 이벤트는 기록만 남깁니다(티켓을 자동으로 해결하지 않습니다). 등록한 소스의 등록한 서비스 경보만 받습니다.
       </p>
-      <dl className="mb-6 grid max-w-3xl gap-x-6 gap-y-2 bg-[#f4f4f4] p-4 text-sm md:grid-cols-[8rem_1fr]">
-        <dt className="text-[#525252]">수신 주소</dt>
+      <dl className="mb-6 grid max-w-3xl gap-x-6 gap-y-2 bg-app-surface-muted p-4 text-sm md:grid-cols-[8rem_1fr]">
+        <dt className="text-(--cds-text-secondary)">수신 주소</dt>
         <dd className="font-mono text-xs">POST /api/v1/webhooks/monitoring/{"{소스 ID}"}</dd>
-        <dt className="text-[#525252]">서명</dt>
+        <dt className="text-(--cds-text-secondary)">서명</dt>
         <dd>
           헤더 <code className="font-mono text-xs">x-unknot-signature: sha256=HMAC_SHA256(인증 값, 본문 원문)</code>의 16진수. 인증 값은 발급·교체할 때 한 번만 보여 줍니다.
         </dd>
-        <dt className="text-[#525252]">중복</dt>
+        <dt className="text-(--cds-text-secondary)">중복</dt>
         <dd>같은 소스의 같은 eventId는 처음 결과를 그대로 돌려줍니다.</dd>
       </dl>
 
@@ -176,15 +176,15 @@ export function MonitoringTab({ customers, guarded }: { customers: Named[]; guar
             title={secret.rotated ? `${secret.name}의 인증 값을 바꿨습니다.` : `${secret.name} 소스를 등록했습니다.`}
             subtitle={`인증 값은 지금 한 번만 보여 줍니다. 모니터링 도구의 웹훅 설정에 바로 넣으세요.${secret.rotated ? " 이전 값으로 서명한 경보는 지금부터 401로 거절합니다." : ""}`}
           />
-          <p className="mb-1 mt-3 text-xs text-[#525252]">인증 값</p>
+          <p className="mb-1 mt-3 text-xs text-(--cds-text-secondary)">인증 값</p>
           <CodeSnippet type="single" feedback="복사했습니다" aria-label="인증 값 복사">
             {secret.secret}
           </CodeSnippet>
-          <p className="mb-1 mt-3 text-xs text-[#525252]">웹훅 주소</p>
+          <p className="mb-1 mt-3 text-xs text-(--cds-text-secondary)">웹훅 주소</p>
           <CodeSnippet type="single" feedback="복사했습니다" aria-label="웹훅 주소 복사">
             {secret.webhookUrl}
           </CodeSnippet>
-          <p className="mb-1 mt-3 text-xs text-[#525252]">서명 헤더</p>
+          <p className="mb-1 mt-3 text-xs text-(--cds-text-secondary)">서명 헤더</p>
           <CodeSnippet type="single" feedback="복사했습니다" aria-label="서명 방식 복사">
             {"x-unknot-signature: sha256=<HMAC_SHA256(인증 값, 본문 원문)의 16진수>"}
           </CodeSnippet>
@@ -225,12 +225,12 @@ export function MonitoringTab({ customers, guarded }: { customers: Named[]; guar
           </TableHead>
           <TableBody>
             {items.map((source) => (
-              <TableRow key={source.id} className={opened?.id === source.id ? "bg-[#e5f0ff]" : undefined}>
+              <TableRow key={source.id} className={opened?.id === source.id ? "bg-app-info-selected" : undefined}>
                 <TableCell>
                   <button type="button" className="cds--link text-left font-semibold" onClick={() => setOpened(opened?.id === source.id ? null : source)}>
                     {source.name}
                   </button>
-                  <span className="block text-xs text-[#6f6f6f]">수신 {source.counts.events}건</span>
+                  <span className="block text-xs text-(--cds-text-helper)">수신 {source.counts.events}건</span>
                 </TableCell>
                 <TableCell>
                   <div className="flex max-w-56 flex-wrap gap-1">
@@ -242,8 +242,8 @@ export function MonitoringTab({ customers, guarded }: { customers: Named[]; guar
                   </div>
                 </TableCell>
                 <TableCell className="text-sm">
-                  {source.customer?.name ?? <span className="text-[#6f6f6f]">고객사 없음</span>}
-                  <span className="block text-xs text-[#525252]">{source.project?.name ?? "프로젝트 없음"}</span>
+                  {source.customer?.name ?? <span className="text-(--cds-text-helper)">고객사 없음</span>}
+                  <span className="block text-xs text-(--cds-text-secondary)">{source.project?.name ?? "프로젝트 없음"}</span>
                 </TableCell>
                 <TableCell>
                   <Tag size="sm" type={source.isActive ? "green" : "gray"}>
@@ -251,7 +251,7 @@ export function MonitoringTab({ customers, guarded }: { customers: Named[]; guar
                   </Tag>
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-sm">
-                  {source.lastReceivedAt ? dateTime(source.lastReceivedAt) : <span className="text-[#6f6f6f]">받은 적 없음</span>}
+                  {source.lastReceivedAt ? dateTime(source.lastReceivedAt) : <span className="text-(--cds-text-helper)">받은 적 없음</span>}
                   {source.lastResult ? (
                     <span className="block">
                       <Tag size="sm" type={MONITORING_RESULT_TAGS[source.lastResult] ?? "gray"}>
@@ -260,7 +260,7 @@ export function MonitoringTab({ customers, guarded }: { customers: Named[]; guar
                     </span>
                   ) : null}
                 </TableCell>
-                <TableCell>{source.counts.openTickets ? <span className="font-semibold text-[#da1e28]">{source.counts.openTickets}건</span> : "0건"}</TableCell>
+                <TableCell>{source.counts.openTickets ? <span className="font-semibold text-app-danger">{source.counts.openTickets}건</span> : "0건"}</TableCell>
                 <TableCell className="whitespace-nowrap">
                   <Button
                     kind="ghost"
@@ -315,7 +315,7 @@ export function MonitoringTab({ customers, guarded }: { customers: Named[]; guar
         {create ? (
           <Stack gap={5}>
             {fields("source-new", create, setCreate, null)}
-            <p className="text-xs text-[#525252]">등록하면 인증 값을 한 번만 보여 줍니다. 등록 전에 비밀번호를 다시 확인합니다.</p>
+            <p className="text-xs text-(--cds-text-secondary)">등록하면 인증 값을 한 번만 보여 줍니다. 등록 전에 비밀번호를 다시 확인합니다.</p>
           </Stack>
         ) : null}
       </Modal>
@@ -426,7 +426,7 @@ function SourceEvents({ source, onClose }: { source: Source; onClose(): void }) 
           닫기
         </Button>
       </div>
-      <p className="mb-3 text-sm text-[#525252]">저장한 이벤트만 보입니다. 서명 오류나 형식 오류로 거절한 요청은 소스의 최근 수신 결과에만 남습니다.</p>
+      <p className="mb-3 text-sm text-(--cds-text-secondary)">저장한 이벤트만 보입니다. 서명 오류나 형식 오류로 거절한 요청은 소스의 최근 수신 결과에만 남습니다.</p>
       {error ? <InlineNotification className="mb-3" kind="error" lowContrast hideCloseButton title={error} /> : null}
       {!page ? (
         error ? null : <SkeletonText paragraph lineCount={3} />
@@ -453,7 +453,7 @@ function SourceEvents({ source, onClose }: { source: Source; onClose(): void }) 
                   <TableRow key={event.id}>
                     <TableCell className="whitespace-nowrap">
                       {dateTime(event.receivedAt)}
-                      <span className="block text-xs text-[#6f6f6f]">발생 {dateTime(event.occurredAt)}</span>
+                      <span className="block text-xs text-(--cds-text-helper)">발생 {dateTime(event.occurredAt)}</span>
                     </TableCell>
                     <TableCell className="break-all font-mono text-xs">{event.eventId}</TableCell>
                     <TableCell>
@@ -463,7 +463,7 @@ function SourceEvents({ source, onClose }: { source: Source; onClose(): void }) 
                     </TableCell>
                     <TableCell className="break-all">
                       <span className="font-mono text-xs">{event.alertKey}</span>
-                      <span className="block text-xs text-[#525252]">{event.title}</span>
+                      <span className="block text-xs text-(--cds-text-secondary)">{event.title}</span>
                     </TableCell>
                     <TableCell>
                       {event.service} · <span className="font-mono text-xs">{event.environment}</span>

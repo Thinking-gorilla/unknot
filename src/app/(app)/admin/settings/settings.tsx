@@ -80,7 +80,7 @@ function UsersTab({ customers, guarded }: { customers: Named[]; guarded: Guard }
             <TableRow key={user.id}>
               <TableCell>
                 {user.name}
-                <div className="text-xs text-[#6f6f6f]">{user.email}</div>
+                <div className="text-xs text-(--cds-text-helper)">{user.email}</div>
               </TableCell>
               <TableCell>{ROLE_NAMES[user.role]}</TableCell>
               <TableCell>
@@ -561,7 +561,7 @@ function IntegrationsTab({ customers, guarded }: { customers: Named[]; guarded: 
   return (
     <>
       {banner}
-      <p className="mb-4 max-w-3xl text-sm text-[#525252]">
+      <p className="mb-4 max-w-3xl text-sm text-(--cds-text-secondary)">
         외부 서비스와 LLM은 토큰으로 unknot을 씁니다. 서비스 계정은 로그인하지 않는 계정이고, 토큰은 그 계정이 볼 수 있는 것만 봅니다. 해결·종료, 관리 기능은 토큰으로 할 수 없습니다.{" "}
         <a className="cds--link" href="/api/v1/docs" target="_blank" rel="noreferrer">
           API 문서
@@ -652,7 +652,7 @@ function IntegrationsTab({ customers, guarded }: { customers: Named[]; guarded: 
               <TableRow key={token.id}>
                 <TableCell>
                   {token.name}
-                  <div className="font-mono text-xs text-[#6f6f6f]">{token.tokenPrefix}…</div>
+                  <div className="font-mono text-xs text-(--cds-text-helper)">{token.tokenPrefix}…</div>
                 </TableCell>
                 <TableCell>
                   {token.user.name}
@@ -772,7 +772,7 @@ function TeamsTab() {
   return (
     <>
       {banner}
-      <p className="mb-4 max-w-3xl text-sm text-[#525252]">팀은 티켓을 나눠 맡는 단위입니다. 담당자는 팀 구성원 중에서 고릅니다. 팀을 비활성으로 바꿔도 이미 그 팀에 있는 티켓은 그대로 두고, 새 배정에서만 고를 수 없습니다.</p>
+      <p className="mb-4 max-w-3xl text-sm text-(--cds-text-secondary)">팀은 티켓을 나눠 맡는 단위입니다. 담당자는 팀 구성원 중에서 고릅니다. 팀을 비활성으로 바꿔도 이미 그 팀에 있는 티켓은 그대로 두고, 새 배정에서만 고를 수 없습니다.</p>
       <Toolbar>
         <div className="w-72">
           <TextInput id="team-name" labelText="새 팀 이름" size="md" maxLength={50} value={name} onChange={(e) => setName(e.target.value)} />
@@ -805,7 +805,7 @@ function TeamsTab() {
             {list.items.map((team) => (
               <TableRow key={team.id}>
                 <TableCell>{team.name}</TableCell>
-                <TableCell>{team.members.map((m) => m.name).join(", ") || <span className="text-[#6f6f6f]">없음</span>}</TableCell>
+                <TableCell>{team.members.map((m) => m.name).join(", ") || <span className="text-(--cds-text-helper)">없음</span>}</TableCell>
                 <TableCell>
                   <Tag type={team.isActive ? "green" : "gray"} size="sm">
                     {team.isActive ? "활성" : "비활성"}
@@ -924,7 +924,7 @@ function RulesTab() {
   return (
     <>
       {banner}
-      <p className="mb-4 max-w-3xl text-sm text-[#525252]">
+      <p className="mb-4 max-w-3xl text-sm text-(--cds-text-secondary)">
         새 티켓이 접수되면 아래 규칙으로 팀과 담당자를 정합니다. 프로젝트와 유형이 모두 맞는 규칙, 프로젝트만 맞는 규칙, 유형만 맞는 규칙, 전체 규칙 순으로 하나를 고릅니다. 비활성 팀의 규칙은 건너뛰고, 담당자가 팀 구성원이 아니게 되면 팀만 정합니다.
       </p>
       {activeTeams.length === 0 ? <InlineNotification className="mb-4" kind="info" lowContrast hideCloseButton title="활성 팀이 없습니다." subtitle="팀 탭에서 팀을 먼저 만드세요." /> : null}
@@ -1228,7 +1228,7 @@ function GitHubTab({ guarded, returned }: { guarded: Guard; returned?: GitHubRet
         <InlineNotification className="mb-4" kind="error" lowContrast title="GitHub App을 연결하지 못했습니다." subtitle={`${SETUP_FAILURE[back.reason ?? ""] ?? "다시 시도해 주세요."} 기존 설정은 그대로입니다.`} />
       ) : null}
       {banner}
-      <p className="mb-4 max-w-3xl text-sm text-[#525252]">
+      <p className="mb-4 max-w-3xl text-sm text-(--cds-text-secondary)">
         담당자가 티켓을 GitHub 이슈로 이관하고, 이슈와 PR 진행을 티켓에서 봅니다. 조직에 GitHub App 설치 하나를 연결하고, 그 설치가 접근할 수 있는 저장소 가운데 이관에 쓸 것만 허용합니다.
         프로젝트마다 허용한 저장소 하나를 고릅니다.
       </p>
@@ -1264,15 +1264,15 @@ function GitHubTab({ guarded, returned }: { guarded: Guard; returned?: GitHubRet
         <>
           <dl className="mb-6 flex flex-wrap gap-x-10 gap-y-2 text-sm">
             <div>
-              <dt className="text-xs text-[#6f6f6f]">설치 계정</dt>
+              <dt className="text-xs text-(--cds-text-helper)">설치 계정</dt>
               <dd className="font-mono">{installation.accountLogin}</dd>
             </div>
             <div>
-              <dt className="text-xs text-[#6f6f6f]">계정 종류</dt>
+              <dt className="text-xs text-(--cds-text-helper)">계정 종류</dt>
               <dd>{installation.accountType === "Organization" ? "조직" : installation.accountType === "User" ? "개인" : installation.accountType}</dd>
             </div>
             <div>
-              <dt className="text-xs text-[#6f6f6f]">상태</dt>
+              <dt className="text-xs text-(--cds-text-helper)">상태</dt>
               <dd>
                 <Tag size="sm" type={INSTALLATION_STATE[installation.status]?.[1] ?? "gray"}>
                   {INSTALLATION_STATE[installation.status]?.[0] ?? installation.status}
@@ -1339,7 +1339,7 @@ function GitHubTab({ guarded, returned }: { guarded: Guard; returned?: GitHubRet
               ) : null}
             </div>
           ) : null}
-          <p className="mt-2 text-xs text-[#6f6f6f]">허용을 풀면 그 저장소를 쓰는 프로젝트는 새 이관을 할 수 없습니다. 이미 연결된 이슈의 진행은 계속 받아 옵니다. 저장은 비밀번호를 다시 확인합니다.</p>
+          <p className="mt-2 text-xs text-(--cds-text-helper)">허용을 풀면 그 저장소를 쓰는 프로젝트는 새 이관을 할 수 없습니다. 이미 연결된 이슈의 진행은 계속 받아 옵니다. 저장은 비밀번호를 다시 확인합니다.</p>
         </>
       ) : (
         <Empty text={view.configured ? "연결된 GitHub App 설치가 없습니다." : "GitHub App 설정이 없어 연결할 수 없습니다."} />

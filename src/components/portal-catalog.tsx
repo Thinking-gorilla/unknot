@@ -34,14 +34,14 @@ export function PortalCatalog() {
       <h2 id="catalog-heading" className="mb-3 text-lg font-semibold">
         어떤 도움이 필요하세요?
       </h2>
-      {requests.length === 0 ? <p className="mb-3 text-sm text-[#525252]">지금은 포털에서 새 요청을 받지 않습니다. 접수한 요청은 아래 내 티켓에서 볼 수 있습니다.</p> : null}
+      {requests.length === 0 ? <p className="mb-3 text-sm text-(--cds-text-secondary)">지금은 포털에서 새 요청을 받지 않습니다. 접수한 요청은 아래 내 티켓에서 볼 수 있습니다.</p> : null}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {shown.map((entry) => {
           const name = ENTRY_NAMES[entry.key] ?? { title: entry.key, text: "" };
           return (
             <ClickableTile key={entry.key} href={hrefOf(entry)} className="min-h-28">
               <span className="block font-semibold">{name.title}</span>
-              <span className="mt-2 block text-sm text-[#525252]">{name.text}</span>
+              <span className="mt-2 block text-sm text-(--cds-text-secondary)">{name.text}</span>
             </ClickableTile>
           );
         })}

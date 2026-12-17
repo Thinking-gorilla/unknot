@@ -1,0 +1,2 @@
+ALTER TABLE "time_entries" ADD COLUMN "phase" text;--> statement-breakpoint
+ALTER TABLE "time_entries" ADD CONSTRAINT "time_entries_phase_ck" CHECK (phase IN ('analysis', 'implementation', 'verification', 'deployment', 'other'));

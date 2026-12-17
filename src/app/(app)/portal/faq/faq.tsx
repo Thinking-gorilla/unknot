@@ -67,25 +67,25 @@ export function FaqList({ initialQuery }: { initialQuery: string }) {
       {!items ? (
         error ? null : <SkeletonText paragraph lineCount={5} />
       ) : items.length === 0 ? (
-        <div className="bg-[#f4f4f4] px-4 py-8 text-center text-sm text-[#525252]">
+        <div className="bg-app-surface-muted px-4 py-8 text-center text-sm text-(--cds-text-secondary)">
           <p>{q ? `"${q}"에 맞는 질문이 없습니다.` : "아직 등록된 질문이 없습니다."}</p>
           <Button className="mt-3" size="md" href="/portal/tickets/new">
             요청 등록
           </Button>
         </div>
       ) : (
-        <ul className="border-t border-[#e0e0e0]">
+        <ul className="border-t border-(--cds-border-subtle-00)">
           {items.map((item) => (
-            <li key={item.slug} className="border-b border-[#e0e0e0]">
-              <Link className="block px-2 py-4 hover:bg-[#f4f4f4]" href={`/portal/faq/${item.slug}`}>
-                <span className="block font-semibold text-[#0f62fe]">{item.title}</span>
-                <span className="mt-1 block text-xs text-[#6f6f6f]">{day(item.publishedAt)} 게시</span>
+            <li key={item.slug} className="border-b border-(--cds-border-subtle-00)">
+              <Link className="block px-2 py-4 hover:bg-app-surface-muted" href={`/portal/faq/${item.slug}`}>
+                <span className="block font-semibold text-(--cds-link-primary)">{item.title}</span>
+                <span className="mt-1 block text-xs text-(--cds-text-helper)">{day(item.publishedAt)} 게시</span>
               </Link>
             </li>
           ))}
         </ul>
       )}
-      <p className="mt-6 text-sm text-[#525252]">
+      <p className="mt-6 text-sm text-(--cds-text-secondary)">
         찾는 답이 없나요?{" "}
         <Link className="cds--link" href="/portal/tickets/new">
           요청을 등록
@@ -125,9 +125,9 @@ export function FaqArticle({ slug }: { slug: string }) {
       ) : (
         <>
           <h1 className="mt-3 break-words text-2xl font-semibold">{article.title}</h1>
-          <p className="mt-1 text-xs text-[#6f6f6f]">{day(article.publishedAt)} 게시</p>
+          <p className="mt-1 text-xs text-(--cds-text-helper)">{day(article.publishedAt)} 게시</p>
           <div className="mt-6 whitespace-pre-wrap break-words text-sm leading-7">{article.body}</div>
-          <div className="mt-10 border-t border-[#e0e0e0] pt-4 text-sm text-[#525252]">
+          <div className="mt-10 border-t border-(--cds-border-subtle-00) pt-4 text-sm text-(--cds-text-secondary)">
             해결되지 않았나요?{" "}
             <Link className="cds--link" href="/portal/tickets/new">
               요청을 등록

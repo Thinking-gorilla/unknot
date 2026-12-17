@@ -57,30 +57,30 @@ function Count({ value, href, zero = "0" }: { value: number; href: string; zero?
 
 function Card({ title, value, href, note, alert }: { title: string; value: number; href: string; note?: string; alert?: "warning" | "danger" }) {
   // 0보다 크면 주의(노랑) 또는 위험(빨강) 띠로 눈에 띄게 한다.
-  const tone = value > 0 && alert ? (alert === "danger" ? "border-l-4 border-[#da1e28]" : "border-l-4 border-[#f1c21b]") : "";
+  const tone = value > 0 && alert ? (alert === "danger" ? "border-l-4 border-(--cds-support-error)" : "border-l-4 border-(--cds-support-warning)") : "";
   return (
     <Tile className={`flex-1 min-w-40 ${tone}`}>
-      <p className="text-sm text-[#525252]">{title}</p>
-      <Link className={`mt-2 block text-4xl font-semibold tabular-nums hover:underline ${value > 0 && alert === "danger" ? "text-[#da1e28]" : "text-[#0f62fe]"}`} href={href}>
+      <p className="text-sm text-(--cds-text-secondary)">{title}</p>
+      <Link className={`mt-2 block text-4xl font-semibold tabular-nums hover:underline ${value > 0 && alert === "danger" ? "text-app-danger" : "text-(--cds-link-primary)"}`} href={href}>
         {value === 0 ? "없음" : value}
       </Link>
-      {note ? <p className="mt-1 text-xs text-[#6f6f6f]">{note}</p> : null}
+      {note ? <p className="mt-1 text-xs text-(--cds-text-helper)">{note}</p> : null}
     </Tile>
   );
 }
 
 function Section({ title, children, className = "" }: { title: string; children: ReactNode; className?: string }) {
   return (
-    <section className={`border border-[#e0e0e0] p-4 ${className}`}>
+    <section className={`border border-(--cds-border-subtle-00) p-4 ${className}`}>
       <h2 className="mb-3 text-base font-semibold">{title}</h2>
       {children}
     </section>
   );
 }
 
-function Bar({ value, max, color = "bg-[#0f62fe]" }: { value: number; max: number; color?: string }) {
+function Bar({ value, max, color = "bg-app-chart-info" }: { value: number; max: number; color?: string }) {
   return (
-    <div className="h-3 flex-1 bg-[#e0e0e0]" aria-hidden>
+    <div className="h-3 flex-1 bg-app-track-neutral" aria-hidden>
       <div className={`h-3 ${color}`} style={{ width: `${max ? Math.round((value / max) * 100) : 0}%` }} />
     </div>
   );
@@ -145,7 +145,7 @@ export function Dashboard() {
             ))}
           </Select>
         </div>
-        <p className="ml-auto text-sm text-[#525252]" aria-live="polite">
+        <p className="ml-auto text-sm text-(--cds-text-secondary)" aria-live="polite">
           {at ? `${at} 기준 · 1분마다 갱신` : null}
         </p>
       </div>
@@ -214,7 +214,7 @@ function Body({ summary: s }: { summary: Summary }) {
               </TableBody>
             </Table>
           ) : (
-            <p className="text-sm text-[#525252]">미처리 티켓이 없습니다.</p>
+            <p className="text-sm text-(--cds-text-secondary)">미처리 티켓이 없습니다.</p>
           )}
         </Section>
 
@@ -223,7 +223,7 @@ function Body({ summary: s }: { summary: Summary }) {
             {Object.keys(AGE_NAMES).map((bucket) => (
               <li key={bucket} className="flex items-center gap-3 text-sm">
                 <span className="w-20 shrink-0">{AGE_NAMES[bucket]}</span>
-                <Bar value={s.age[bucket] ?? 0} max={ageMax} color={bucket === "7to30d" || bucket === "gte30d" ? "bg-[#da1e28]" : "bg-[#0f62fe]"} />
+                <Bar value={s.age[bucket] ?? 0} max={ageMax} color={bucket === "7to30d" || bucket === "gte30d" ? "bg-app-chart-danger" : "bg-app-chart-info"} />
                 <span className="w-10 shrink-0 text-right">
                   <Count value={s.age[bucket] ?? 0} href={toList(links.age[bucket])} />
                 </span>
@@ -244,7 +244,7 @@ function Body({ summary: s }: { summary: Summary }) {
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Bar value={row.resolved} max={dayMax} color="bg-[#24a148]" />
+                  <Bar value={row.resolved} max={dayMax} color="bg-app-chart-success" />
                   <span className="w-16 shrink-0 text-right text-xs">
                     해결 <Count value={row.resolved} href={listWith(links.open, { open: null, resolvedOn: row.date })} />
                   </span>
@@ -256,7 +256,7 @@ function Body({ summary: s }: { summary: Summary }) {
 
         <Section title="막힌 흐름">
           <ul className="text-sm">
-            <li className="flex items-center justify-between border-b border-[#e0e0e0] py-2">
+            <li className="flex items-center justify-between border-b border-(--cds-border-subtle-00) py-2">
               <span>답변 초안 승인 대기</span>
               <Count value={s.blocked.pendingDrafts} href={toList(links.pendingDrafts)} />
             </li>
@@ -297,7 +297,7 @@ function Body({ summary: s }: { summary: Summary }) {
             </TableBody>
           </Table>
         ) : (
-          <p className="text-sm text-[#525252]">담당자가 정해진 미처리 티켓이 없습니다.</p>
+          <p className="text-sm text-(--cds-text-secondary)">담당자가 정해진 미처리 티켓이 없습니다.</p>
         )}
       </Section>
     </div>

@@ -33,7 +33,7 @@ export function OlaPanel({ ticketId, version }: { ticketId: string; version: num
   return (
     <Panel title="팀 처리 목표(OLA)">
       <p className="mb-2 text-xs text-(--cds-text-secondary)">팀이 티켓을 맡은 구간마다 내부 목표를 잽니다. 고객 SLA와 따로 셉니다.</p>
-      {error ? <p className="text-sm text-[#da1e28]">{error}</p> : null}
+      {error ? <p className="text-sm text-app-danger">{error}</p> : null}
       {spans === null ? (
         error ? null : <p className="text-sm text-(--cds-text-secondary)">불러오는 중…</p>
       ) : spans.length === 0 ? (

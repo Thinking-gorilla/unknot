@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TICKET_WORK_PHASES } from "@/lib/ticket-work";
 import type { TokenScope } from "../db/schema";
 import { uuid } from "../http/input";
 import { taskInput, taskPatch } from "../services/projects";
@@ -14,6 +15,7 @@ const named = z.strictObject({ id: uuid, name: z.string() });
 const day = z.string().describe("YYYY-MM-DD");
 const customerStatus = z.enum(["received", "in_progress", "waiting_for_you", "resolved", "closed"]).describe("고객용 상태");
 const staffOnly = "담당자·관리자 계정에만";
+const workPhase = z.enum(TICKET_WORK_PHASES).nullable();
 const file = z.strictObject({ id: uuid, fileName: z.string(), contentType: z.string(), sizeBytes: z.number().int() });
 const author = z.strictObject({ name: z.string(), isMe: z.boolean() }).nullable().describe("고객 계정에는 직원 이름 대신 「지원팀」");
 
@@ -96,6 +98,7 @@ export const ticketDetail = z.strictObject({
   ),
   closeReason: z.enum(["confirmed", "staff_closed", "no_response"]).nullable(),
   releasedVersion: z.string().nullable().describe("해결 때 기록한 고객용 반영 버전"),
+  satisfaction: z.strictObject({ rating: z.number().int().min(1).max(5), comment: z.string().nullable() }).nullable().optional(),
   closeReasonText: z.string().nullable().optional().describe("고객 계정에만"),
   can: z.array(z.string()).describe("지금 할 수 있는 동작. 예: reply, note, start, wait, resolve, confirm, reopen"),
   channel: z.enum(CHANNELS).optional().describe(staffOnly),
@@ -112,6 +115,8 @@ export const ticketDetail = z.strictObject({
   project: named.nullable().optional().describe(staffOnly),
   cycle: z.strictObject({ id: uuid, number: z.number().int(), status: z.enum(["open", "completed"]) }).nullable().optional().describe(staffOnly),
   task: z.strictObject({ id: uuid, title: z.string() }).nullable().optional().describe(staffOnly),
+  childTasks: z.array(z.strictObject({ id: uuid, title: z.string(), status: z.string() })).optional().describe(staffOnly),
+  estimatedMinutes: z.number().int().positive().nullable().optional().describe(staffOnly),
   times: z
     .strictObject({
       firstAssignedAt: time.nullable().optional(),
@@ -126,6 +131,12 @@ export const ticketDetail = z.strictObject({
       resolutionSeconds: z.number().int().nullable().optional(),
     })
     .describe("고객 계정에는 resolvedAt, closedAt 만"),
+  workSummary: z.strictObject({
+    totalMinutes: z.number().int().nonnegative(),
+    byPhase: z.array(z.strictObject({ phase: workPhase, minutes: z.number().int().positive() })),
+    elapsedSeconds: z.number().int().nonnegative(),
+    through: z.enum(["now", "resolved", "closed"]),
+  }).describe("취소하지 않은 작업시간과 단계별 합계. 접수 후 실제 경과 시간"),
   reopenCount: z.number().int().optional().describe(staffOnly),
   reopenRequestedAt: time.nullable().optional().describe(staffOnly),
   drafts: z
@@ -138,6 +149,7 @@ export const ticketDetail = z.strictObject({
         id: uuid,
         workDate: day,
         minutes: z.number().int(),
+        phase: workPhase,
         note: z.string(),
         user: named,
         editable: z.boolean(),
@@ -177,7 +189,7 @@ export const ticketDetail = z.strictObject({
 });
 
 const draft = z.strictObject({ id: uuid, body: z.string(), status: z.enum(["pending", "approved", "discarded"]), createdAt: time });
-const timeEntry = z.strictObject({ id: uuid, workDate: day, minutes: z.number().int(), note: z.string(), user: named, voidedAt: time.nullable(), createdAt: time });
+const timeEntry = z.strictObject({ id: uuid, workDate: day, minutes: z.number().int(), phase: workPhase, note: z.string(), user: named, voidedAt: time.nullable(), createdAt: time });
 const counts = z.record(z.string(), z.number().int());
 export const queueSummary = z.strictObject({
   computedAt: time,
@@ -269,6 +281,8 @@ const projectDetail = z.strictObject({
   description: z.string().nullable(),
   goal: z.string().nullable(),
   targetDate: day.nullable(),
+  qaDate: day.nullable(),
+  releaseDate: day.nullable(),
   isActive: z.boolean(),
   version: z.number().int(),
   members: z.array(z.strictObject({ id: uuid, name: z.string(), role: z.enum(["owner", "member"]) })),
@@ -287,6 +301,8 @@ const task = z.strictObject({
   id: uuid,
   projectId: uuid,
   cycleId: uuid.nullable().describe("null 이면 백로그"),
+  parentTicket: z.strictObject({ id: uuid, number: z.string(), title: z.string() }).nullable(),
+  predecessor: z.strictObject({ id: uuid, title: z.string(), status: z.string() }).nullable(),
   title: z.string(),
   description: z.string().nullable(),
   assignee: named.nullable(),
@@ -507,7 +523,7 @@ export const OPERATIONS: Operation[] = [
     description: "담당자·관리자 계정만. 작업일은 오늘부터 90일 전까지(조직 시간대).",
     scopes: ["tickets:write"],
     params: [{ name: "ticketId", description: "티켓 식별값(UUID)" }],
-    request: { schema: timeEntryInput, example: { workDate: "2026-12-10", minutes: 30, note: "원인 분석" } },
+    request: { schema: timeEntryInput, example: { workDate: "2026-12-10", minutes: 30, phase: "analysis", note: "재현 및 원인 확인" } },
     responses: { 201: { description: "기록", schema: timeEntry } },
     errors: [400, 401, 403, 404, 409, 422, 429],
   },

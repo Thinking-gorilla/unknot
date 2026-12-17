@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { App } from "../app";
 import { isStaff, type Actor } from "../auth/actor";
@@ -42,7 +43,7 @@ export const TASK_STATUSES = ["todo", "in_progress", "done"] as const;
 export const CYCLE_STAGES = ["planning", "development", "qa", "release", "notice", "done"] as const;
 export type CycleStage = (typeof CYCLE_STAGES)[number];
 
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const date = z.iso.date();
 const nullableDate = date.nullable().optional();
 
 export const projectInput = z.strictObject({
@@ -57,6 +58,8 @@ export const projectPatch = z.strictObject({
   description: optionalText(2000),
   goal: optionalText(500),
   targetDate: nullableDate,
+  qaDate: nullableDate,
+  releaseDate: nullableDate,
   isActive: z.boolean().optional(),
 });
 export const membersInput = z.strictObject({
@@ -71,6 +74,8 @@ const taskShape = {
   status: z.enum(TASK_STATUSES).optional(),
   progress: z.number().int().min(0).max(100).optional(),
   cycleId: uuid.nullable().optional(),
+  parentTicketId: uuid.nullable().optional(),
+  predecessorId: uuid.nullable().optional(),
 };
 export const taskInput = z.strictObject(taskShape);
 export const taskPatch = z.strictObject({ expectedVersion: z.number().int().min(1), ...taskShape, title: text(200).optional() });
@@ -84,7 +89,7 @@ function assertStaff(actor: Actor) {
   if (!isStaff(actor.role)) throw fail("RESOURCE_NOT_FOUND");
 }
 
-async function findProject(db: Db, actor: Actor, publicId: string, lock = false) {
+export async function findProject(db: Db, actor: Actor, publicId: string, lock = false) {
   assertStaff(actor);
   const select = db
     .select()
@@ -315,6 +320,8 @@ export async function getProject(app: App, actor: Actor, publicId: string) {
     description: project.description,
     goal: project.goal,
     targetDate: project.targetDate,
+    qaDate: project.qaDate,
+    releaseDate: project.releaseDate,
     isActive: project.isActive,
     version: project.version,
     members,
@@ -393,15 +400,20 @@ export async function setMembers(app: App, actor: Actor, publicId: string, input
 
 // ── 작업 ────────────────────────────────────────────────────────
 
-async function taskView(db: Db, task: Task) {
+async function taskView(db: Db, actor: Actor, task: Task) {
   const [assignee] = task.assigneeUserId ? await db.select().from(users).where(eq(users.id, task.assigneeUserId)) : [];
   const [cycle] = task.cycleId ? await db.select().from(cycles).where(eq(cycles.id, task.cycleId)) : [];
   const [project] = await db.select().from(projects).where(eq(projects.id, task.projectId));
-  const [count] = await db.select({ n: sql<number>`count(*)::int` }).from(tickets).where(eq(tickets.taskId, task.id));
+  const scope = await ticketScope(db, actor);
+  const [count] = await db.select({ n: sql<number>`count(*)::int` }).from(tickets).where(and(scope, eq(tickets.taskId, task.id)));
+  const [parent] = task.parentTicketId ? await db.select({ id: tickets.publicId, number: tickets.number, title: tickets.title }).from(tickets).where(and(scope, eq(tickets.id, task.parentTicketId))) : [];
+  const [predecessor] = task.predecessorId ? await db.select({ id: tasks.publicId, title: tasks.title, status: tasks.status }).from(tasks).where(eq(tasks.id, task.predecessorId)) : [];
   return {
     id: task.publicId,
     projectId: project.publicId,
     cycleId: cycle?.publicId ?? null,
+    parentTicket: parent ? { ...parent, number: ticketNumber(parent.number) } : null,
+    predecessor: predecessor ?? null,
     title: task.title,
     description: task.description,
     assignee: assignee ? { id: assignee.publicId, name: assignee.name } : null,
@@ -434,7 +446,7 @@ export async function listTasks(app: App, actor: Actor, publicId: string, query:
     .orderBy(asc(tasks.status), asc(tasks.dueDate), asc(tasks.id))
     .limit(500);
   const items = [];
-  for (const row of rows) items.push(await taskView(app.db, row));
+  for (const row of rows) items.push(await taskView(app.db, actor, row));
   return { items };
 }
 
@@ -445,6 +457,34 @@ async function resolveTaskFields(tx: Db, actor: Actor, project: Project, input: 
   if (input.description !== undefined) out.description = input.description ?? null;
   if (input.startDate !== undefined) out.startDate = input.startDate ?? null;
   if (input.dueDate !== undefined) out.dueDate = input.dueDate ?? null;
+  if (input.parentTicketId !== undefined) {
+    if (current?.parentTicketId) {
+      const [previous] = await tx.select({ id: tickets.id }).from(tickets).where(and(eq(tickets.id, current.parentTicketId), await ticketScope(tx, actor)));
+      if (!previous) throw fail("RESOURCE_NOT_FOUND");
+    }
+    out.parentTicketId = null;
+    if (input.parentTicketId) {
+      const [parent] = await tx.select({ id: tickets.id }).from(tickets)
+        .where(and(eq(tickets.publicId, input.parentTicketId), eq(tickets.projectId, project.id), await ticketScope(tx, actor))).for("key share");
+      if (!parent) throw invalid("parentTicketId", "NOT_ALLOWED");
+      out.parentTicketId = parent.id;
+    }
+  }
+  if (input.predecessorId !== undefined) {
+    out.predecessorId = null;
+    if (input.predecessorId) {
+      const [predecessor] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.publicId, input.predecessorId), eq(tasks.projectId, project.id)));
+      if (!predecessor) throw invalid("predecessorId", "NOT_ALLOWED");
+      if (current) {
+        const cycle = await tx.execute(sql`WITH RECURSIVE chain AS (
+          SELECT id, predecessor_id FROM tasks WHERE id = ${predecessor.id}
+          UNION SELECT task.id, task.predecessor_id FROM tasks task JOIN chain ON task.id = chain.predecessor_id
+        ) SELECT id FROM chain WHERE id = ${current.id}`);
+        if (cycle.rows.length) throw invalid("predecessorId", "NOT_ALLOWED");
+      }
+      out.predecessorId = predecessor.id;
+    }
+  }
   const start = out.startDate !== undefined ? out.startDate : (current?.startDate ?? null);
   const due = out.dueDate !== undefined ? out.dueDate : (current?.dueDate ?? null);
   if (start && due && due < start) throw invalid("dueDate", "NOT_ALLOWED");
@@ -503,7 +543,7 @@ export async function createTask(app: App, actor: Actor, projectPublicId: string
     return { id: task.id, created: true };
   });
   const [task] = await app.db.select().from(tasks).where(eq(tasks.id, taskId.id));
-  return { created: taskId.created, task: await taskView(app.db, task) };
+  return { created: taskId.created, task: await taskView(app.db, actor, task) };
 }
 
 async function findTask(db: Db, actor: Actor, publicId: string, lock = false) {
@@ -523,14 +563,18 @@ export async function getTask(app: App, actor: Actor, publicId: string) {
   const linked = await app.db
     .select({ id: tickets.publicId, number: tickets.number, title: tickets.title, status: tickets.status })
     .from(tickets)
-    .where(and(eq(tickets.taskId, task.id), await ticketScope(app.db, actor)))
+    .where(and(or(eq(tickets.taskId, task.id), task.parentTicketId ? eq(tickets.id, task.parentTicketId) : undefined), await ticketScope(app.db, actor)))
     .orderBy(desc(tickets.id))
     .limit(100);
-  return { ...(await taskView(app.db, task)), tickets: linked.map((t) => ({ ...t, number: ticketNumber(t.number) })) };
+  return { ...(await taskView(app.db, actor, task)), tickets: linked.map((t) => ({ ...t, number: ticketNumber(t.number) })) };
 }
 
 export async function updateTask(app: App, actor: Actor, publicId: string, input: z.infer<typeof taskPatch>, requestId: string) {
   await app.db.transaction(async (tx) => {
+    if (input.predecessorId !== undefined) {
+      const { project } = await findTask(tx, actor, publicId);
+      await findProject(tx, actor, project.publicId, true);
+    }
     const { task, project } = await findTask(tx, actor, publicId, true);
     await assertWriter(tx, actor, project.id);
     if (task.version !== input.expectedVersion) throw fail("VERSION_CONFLICT");
@@ -622,11 +666,13 @@ export async function projectSchedule(app: App, actor: Actor, publicId: string, 
   const span = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS;
   if (span < 0 || span > 366) throw invalid("to", "NOT_ALLOWED");
 
+  const predecessor = alias(tasks, "predecessor");
   const rows = await app.db
-    .select({ task: tasks, assigneeId: users.publicId, assigneeName: users.name, cycleId: cycles.publicId, cycleNumber: cycles.number })
+    .select({ task: tasks, assigneeId: users.publicId, assigneeName: users.name, cycleId: cycles.publicId, cycleNumber: cycles.number, predecessor: { id: predecessor.publicId, title: predecessor.title, status: predecessor.status } })
     .from(tasks)
     .leftJoin(users, eq(users.id, tasks.assigneeUserId))
     .leftJoin(cycles, eq(cycles.id, tasks.cycleId))
+    .leftJoin(predecessor, eq(predecessor.id, tasks.predecessorId))
     .where(eq(tasks.projectId, project.id))
     .orderBy(sql`coalesce(${tasks.startDate}, ${tasks.dueDate}) nulls last`, asc(tasks.id));
   const scheduled = [];
@@ -650,6 +696,7 @@ export async function projectSchedule(app: App, actor: Actor, publicId: string, 
       version: t.version,
       assignee: r.assigneeId ? { id: r.assigneeId, name: r.assigneeName! } : null,
       cycle: r.cycleId ? { id: r.cycleId, number: r.cycleNumber! } : null,
+      predecessor: r.predecessor,
     });
   }
   return { from, to, tasks: scheduled, unscheduled };

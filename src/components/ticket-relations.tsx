@@ -135,7 +135,7 @@ export function RelationsSection({
       ) : (
         <>
           {relations.primary ? (
-            <div className="mb-3 border-l-4 border-[#8a3ffc] bg-[#f6f2ff] p-3 text-sm">
+            <div className="mb-3 border-l-4 border-app-pending-border bg-app-pending-tint p-3 text-sm">
               <p className="font-semibold">
                 같은 문제의 중복 티켓입니다. 대표는{" "}
                 <Link className="cds--link" href={`/ops/tickets/${relations.primary.ticket.id}`}>

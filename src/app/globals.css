@@ -3,10 +3,38 @@
 @theme {
   --font-sans: var(--font-plex), var(--font-plex-kr), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  --color-app-surface: light-dark(#ffffff, #161616);
+  --color-app-surface-muted: light-dark(#f4f4f4, #262626);
+  --color-app-surface-hover: light-dark(#f9f9f9, #2a2a2a);
+  --color-app-surface-pressed: light-dark(#e8e8e8, #383838);
+  --color-app-border: light-dark(#c6c6c6, #585858);
+  --color-app-emphasis: light-dark(#393939, #e0e0e0);
+  --color-app-danger: light-dark(#da1e28, #ff8389);
+  --color-app-danger-emphasis: light-dark(#a2191f, #ffb3b8);
+  --color-app-success: light-dark(#198038, #6fdc8c);
+  --color-app-warning: light-dark(#8a3800, #ffb784);
+  --color-app-info-tint: light-dark(#edf5ff, #1c3555);
+  --color-app-info-selected: light-dark(#e5f0ff, #243c5a);
+  --color-app-info-hover: light-dark(#a6c8ff, #254b78);
+  --color-app-note-tint: light-dark(#fcf4d6, #3d3219);
+  --color-app-pending-tint: light-dark(#f6f2ff, #36264c);
+  --color-app-pending-border: light-dark(#8a3ffc, #be95ff);
+  --color-app-danger-tint: light-dark(#fff1f1, #43272d);
+  --color-app-success-tint: light-dark(#defbe6, #1f3a2a);
+  --color-app-track-neutral: light-dark(#e0e0e0, #424242);
+  --color-app-track-info: light-dark(#d0e2ff, #28446b);
+  --color-app-track-success: light-dark(#a7f0ba, #23482d);
+  --color-app-chart-info: #0f62fe;
+  --color-app-chart-success: light-dark(#24a148, #22834e);
+  --color-app-chart-danger: light-dark(#da1e28, #fa4d56);
+  --color-app-chart-neutral: light-dark(#8d8d8d, #686868);
 }
 
 body {
   font-family: var(--font-sans);
+  color: var(--cds-text-primary);
+  background-color: var(--cds-background);
 }
 
 @layer components {
@@ -40,6 +68,10 @@ body {
     inline-size: 4rem;
     block-size: auto;
     filter: brightness(0) invert(1);
+  }
+
+  .app-auth-logo {
+    filter: var(--app-logo-filter, none);
   }
 
   .app-location {

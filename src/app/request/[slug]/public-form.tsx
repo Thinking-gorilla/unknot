@@ -7,7 +7,7 @@ import { TicketForm, type TicketOptions } from "@/components/ticket-form";
 import { api, ApiFailure, dateTime, newKey } from "@/lib/api";
 
 /** 공개 양식(API 명세 21.1). types는 공개 범위가 public이고 켜진 유형만, requiredFields는 유형별 필수 항목이다. */
-type FormInfo = TicketOptions & { name: string; version: number; fixedType: string | null; requiredFields?: Record<string, string[]>; botCheck: { siteKey: string | null } };
+type FormInfo = TicketOptions & { name: string; version: number; fixedType: string | null; requiredFields?: Record<string, string[]>; allowedFields?: Record<string, string[]>; conditionalFields?: Record<string, import("@/lib/project-workspace").RequestFieldRule[]>; botCheck: { siteKey: string | null } };
 type Receipt = { receiptNumber: string; submittedAt: string };
 
 export function PublicForm({ slug }: { slug: string }) {
@@ -32,7 +32,7 @@ export function PublicForm({ slug }: { slug: string }) {
     return (
       <div role="status">
         <h1 className="text-2xl font-semibold">접수했습니다</h1>
-        <p className="mt-4 text-sm text-[#525252]">접수 번호</p>
+        <p className="mt-4 text-sm text-(--cds-text-secondary)">접수 번호</p>
         <p className="font-mono text-3xl">{receipt.receiptNumber}</p>
         <p className="mt-4 text-sm">{dateTime(receipt.submittedAt)}에 접수했습니다. 처리 결과는 입력한 이메일로 알려 드립니다. 문의할 때 접수 번호를 알려 주세요.</p>
         <Button
@@ -55,7 +55,7 @@ export function PublicForm({ slug }: { slug: string }) {
       <TicketForm
         options={form}
         fixedType={form.fixedType}
-        rules={Object.fromEntries(Object.entries(form.requiredFields ?? {}).map(([type, required]) => [type, { required: required ?? [] }]))}
+        rules={Object.fromEntries(form.types.map((type) => [type, { allowed: form.allowedFields?.[type], required: form.requiredFields?.[type] ?? [], conditional: form.conditionalFields?.[type] }]))}
         askEmail
         submitLabel="접수"
         extra={<BotCheck siteKey={form.botCheck.siteKey} binding={slug} round={round} onToken={(token) => (botToken.current = token)} />}

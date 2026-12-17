@@ -70,7 +70,7 @@ export function RolledBack({ at }: { at: string | null }) {
       <Tag size="sm" type="red">
         롤백됨
       </Tag>
-      <span className="text-xs text-[#525252]">{dateTime(at)}</span>
+      <span className="text-xs text-(--cds-text-secondary)">{dateTime(at)}</span>
     </span>
   ) : (
     <>—</>
@@ -133,11 +133,11 @@ export function DeploymentHistory({ projectId, repositories, fixed }: { projectI
   };
 
   if (!repository)
-    return <p className="bg-[#f4f4f4] px-4 py-6 text-center text-sm text-[#525252]">GitHub 저장소를 연결하면 그 저장소의 릴리스·배포·롤백·승인 기록이 여기에 쌓입니다.</p>;
+    return <p className="bg-app-surface-muted px-4 py-6 text-center text-sm text-(--cds-text-secondary)">GitHub 저장소를 연결하면 그 저장소의 릴리스·배포·롤백·승인 기록이 여기에 쌓입니다.</p>;
 
   return (
     <div>
-      <p className="mb-3 text-sm text-[#525252]">
+      <p className="mb-3 text-sm text-(--cds-text-secondary)">
         {fixed ? <span className="font-mono">{fixed.fullName}</span> : "연결한 저장소"}에서 GitHub이 알려 준 기록입니다. unknot은 배포를 실행하거나 승인하지 않습니다. 운영 환경은 GitHub의 운영 표시나 환경 이름(production·prod·live)으로 판단합니다.
       </p>
       <div className="mb-4 flex flex-wrap items-end gap-4">
@@ -186,7 +186,7 @@ export function DeploymentHistory({ projectId, repositories, fixed }: { projectI
       {!page ? (
         error ? null : <SkeletonText paragraph lineCount={4} />
       ) : page.items.length === 0 ? (
-        <p className="bg-[#f4f4f4] px-4 py-6 text-center text-sm text-[#525252]">
+        <p className="bg-app-surface-muted px-4 py-6 text-center text-sm text-(--cds-text-secondary)">
           {filters.kind || filters.result || filters.environment || (!fixed && filters.repository) ? "조건에 맞는 기록이 없습니다." : "아직 받은 기록이 없습니다. GitHub에서 배포하거나 릴리스를 게시하면 여기에 나타납니다."}
         </p>
       ) : (
@@ -212,7 +212,7 @@ export function DeploymentHistory({ projectId, repositories, fixed }: { projectI
                     {fixed ? null : (
                       <TableCell>
                         <span title={record.repository.fullName}>{record.repository.label}</span>
-                        {record.repository.removed ? <span className="ml-1 text-xs text-[#6f6f6f]">(뺀 연결)</span> : null}
+                        {record.repository.removed ? <span className="ml-1 text-xs text-(--cds-text-helper)">(뺀 연결)</span> : null}
                       </TableCell>
                     )}
                     <TableCell>{DEPLOYMENT_KIND_NAMES[record.kind] ?? record.kind}</TableCell>
@@ -304,7 +304,7 @@ export function ReleaseModal({
         {!items ? (
           error ? null : <SkeletonText paragraph lineCount={3} />
         ) : items.length === 0 ? (
-          <p className="bg-[#f4f4f4] px-4 py-4 text-center text-sm text-[#525252]">고를 수 있는 운영 배포가 없습니다. GitHub에서 운영 환경에 배포하면 여기에 나타납니다.</p>
+          <p className="bg-app-surface-muted px-4 py-4 text-center text-sm text-(--cds-text-secondary)">고를 수 있는 운영 배포가 없습니다. GitHub에서 운영 환경에 배포하면 여기에 나타납니다.</p>
         ) : (
           <RadioButtonGroup legendText="운영 배포 (최근 순)" name="release-choice" orientation="vertical" valueSelected={choice} onChange={(value) => setChoice(String(value))}>
             {items.map((record) => (
@@ -365,9 +365,9 @@ export function GithubSettings({ project, run }: { project: GithubProject; run: 
   };
 
   return (
-    <section className="mt-6 border border-[#e0e0e0] p-4">
+    <section className="mt-6 border border-(--cds-border-subtle-00) p-4">
       <h2 className="mb-1 text-sm font-semibold">GitHub Project</h2>
-      <p className="mb-3 text-xs text-[#525252]">
+      <p className="mb-3 text-xs text-(--cds-text-secondary)">
         지정하면 이 프로젝트 티켓의 이관이 GitHub 이슈와 연결될 때 그 이슈를 Project에 등록합니다. 저장소가 여럿이어도 Project는 하나입니다. 지정할 때 이미 연결된 이관도 등록하고, 실패했던 등록은 다시 시도합니다.
       </p>
       {editable ? (
@@ -380,7 +380,7 @@ export function GithubSettings({ project, run }: { project: GithubProject; run: 
               저장
             </Button>
           </div>
-          <p className="mt-1 text-xs text-[#6f6f6f]">Project의 노드 ID(PVT_로 시작). 비우고 저장하면 지정을 풉니다.</p>
+          <p className="mt-1 text-xs text-(--cds-text-helper)">Project의 노드 ID(PVT_로 시작). 비우고 저장하면 지정을 풉니다.</p>
         </div>
       ) : (
         <p className="break-all font-mono text-sm">{project.githubProjectId ?? "지정 안 함"}</p>
@@ -437,7 +437,7 @@ export function IssueImportSettings({
   return (
     <div>
       <h3 className="mb-1 text-sm font-semibold">이슈 가져오기</h3>
-      <p className="mb-3 text-xs text-[#525252]">
+      <p className="mb-3 text-xs text-(--cds-text-secondary)">
         켜면 이 저장소에서 범위 안의 열린 이슈를 한 번 가져오고, 그 뒤로는 이슈가 생기거나 바뀔 때마다 가져옵니다. 가져온 작업은 할 일·백로그로 들어갑니다. PR, unknot이 만든 이슈, 이미 연결된 이슈는 가져오지 않습니다.
       </p>
       <p className="mb-3 text-sm">지금: {current.mode === "off" ? "가져오지 않음" : `${ISSUE_IMPORT_MODE_NAMES[current.mode] ?? current.mode} "${current.value ?? ""}"`}</p>
@@ -471,9 +471,9 @@ export function IssueImportSettings({
           </Button>
         </div>
       ) : (
-        <p className="text-xs text-[#6f6f6f]">관리자, 프로젝트 담당자, 이 저장소의 담당자가 바꿀 수 있습니다.</p>
+        <p className="text-xs text-(--cds-text-helper)">관리자, 프로젝트 담당자, 이 저장소의 담당자가 바꿀 수 있습니다.</p>
       )}
-      {editable && blocked ? <p className="mt-2 text-xs text-[#a2191f]">저장소를 지금 쓸 수 없어 가져오기를 켤 수 없습니다.</p> : null}
+      {editable && blocked ? <p className="mt-2 text-xs text-app-danger-emphasis">저장소를 지금 쓸 수 없어 가져오기를 켤 수 없습니다.</p> : null}
     </div>
   );
 }

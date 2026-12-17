@@ -125,7 +125,7 @@ export function ReplyTemplates() {
           </Button>
         ) : null}
         <Toggle id="templates-archived" size="sm" labelText="보관한 것 보기" labelA="보관한 것 보기" labelB="보관한 것 보기" hideLabel toggled={archived} onToggle={setArchived} />
-        <p className="text-sm text-[#525252]">
+        <p className="text-sm text-(--cds-text-secondary)">
           {tab === "shared"
             ? page?.canManageShared
               ? `조직의 모든 담당자가 씁니다. ${active}/${page.limits.shared}개`
@@ -136,7 +136,7 @@ export function ReplyTemplates() {
       {!page ? (
         <SkeletonText paragraph lineCount={5} />
       ) : items.length === 0 ? (
-        <p className="border-b border-[#e0e0e0] bg-[#f4f4f4] px-4 py-6 text-center text-sm text-[#525252]">
+        <p className="border-b border-(--cds-border-subtle-00) bg-app-surface-muted px-4 py-6 text-center text-sm text-(--cds-text-secondary)">
           {tab === "shared" ? "공용 템플릿이 없습니다." : "내 템플릿이 없습니다. 자주 쓰는 답변을 저장해 두면 답변 작성 창에서 골라 넣을 수 있습니다."}
         </p>
       ) : (
@@ -160,10 +160,10 @@ export function ReplyTemplates() {
                     </Tag>
                   ) : null}
                 </TableCell>
-                <TableCell className="max-w-md text-[#525252]">{preview(item.body)}</TableCell>
+                <TableCell className="max-w-md text-(--cds-text-secondary)">{preview(item.body)}</TableCell>
                 <TableCell className="whitespace-nowrap text-sm">
                   {item.updatedBy.name}
-                  <span className="block text-xs text-[#6f6f6f]">{dateTime(item.updatedAt)}</span>
+                  <span className="block text-xs text-(--cds-text-helper)">{dateTime(item.updatedAt)}</span>
                 </TableCell>
                 <TableCell className="w-12">
                   {item.can.length ? (
@@ -216,7 +216,7 @@ export function ReplyTemplates() {
               invalidText={formError.body}
               onChange={(e) => setForm({ ...form, body: e.target.value })}
             />
-            <div className="text-sm text-[#525252]">
+            <div className="text-sm text-(--cds-text-secondary)">
               <p className="mb-1">채움 항목: 넣으면 고를 때 그 티켓의 값으로 바뀝니다. 값이 없으면 그대로 남고 알려 줍니다.</p>
               <div className="flex flex-wrap gap-1">
                 {(page?.variables ?? []).map((name) => (

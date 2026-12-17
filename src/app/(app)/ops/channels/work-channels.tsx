@@ -140,7 +140,7 @@ export function WorkChannels({ startUnread }: { startUnread: boolean }) {
                 <li key={item.id}>
                   <button type="button" aria-current={item.id === channel.id ? "true" : undefined}
                     onClick={() => { setSelected(item.id); setFilter(startUnread && item.unreadCount > 0 ? "unread" : "all"); }}
-                    className={`flex w-full items-center gap-2 border-l-2 px-2 py-2 text-left text-sm hover:bg-[#edf5ff] ${item.id === channel.id ? "border-(--cds-border-interactive) bg-[#edf5ff] font-semibold" : "border-transparent"}`}>
+                    className={`flex w-full items-center gap-2 border-l-2 px-2 py-2 text-left text-sm hover:bg-app-info-tint ${item.id === channel.id ? "border-(--cds-border-interactive) bg-app-info-tint font-semibold" : "border-transparent"}`}>
                     <Hashtag size={16} className="shrink-0 text-(--cds-text-secondary)" aria-hidden />
                     <span className="min-w-0 flex-1 break-words">{item.name}</span>
                     {item.unreadCount > 0 && <span className="rounded-full bg-[#0043ce] px-2 py-0.5 text-xs text-white" aria-label={`읽지 않은 알림 ${item.unreadCount}개`}>{item.unreadCount}</span>}
@@ -272,7 +272,7 @@ function ChannelView({ channel, canManage, filter, onFilter, onChanged, onArchiv
         {!query && filter !== "pinned" && <NewMessageStatus key={filter} items={timeline.data?.items} label="새 채널 메시지" />}
         <ol className="divide-y divide-(--cds-border-subtle-00)">
           {timeline.data?.items.map((item) => (
-            <li key={item.id} className={item.unread || item.unreadReplies ? "bg-[#edf5ff]/60" : undefined}>
+            <li key={item.id} className={item.unread || item.unreadReplies ? "bg-app-info-tint/60" : undefined}>
               <MessageBody message={item} />
               <div className="flex flex-wrap gap-1 px-3 pb-3">
                 <Button kind="ghost" size="sm" onClick={() => setThread(item)}>
@@ -387,7 +387,7 @@ function Thread({ channelId, root, onClose, onChanged }: { channelId: string; ro
       <NewMessageStatus items={timeline.data?.items} label="새 스레드 답글" />
       <More timeline={timeline} />
       <ol className="divide-y divide-(--cds-border-subtle-00)">
-        {timeline.data?.items.slice().reverse().map((item) => <li key={item.id} className={item.unread ? "bg-[#edf5ff]/60" : undefined}><MessageBody message={item} /></li>)}
+        {timeline.data?.items.slice().reverse().map((item) => <li key={item.id} className={item.unread ? "bg-app-info-tint/60" : undefined}><MessageBody message={item} /></li>)}
       </ol>
       {unread.length > 0 && <Button kind="ghost" size="sm" disabled={busy} onClick={() => void markRead()}>표시된 알림 읽음</Button>}
       <ChannelComposer channelId={channelId} parentId={root.id} onPosted={refresh} />

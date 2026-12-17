@@ -37,7 +37,7 @@ export default function ResetPage() {
     return (
       <Stack gap={6}>
         <h1 className="text-2xl font-semibold">비밀번호를 바꿨습니다</h1>
-        <p className="text-sm text-[#525252]">모든 기기에서 로그아웃됐습니다. 새 비밀번호로 로그인하세요.</p>
+        <p className="text-sm text-(--cds-text-secondary)">모든 기기에서 로그아웃됐습니다. 새 비밀번호로 로그인하세요.</p>
         <Button href="/login">로그인</Button>
       </Stack>
     );
@@ -46,7 +46,7 @@ export default function ResetPage() {
     return (
       <Stack gap={6}>
         <h1 className="text-2xl font-semibold">링크를 다시 열어 주세요</h1>
-        <p className="text-sm text-[#525252]">메일의 재설정 링크로 들어와야 합니다. 링크가 만료됐다면 다시 요청하세요.</p>
+        <p className="text-sm text-(--cds-text-secondary)">메일의 재설정 링크로 들어와야 합니다. 링크가 만료됐다면 다시 요청하세요.</p>
         <Link href="/forgot">재설정 링크 다시 받기</Link>
       </Stack>
     );

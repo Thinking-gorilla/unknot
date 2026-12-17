@@ -128,7 +128,7 @@ export function Knowledge({ isAdmin, initialArticle }: { isAdmin: boolean; initi
           </Button>
         </div>
       </div>
-      <p className="mb-4 text-sm text-[#525252]">
+      <p className="mb-4 text-sm text-(--cds-text-secondary)">
         {audience === "public"
           ? "게시된 공개 FAQ는 로그인한 고객 포털의 자주 묻는 질문에 보입니다. 고객별 내용이나 티켓 번호, 직원 화면 주소는 넣지 마세요."
           : "내부 문서는 관리자·담당자만 봅니다. 장애 대응 절차나 처리 기준을 적어 두세요."}
@@ -169,7 +169,7 @@ export function Knowledge({ isAdmin, initialArticle }: { isAdmin: boolean; initi
       {!page ? (
         error ? null : <SkeletonText paragraph lineCount={5} />
       ) : page.items.length === 0 ? (
-        <p className="bg-[#f4f4f4] px-4 py-6 text-center text-sm text-[#525252]">
+        <p className="bg-app-surface-muted px-4 py-6 text-center text-sm text-(--cds-text-secondary)">
           {q || status ? "조건에 맞는 문서가 없습니다." : audience === "public" ? "공개 FAQ가 없습니다. 반복되는 문의의 답을 문서로 남겨 보세요." : "내부 문서가 없습니다."}
         </p>
       ) : (
@@ -190,7 +190,7 @@ export function Knowledge({ isAdmin, initialArticle }: { isAdmin: boolean; initi
                     <button type="button" className="cds--link text-left" onClick={() => open(row.id)}>
                       {row.title}
                     </button>
-                    <span className="block font-mono text-xs text-[#6f6f6f]">{row.slug}</span>
+                    <span className="block font-mono text-xs text-(--cds-text-helper)">{row.slug}</span>
                   </TableCell>
                   <TableCell>
                     <Tag size="sm" type={ARTICLE_STATUS_TAGS[row.status] ?? "gray"}>
@@ -200,7 +200,7 @@ export function Knowledge({ isAdmin, initialArticle }: { isAdmin: boolean; initi
                   <TableCell>{row.ticketCount}건</TableCell>
                   <TableCell className="whitespace-nowrap">
                     {dateTime(row.updatedAt)}
-                    <span className="block text-xs text-[#6f6f6f]">{row.updatedBy.name}</span>
+                    <span className="block text-xs text-(--cds-text-helper)">{row.updatedBy.name}</span>
                   </TableCell>
                 </TableRow>
               ))}
@@ -289,7 +289,7 @@ function ArticleView({ articleId, isAdmin, onBack }: { articleId: string; isAdmi
             <Tag size="sm" type={ARTICLE_STATUS_TAGS[article.status] ?? "gray"}>
               {ARTICLE_STATUS_NAMES[article.status] ?? article.status}
             </Tag>
-            <span className="font-mono text-xs text-[#6f6f6f]">{article.slug}</span>
+            <span className="font-mono text-xs text-(--cds-text-helper)">{article.slug}</span>
           </div>
           <h1 className="mt-2 break-words text-2xl font-semibold">{article.title}</h1>
         </div>
@@ -317,7 +317,7 @@ function ArticleView({ articleId, isAdmin, onBack }: { articleId: string; isAdmi
           subtitle="공개 FAQ는 TKT-번호, /ops/, /admin/ 주소가 있으면 게시할 수 없습니다. 본문을 고친 뒤 검토를 요청하세요."
         />
       ) : null}
-      {article.status === "in_review" && !isAdmin ? <p className="mt-3 text-sm text-[#525252]">검토 중입니다. 관리자가 승인·게시하거나 초안으로 되돌립니다.</p> : null}
+      {article.status === "in_review" && !isAdmin ? <p className="mt-3 text-sm text-(--cds-text-secondary)">검토 중입니다. 관리자가 승인·게시하거나 초안으로 되돌립니다.</p> : null}
       {article.status === "published" && article.audience === "public" ? (
         <p className="mt-3 text-sm">
           고객 포털에 게시돼 있습니다.{" "}
@@ -328,7 +328,7 @@ function ArticleView({ articleId, isAdmin, onBack }: { articleId: string; isAdmi
       ) : null}
 
       <div className="mt-6 grid gap-6 md:grid-cols-[1fr_16rem]">
-        <section className="whitespace-pre-wrap break-words border border-[#e0e0e0] p-4 text-sm leading-6">{article.body}</section>
+        <section className="whitespace-pre-wrap break-words border border-(--cds-border-subtle-00) p-4 text-sm leading-6">{article.body}</section>
         <dl className="text-sm">
           {(
             [
@@ -340,7 +340,7 @@ function ArticleView({ articleId, isAdmin, onBack }: { articleId: string; isAdmi
             ] as const
           ).map(([label, value]) => (
             <div key={label} className="py-1.5">
-              <dt className="text-xs text-[#6f6f6f]">{label}</dt>
+              <dt className="text-xs text-(--cds-text-helper)">{label}</dt>
               <dd>{value}</dd>
             </div>
           ))}

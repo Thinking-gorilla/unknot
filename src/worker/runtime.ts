@@ -31,6 +31,7 @@ import { cleanupGitHub, markWebhookFailed, processTransfer, processWebhook } fro
 import type { App } from "@/server/app";
 import type { Env } from "@/server/env";
 import type { Db } from "@/server/services/accounts";
+import { sweepProjectAutomation } from "@/server/services/project-automation";
 import { sweepResolved, sweepWaiting } from "@/server/services/ticket-ops";
 import { processTriage } from "@/server/services/ai-triage";
 import { processInbound } from "@/server/services/inbound-mail";
@@ -124,7 +125,7 @@ export async function startWorker(options: WorkerOptions) {
   } as unknown as App;
   await boss.createQueue(WAITING_SWEEP_QUEUE);
   // 답변 대기 정리와 해결 뒤 무응답 종료(코드·상태 정의서 18.3)를 함께 돈다.
-  await boss.work(WAITING_SWEEP_QUEUE, async () => ({ waiting: await sweepWaiting(sweepApp), resolved: await sweepResolved(sweepApp) }));
+  await boss.work(WAITING_SWEEP_QUEUE, async () => ({ waiting: await sweepWaiting(sweepApp), resolved: await sweepResolved(sweepApp), automation: await sweepProjectAutomation(sweepApp) }));
   await boss.schedule(WAITING_SWEEP_QUEUE, "*/15 * * * *");
 
   // GitHub 이관과 웹훅(API 명세 14.4, 14.6). 일시 오류는 던져서 큐가 다시 시도하게 한다.
