@@ -110,6 +110,19 @@ body {
     flex-shrink: 0;
   }
 
+  .app-header-appearance {
+    inset: calc(var(--app-topbar-height) + 0.25rem) 0.5rem auto auto;
+    inline-size: min(14rem, calc(100% - 1rem));
+    max-block-size: calc(100dvh - var(--app-topbar-height) - 0.75rem);
+    overflow: auto;
+    margin: 0;
+    border: 1px solid var(--cds-border-subtle-00);
+    padding: 1rem;
+    background: var(--cds-layer-01);
+    color: var(--cds-text-primary);
+    box-shadow: 0 0.25rem 0.75rem rgb(0 0 0 / 24%);
+  }
+
   .app-viewer {
     display: none;
     max-inline-size: 11rem;
@@ -125,7 +138,7 @@ body {
   .app-workspace {
     min-block-size: 100dvh;
     padding-block-start: var(--app-topbar-height);
-    background-color: var(--cds-layer-01);
+    background-color: light-dark(var(--cds-background), var(--cds-layer-01));
   }
 
   .app-content {
@@ -238,10 +251,19 @@ body {
     overflow: hidden;
   }
 
-  @media (width < 22.5rem) {
+  @media (width < 25rem) {
     .app-topbar .cds--header__action {
-      inline-size: 2.75rem;
-      min-inline-size: 2.75rem;
+      inline-size: 2.5rem;
+      min-inline-size: 2.5rem;
+    }
+
+    .app-topbar .app-menu-toggle-mobile {
+      inline-size: 2.5rem;
+      min-inline-size: 2.5rem;
+    }
+
+    .app-topbar .app-brand {
+      padding-inline: 0.375rem;
     }
   }
 

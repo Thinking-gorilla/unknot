@@ -13,6 +13,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { HeaderAppearance } from "@/components/appearance-settings";
 import { NotificationBell } from "@/components/notification-bell";
 import { api, ROLE_NAMES } from "@/lib/api";
 import { reloadTo } from "@/lib/navigate";
@@ -209,6 +210,7 @@ export function Shell({ viewer, initialSidebarExpanded, children }: {
             <Help size={20} />
           </HeaderGlobalAction>
           <NotificationBell staff={staff} />
+          <HeaderAppearance />
           <HeaderGlobalAction aria-label="내 계정" onClick={() => reloadTo("/account")}>
             <UserAvatar size={20} />
           </HeaderGlobalAction>
