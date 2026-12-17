@@ -1,13 +1,23 @@
 import { cookies } from "next/headers";
 import { Shell } from "@/components/shell";
-import { requireViewer } from "@/server/page-auth";
+import { getApp } from "@/server/app";
+import { isStaff } from "@/server/auth/actor";
+import { requireActor } from "@/server/page-auth";
+import { listActiveProjectLinks } from "@/server/services/projects";
 
 /** 로그인한 화면의 입구. 세션이 없으면 로그인으로 보낸다. */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const viewer = await requireViewer();
-  const initialSidebarExpanded = (await cookies()).get("unknot_sidebar")?.value !== "false";
+  const actor = await requireActor();
+  const [cookieStore, projectLinks] = await Promise.all([
+    cookies(),
+    isStaff(actor.role) ? listActiveProjectLinks(getApp(), actor) : [],
+  ]);
+  const { name, role, organizationName } = actor;
+  const initialSidebarExpanded = cookieStore.get("unknot_sidebar")?.value !== "false";
+  const initialProjectsExpanded = cookieStore.get("unknot_projects_expanded")?.value !== "false";
   return (
-    <Shell viewer={viewer} initialSidebarExpanded={initialSidebarExpanded}>
+    <Shell viewer={{ name, role, organizationName }} initialSidebarExpanded={initialSidebarExpanded}
+      initialProjectsExpanded={initialProjectsExpanded} projectLinks={projectLinks}>
       {children}
     </Shell>
   );

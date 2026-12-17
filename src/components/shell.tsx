@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Activity, AddAlt, Application, Chat, ChartLine, Close, Dashboard, Document,
+  Activity, AddAlt, Application, Chat, ChartLine, ChevronDown, ChevronRight, Close, Dashboard, Document,
   Email, Help, Logout, Notification, Settings,
   TextAlignLeft, Ticket, Time, UserAvatar, WarningAlt,
 } from "@carbon/icons-react";
@@ -25,9 +25,11 @@ const REQUESTERS = ["member", "customer", "customer_admin"];
 const EVERYONE = [...STAFF, ...REQUESTERS];
 const ADMIN = ["admin"];
 const DESKTOP_MENU = "(min-width: 66rem)";
+const PROJECTS_PATH = "/ops/projects";
 
 type NavItem = { href: string; label: string; icon: typeof Dashboard; roles: string[] };
 type NavGroup = { id: string; label: string; items: NavItem[] };
+type ProjectLink = { id: string; name: string };
 
 const NAV: NavGroup[] = [
   {
@@ -40,7 +42,7 @@ const NAV: NavGroup[] = [
   },
   {
     id: "development", label: "개발·배포", items: [
-      { href: "/ops/projects", label: "프로젝트", icon: Application, roles: STAFF },
+      { href: PROJECTS_PATH, label: "프로젝트", icon: Application, roles: STAFF },
     ],
   },
   {
@@ -89,13 +91,24 @@ function Location({ group, item, pathname }: { group?: string; item?: NavItem; p
   );
 }
 
-function AppNavigation({ groups, current, onNavigate, idPrefix, collapsed = false }: {
+function AppNavigation({ groups, current, pathname, projectLinks, projectsExpanded, onToggleProjects, onNavigate, idPrefix, collapsed = false }: {
   groups: NavGroup[];
   current?: string;
+  pathname: string;
+  projectLinks: ProjectLink[];
+  projectsExpanded: boolean;
+  onToggleProjects: () => void;
   onNavigate?: () => void;
   idPrefix: string;
   collapsed?: boolean;
 }) {
+  const showProjects = !collapsed && projectLinks.length > 0;
+  const projectListId = `${idPrefix}-active-projects`;
+  const currentProject = showProjects && projectsExpanded ? projectLinks.find(({ id }) => {
+    const href = `${PROJECTS_PATH}/${id}`;
+    return pathname === href || pathname.startsWith(`${href}/`);
+  }) : undefined;
+
   return (
     <nav aria-label="주 메뉴" className="app-sidebar-nav">
       {groups.map((group) => (
@@ -106,16 +119,51 @@ function AppNavigation({ groups, current, onNavigate, idPrefix, collapsed = fals
           <ul>
             {group.items.map(({ href, icon: Icon, label }) => (
               <li key={href} className="min-w-0">
-                <Link
-                  href={href}
-                  aria-current={href === current ? "page" : undefined}
-                  title={collapsed ? label : undefined}
-                  className="app-sidebar-link"
-                  onClick={onNavigate}
-                >
-                  <Icon size={16} aria-hidden className="shrink-0" />
-                  <span>{label}</span>
-                </Link>
+                <div className="flex">
+                  <Link
+                    href={href}
+                    aria-current={href === current && !(href === PROJECTS_PATH && currentProject) ? "page" : undefined}
+                    title={collapsed ? label : undefined}
+                    className="app-sidebar-link min-w-0 flex-1"
+                    onClick={onNavigate}
+                  >
+                    <Icon size={16} aria-hidden className="shrink-0" />
+                    <span>{label}</span>
+                  </Link>
+                  {href === PROJECTS_PATH && showProjects ? (
+                    <button
+                      type="button"
+                      className="app-sidebar-button grid w-10 shrink-0 place-items-center"
+                      aria-label={projectsExpanded ? "활성 프로젝트 접기" : "활성 프로젝트 펼치기"}
+                      aria-expanded={projectsExpanded}
+                      aria-controls={projectListId}
+                      onClick={onToggleProjects}
+                    >
+                      {projectsExpanded ? <ChevronDown size={16} aria-hidden /> : <ChevronRight size={16} aria-hidden />}
+                    </button>
+                  ) : null}
+                </div>
+                {href === PROJECTS_PATH && showProjects ? (
+                  <ul id={projectListId} aria-label="활성 프로젝트" className="app-sidebar-projects" hidden={!projectsExpanded}>
+                    {projectLinks.map(({ id, name }) => {
+                      const projectHref = `${PROJECTS_PATH}/${id}`;
+                      return (
+                        <li key={id}>
+                          <Link
+                            href={projectHref}
+                            prefetch={false}
+                            aria-current={currentProject?.id === id ? (pathname === projectHref ? "page" : "location") : undefined}
+                            title={name}
+                            className="app-sidebar-link"
+                            onClick={onNavigate}
+                          >
+                            <span>{name}</span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -126,9 +174,11 @@ function AppNavigation({ groups, current, onNavigate, idPrefix, collapsed = fals
 }
 
 /** 로그인한 화면의 공통 틀. */
-export function Shell({ viewer, initialSidebarExpanded, children }: {
+export function Shell({ viewer, initialSidebarExpanded, initialProjectsExpanded, projectLinks, children }: {
   viewer: ShellViewer;
   initialSidebarExpanded: boolean;
+  initialProjectsExpanded: boolean;
+  projectLinks: ProjectLink[];
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -139,6 +189,7 @@ export function Shell({ viewer, initialSidebarExpanded, children }: {
     .sort((a, b) => b.item.href.length - a.item.href.length)[0];
   const staff = STAFF.includes(viewer.role);
   const [sidebarExpanded, setSidebarExpanded] = useState(initialSidebarExpanded);
+  const [projectsExpanded, setProjectsExpanded] = useState(initialProjectsExpanded);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const mobileDrawer = useRef<HTMLDialogElement>(null);
   const viewerLabel = `${viewer.name} · ${ROLE_NAMES[viewer.role]}`;
@@ -165,6 +216,12 @@ export function Shell({ viewer, initialSidebarExpanded, children }: {
     const expanded = !sidebarExpanded;
     setSidebarExpanded(expanded);
     document.cookie = `unknot_sidebar=${expanded}; path=/; max-age=31536000; samesite=lax`;
+  }
+
+  function toggleProjects() {
+    const expanded = !projectsExpanded;
+    setProjectsExpanded(expanded);
+    document.cookie = `unknot_projects_expanded=${expanded}; path=/; max-age=31536000; samesite=lax`;
   }
 
   async function logout() {
@@ -222,7 +279,9 @@ export function Shell({ viewer, initialSidebarExpanded, children }: {
 
       <div className="app-workspace" data-sidebar-collapsed={!sidebarExpanded || undefined}>
         <aside id="app-desktop-menu" className="app-sidebar-desktop cds--g10">
-          <AppNavigation groups={groups} current={current?.item.href} idPrefix="app-side-nav" collapsed={!sidebarExpanded} />
+          <AppNavigation groups={groups} current={current?.item.href} pathname={pathname} projectLinks={projectLinks}
+            projectsExpanded={projectsExpanded} onToggleProjects={toggleProjects}
+            idPrefix="app-side-nav" collapsed={!sidebarExpanded} />
         </aside>
         <main id="main" tabIndex={-1} className="app-content">
           {children}
@@ -249,7 +308,8 @@ export function Shell({ viewer, initialSidebarExpanded, children }: {
               <Close size={20} aria-hidden />
             </button>
           </div>
-          <AppNavigation groups={groups} current={current?.item.href} idPrefix="app-drawer-nav"
+          <AppNavigation groups={groups} current={current?.item.href} pathname={pathname} projectLinks={projectLinks} idPrefix="app-drawer-nav"
+            projectsExpanded={projectsExpanded} onToggleProjects={toggleProjects}
             onNavigate={() => mobileDrawer.current?.close()} />
         </div>
       </dialog>

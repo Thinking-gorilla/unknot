@@ -4,6 +4,7 @@ import {
   Button, Checkbox, CodeSnippet, InlineNotification, Modal, Select, SelectItem, Stack, Tab, TabList, TabPanel, TabPanels, Table, TableBody, TableCell, TableHead,
   TableHeader, TableRow, Tabs, Tag, TextArea, TextInput, Toggle,
 } from "@carbon/react";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useReauth } from "@/components/reauth";
 import { GithubAccounts } from "./github-accounts";
@@ -435,6 +436,7 @@ type Project = Named & { isActive: boolean; hasWidget: boolean };
 type Widget = { projectId: string; formId: string | null; publicKey: string | null; isActive: boolean; allowedOrigins: string[]; version: number; installSnippet: string | null };
 
 function ProjectsTab({ forms }: { forms: Form[] }) {
+  const router = useRouter();
   const list = useList<Project>("/admin/projects");
   const { run, banner } = useAction();
   const [name, setName] = useState("");
@@ -473,6 +475,7 @@ function ProjectsTab({ forms }: { forms: Form[] }) {
             if (await run(() => api("POST", "/admin/projects", { body: { name } }), "프로젝트를 만들었습니다.")) {
               setName("");
               void list.reload();
+              router.refresh();
             }
           }}
         >

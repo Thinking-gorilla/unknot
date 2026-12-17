@@ -231,6 +231,14 @@ async function cycleView(db: Db, cycle: Cycle | null) {
 
 // ── 프로젝트 ────────────────────────────────────────────────────
 
+export async function listActiveProjectLinks(app: App, actor: Actor) {
+  assertStaff(actor);
+  return app.db.select({ id: projects.publicId, name: projects.name })
+    .from(projects)
+    .where(and(eq(projects.organizationId, actor.organizationId), eq(projects.isActive, true)))
+    .orderBy(asc(projects.name), asc(projects.id));
+}
+
 export async function listProjects(app: App, actor: Actor, active: string | null) {
   assertStaff(actor);
   const rows = await app.db

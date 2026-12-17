@@ -55,6 +55,7 @@ export function Projects() {
         },
       });
       router.push(`/ops/projects/${project.id}`);
+      router.refresh();
     } catch (problem) {
       setFailure(problem);
       setBusy(false);

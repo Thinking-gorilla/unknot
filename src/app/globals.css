@@ -198,22 +198,33 @@ body {
     white-space: nowrap;
   }
 
+  .app-sidebar-projects {
+    margin-inline-start: 1.5rem;
+    border-inline-start: 1px solid var(--cds-border-subtle-00);
+  }
+
+  .app-sidebar-projects .app-sidebar-link {
+    min-block-size: 2.25rem;
+    padding-inline-start: 0.625rem;
+    font-size: 0.8125rem;
+  }
+
   @media (any-hover: hover) {
-    .app-sidebar-link:not([aria-current="page"]):hover,
+    .app-sidebar-link:not([aria-current]):hover,
     .app-sidebar-button:hover {
       color: var(--cds-text-primary);
       background-color: var(--cds-background-hover);
     }
   }
 
-  .app-sidebar-link[aria-current="page"] {
+  .app-sidebar-link[aria-current] {
     position: relative;
     color: var(--cds-text-primary);
     background-color: var(--cds-background-selected);
     font-weight: 600;
   }
 
-  .app-sidebar-link[aria-current="page"]::before {
+  .app-sidebar-link[aria-current]::before {
     position: absolute;
     inset-block: 0;
     inset-inline-start: 0;

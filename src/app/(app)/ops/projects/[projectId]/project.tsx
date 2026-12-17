@@ -4,7 +4,7 @@ import {
   Button, Checkbox, InlineNotification, Modal, ProgressBar, ProgressIndicator, ProgressStep, Select, SelectItem, SkeletonText, Stack, Tag, TextArea, TextInput, Toggle,
 } from "@carbon/react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { MonthlyWorkReport } from "@/components/work-report";
 import { PROJECT_TABS, projectMilestones, projectTab, type ProjectTab } from "@/lib/project-workspace";
 import type { ProjectTickets } from "@/server/services/project-workspace";
@@ -849,6 +849,7 @@ function TaskModal({ project, isAdmin, task, tasks, parentId, tickets, onClose, 
 type Run = (action: () => Promise<unknown>, done: string) => Promise<boolean>;
 
 function ProjectEdit({ project, onClose, run }: { project: ProjectView; onClose(): void; run: Run }) {
+  const router = useRouter();
   const [form, setForm] = useState({ name: project.name, goal: project.goal ?? "", targetDate: project.targetDate ?? "", qaDate: project.qaDate ?? "", releaseDate: project.releaseDate ?? "", description: project.description ?? "", isActive: project.isActive });
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
   return (
@@ -868,7 +869,10 @@ function ProjectEdit({ project, onClose, run }: { project: ProjectView; onClose(
         if (form.qaDate !== (project.qaDate ?? "")) body.qaDate = form.qaDate || null;
         if (form.releaseDate !== (project.releaseDate ?? "")) body.releaseDate = form.releaseDate || null;
         if (form.isActive !== project.isActive) body.isActive = form.isActive;
-        if (await run(() => api("PATCH", `/projects/${project.id}`, { body }), "프로젝트를 저장했습니다.")) onClose();
+        if (await run(() => api("PATCH", `/projects/${project.id}`, { body }), "프로젝트를 저장했습니다.")) {
+          onClose();
+          if ("name" in body || "isActive" in body) router.refresh();
+        }
       }}
     >
       <Stack gap={5}>
