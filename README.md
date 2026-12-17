@@ -93,6 +93,7 @@ pnpm build
 
 ## 설계 문서
 
+- [사용자 매뉴얼](docs/사용자매뉴얼/README.md)과 [HTML 사용 안내서](docs/사용자매뉴얼/index.html)
 - DB 설계: `docs/DB설계서/`
 - API 명세: `docs/API명세/01_API명세.md`
 - 인프라 설계(운영 환경, 보안, 백업, 배포, 기술 스펙): `docs/인프라설계서/`

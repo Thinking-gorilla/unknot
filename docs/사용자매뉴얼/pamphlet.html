@@ -181,7 +181,7 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
   <div class="steps"><article class="step s1"><header><span class="no">1</span><b>프로젝트 등록</b><span class="who">관리자 · 담당자</span></header>
 <ul><li><b>프로젝트</b> 메뉴에서 이름, 목표, 담당자를 넣어 만듭니다. 만들면 <b>주기 1</b>이 함께 생깁니다.</li><li><b>구성원 편집</b>으로 함께 일할 사람을 넣고, <b>GitHub 저장소 → 저장소 추가</b>에서 저장소와 환경 브랜치를 등록합니다.</li><li>고객사 사이트의 문의 창(위젯)을 이 프로젝트에 붙이면, 그 사이트의 문의가 이 프로젝트로 모입니다.</li></ul>
 <p class="done">개요에 GitHub 저장소가 연결되고, 주기 단계가 ‘계획’으로 보입니다.</p></article><article class="step s2"><header><span class="no">2</span><b>개발</b><span class="who">프로젝트 담당 · 개발자</span></header>
-<ul><li><b>작업 보드</b>에 할 일을 작업으로 만들고 담당자와 마감일을 정합니다. 일정은 <b>간트</b>로 봅니다.</li><li>작업에서 <b>GitHub 이슈 만들기</b>를 하거나, <b>이슈 가져오기</b>로 정한 라벨·마일스톤의 이슈를 작업으로 받아옵니다.</li><li>범위가 정해지면 <b>개발 범위 확정</b>을 누릅니다. GitHub에서 이슈를 닫으면 작업이 ‘완료’가 됩니다.</li></ul>
+<ul><li><b>칸반 보드</b>에 작업을 만들고 담당자와 마감일을 정합니다. 일정은 <b>타임라인</b>에서 봅니다.</li><li>작업에서 <b>GitHub 이슈 만들기</b>를 하거나, <b>이슈 가져오기</b>로 정한 라벨·마일스톤의 이슈를 작업으로 받아옵니다.</li><li>범위가 정해지면 <b>개발 범위 확정</b>을 누릅니다. GitHub에서 이슈를 닫으면 작업이 ‘완료’가 됩니다.</li></ul>
 <p class="done">주기의 작업이 모두 ‘완료’가 되면 단계가 QA로 넘어갑니다.</p></article><article class="step s3"><header><span class="no">3</span><b>수정</b><span class="who">담당자</span></header>
 <ul><li>고객이 낸 버그 티켓을 저장소가 연결된 프로젝트와 주기에 넣습니다.</li><li><b>이관 미리보기</b>로 개발팀에 보낼 내용을 확인하고 <b>GitHub 이관 요청</b>을 합니다. 티켓에 이슈 번호가 연결됩니다.</li><li>PR이 병합되면 티켓의 개발 기록에 남습니다. 고객에게 보이는 상태는 아직 ‘처리 중’입니다.</li></ul>
 <p class="done">티켓에 ‘코드 변경 티켓’ 표시와 병합된 PR이 보입니다.</p></article><article class="step s4"><header><span class="no">4</span><b>테스트</b><span class="who">GitHub 자동 검사 · QA 담당</span></header>
@@ -209,7 +209,7 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
   <p class="goal">출시할 앱 하나를 프로젝트 하나로 만들고, 함께 일할 사람과 GitHub 저장소를 묶습니다.</p>
   <p class="where">왼쪽 메뉴 <b>개발·배포 → 프로젝트</b> → 오른쪽 위 <b>새 프로젝트</b></p>
   <div class="row"><figure class="fig"><h3>새 프로젝트 만들기</h3><a href="images/pamphlet/p1-new.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p1-new.jpg" alt="새 프로젝트 만들기"></a>
-<ol class="pts"><li><i>1</i><span><b>이름</b>: 앱이나 출시를 알아볼 이름입니다. 예: 쇼핑몰 앱 2.0</span></li><li><i>2</i><span><b>목표</b>: 이번 출시로 이루려는 것을 한 줄로 적습니다.</span></li><li><i>3</i><span><b>목표일</b>: 출시 예정일입니다. 개요와 간트에 보입니다.</span></li><li><i>4</i><span><b>등록</b>: 만든 사람이 프로젝트 담당자가 되고, <b>주기 1</b>이 계획 단계로 시작합니다.</span></li></ol></figure><figure class="fig"><h3>구성원 편집</h3><a href="images/pamphlet/p1-members.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p1-members.jpg" alt="구성원 편집"></a>
+<ol class="pts"><li><i>1</i><span><b>이름</b>: 앱이나 출시를 알아볼 이름입니다. 예: 쇼핑몰 앱 2.0</span></li><li><i>2</i><span><b>목표</b>: 이번 출시로 이루려는 것을 한 줄로 적습니다.</span></li><li><i>3</i><span><b>목표일</b>: 프로젝트 목표일입니다. 개요와 타임라인에 보입니다.</span></li><li><i>4</i><span><b>등록</b>: 만든 사람이 프로젝트 담당자가 되고, <b>주기 1</b>이 계획 단계로 시작합니다.</span></li></ol></figure><figure class="fig"><h3>구성원 편집</h3><a href="images/pamphlet/p1-members.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p1-members.jpg" alt="구성원 편집"></a>
 <ol class="pts"><li><i>1</i><span><b>담당자</b>: 프로젝트 설정, 구성원, 주기 완료까지 할 수 있습니다. 한 명 이상 있어야 합니다.</span></li><li><i>2</i><span><b>구성원</b>: 작업과 티켓을 프로젝트에 잇고, 주기 단계를 바꿀 수 있습니다. 개발, QA, 운영 담당을 넣어 둡니다.</span></li></ol></figure></div>
   <div class="row one"><figure class="fig wide"><h3>만든 뒤의 프로젝트 화면</h3><a href="images/pamphlet/p1-overview.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p1-overview.jpg" alt="만든 뒤의 프로젝트 화면"></a>
 <ol class="pts"><li><i>1</i><span><b>구성원 편집</b>: 위 오른쪽 화면이 열립니다.</span></li><li><i>2</i><span><b>저장소 설정</b>은 캡처 당시 메뉴입니다. 현재는 <b>GitHub 저장소 → 저장소 추가</b>에서 허용된 저장소와 dev·stage·prod 브랜치를 고릅니다.</span></li><li><i>3</i><span><b>GitHub 저장소</b>: 연결되면 여기에 저장소 이름이 보입니다.</span></li><li><i>4</i><span><b>연결된 티켓</b>: 이 프로젝트로 분류된 고객 티켓 수입니다. 숫자를 누르면 목록이 열립니다.</span></li></ol></figure></div>
@@ -222,7 +222,7 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
   <div class="head"><span class="brand">un<span>knot</span></span><small style="display:flex;align-items:center">2단계 / 6<span class="stepnav"><span></span><span class="on"></span><span></span><span></span><span></span><span></span></span></small></div>
   <div class="dhead"><span class="no">2</span><h2>개발</h2><span class="who">프로젝트 구성원 · 개발자(GitHub)</span></div>
   <p class="goal">출시 범위를 작업으로 나누고, 실제 개발은 GitHub 이슈로 진행합니다. 이슈를 닫으면 unknot의 작업이 완료됩니다.</p>
-  <p class="where">프로젝트 화면 아래 <b>작업 보드</b> · <b>간트</b></p>
+  <p class="where">프로젝트의 <b>칸반 보드</b> · <b>타임라인</b></p>
   <div class="row one"><figure class="fig wide" style="--mh:58mm"><h3>작업 보드</h3><a href="images/pamphlet/p2-board.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p2-board.jpg" alt="작업 보드"></a>
 <ol class="pts"><li><i>1</i><span><b>새 작업</b>: 제목, 담당자, 시작일·마감일, 주기를 정해 만듭니다.</span></li><li><i>2</i><span><b>작업 카드</b>: 오른쪽 위 <b>#1</b>은 연결된 GitHub 이슈 번호입니다. 담당자, 마감일, 진행 막대가 함께 보입니다.</span></li><li><i>3</i><span><b>백로그</b>: 아직 주기에 넣지 않은 작업입니다. <b>가져옴</b>은 GitHub에서 정한 라벨이나 마일스톤의 이슈를 <b>이슈 가져오기</b>로 받아온 것입니다.</span></li></ol></figure></div>
   <div class="row"><figure class="fig" style="--mh:74mm"><h3>작업에서 GitHub 이슈 만들기</h3><a href="images/pamphlet/p2-issue.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/p2-issue.jpg" alt="작업에서 GitHub 이슈 만들기"></a>
