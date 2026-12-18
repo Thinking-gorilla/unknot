@@ -101,9 +101,9 @@ export function RequestConfigTab() {
             <section key={row.type} className="border border-(--cds-border-subtle-00) p-4" aria-labelledby={`rc-${row.type}`}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h3 id={`rc-${row.type}`} className="text-base font-semibold">
+                  <h2 id={`rc-${row.type}`} className="text-base font-semibold">
                     {TYPE_NAMES[row.type] ?? row.type}
-                  </h3>
+                  </h2>
                   <p className="text-xs text-(--cds-text-helper)">고객 화면 위치: {ENTRY_OF[row.type]}</p>
                 </div>
                 <Toggle id={`rc-active-${row.type}`} size="sm" labelText="접수 받기" labelA="끔" labelB="켬" toggled={row.isActive} onToggle={(on) => change(row.type, { isActive: on })} />

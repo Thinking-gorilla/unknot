@@ -49,6 +49,7 @@ const agent2 = client({ ip: "198.51.100.113" });
 const dev = client({ ip: "198.51.100.114" });
 const scoped = client({ ip: "198.51.100.115" });
 const approver = client({ ip: "198.51.100.116" });
+const customerApprover = client({ ip: "198.51.100.119" });
 const custA = client({ ip: "198.51.100.117" });
 const custB = client({ ip: "198.51.100.118" });
 const u: Record<string, typeof users.$inferSelect> = {};
@@ -85,7 +86,7 @@ beforeAll(async () => {
   const [a] = await t.db.insert(customers).values({ organizationId: org.id, name: "고객 A" }).returning();
   const [b] = await t.db.insert(customers).values({ organizationId: org.id, name: "고객 B" }).returning();
   customerB = b.publicId;
-  const make = async (k: string, role: "admin" | "agent" | "customer", extra: { customerId?: number; allCustomers?: boolean } = {}) => {
+  const make = async (k: string, role: "admin" | "agent" | "customer" | "customer_admin", extra: { customerId?: number; allCustomers?: boolean } = {}) => {
     u[k] = await createHumanUser(t.db, { organizationId: org.id, email: `${k}@m11.test`, name: k, password: PASSWORD, role, ...extra });
   };
   await make("admin", "admin");
@@ -96,6 +97,7 @@ beforeAll(async () => {
   await make("approver", "agent", { allCustomers: true });
   await make("custA", "customer", { customerId: a.id });
   await make("custB", "customer", { customerId: b.id });
+  await make("customerApprover", "customer_admin", { customerId: a.id });
   const { agentCustomerAccess } = await import("@/server/db/schema");
   await t.db.insert(agentCustomerAccess).values({ organizationId: org.id, userId: u.scoped.id, customerId: a.id });
   for (const [name, members] of [
@@ -106,7 +108,7 @@ beforeAll(async () => {
     team[name] = row.publicId;
     for (const userId of members) await t.db.insert(teamMembers).values({ organizationId: org.id, teamId: row.id, userId });
   }
-  for (const [c, k] of [[admin, "admin"], [agent, "agent"], [agent2, "agent2"], [dev, "dev"], [scoped, "scoped"], [approver, "approver"], [custA, "custA"], [custB, "custB"]] as const) {
+  for (const [c, k] of [[admin, "admin"], [agent, "agent"], [agent2, "agent2"], [dev, "dev"], [scoped, "scoped"], [approver, "approver"], [custA, "custA"], [custB, "custB"], [customerApprover, "customerApprover"]] as const) {
     expect((await c.call(login, "POST", "/api/v1/auth/login", { body: { email: `${k}@m11.test`, password: PASSWORD } })).status).toBe(200);
   }
 });
@@ -391,6 +393,7 @@ describe("AC-23 서비스 요청 사전 승인", () => {
     expect((await decideAs(agent, id, { decision: "approve" })).status).toBe(403);
     expect((await decideAs(admin, id, { decision: "approve" })).status).toBe(403);
     expect((await custA.call(getApproval, "GET", "/x", { params: { ticketId: id } })).status).toBe(403);
+    expect((await custA.call(getTicket, "GET", "/x", { params: { ticketId: id } })).body.can).not.toContain("view_approval");
     expect((await state(approver, id)).canDecide).toBe(true);
 
     expect((await decideAs(approver, id, { decision: "reject" })).body.error.fields).toEqual([{ field: "reason", code: "REQUIRED" }]);
@@ -442,5 +445,19 @@ describe("AC-23 서비스 요청 사전 승인", () => {
     const approved = await admin.call(decide, "POST", "/x", { params: { ticketId: id }, body: { requestId, decision: "approve" } });
     expect(approved.status).toBe(200);
     expect(approved.body.state).toBe("approved");
+  });
+
+  it("지정된 고객사 관리자에게만 티켓 상세에서 승인 화면을 안내한다", async () => {
+    const policy = await admin.call(putApprovalPolicies, "PUT", "/x", {
+      body: { items: [{ subtype: "access_grant", approverId: u.customerApprover.publicId, isActive: true }] },
+    });
+    expect(policy.status).toBe(200);
+    const id = await accessRequest("고객사 관리자 승인");
+    const params = { ticketId: id };
+    const view = await customerApprover.call(getTicket, "GET", "/x", { params });
+    expect(view.status).toBe(200);
+    expect(view.body.can).toContain("view_approval");
+    expect(await state(customerApprover, id)).toMatchObject({ state: "pending", canDecide: true });
+    expect((await custB.call(getTicket, "GET", "/x", { params })).status).toBe(404);
   });
 });

@@ -220,7 +220,7 @@ export function MonitoringTab({ customers, guarded }: { customers: Named[]; guar
               <TableHeader>상태</TableHeader>
               <TableHeader>최근 수신</TableHeader>
               <TableHeader>열린 장애</TableHeader>
-              <TableHeader />
+              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>

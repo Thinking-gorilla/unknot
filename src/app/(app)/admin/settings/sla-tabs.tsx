@@ -139,7 +139,7 @@ export function CalendarsTab() {
               <TableHeader>시간대</TableHeader>
               <TableHeader>영업시간</TableHeader>
               <TableHeader>휴일</TableHeader>
-              <TableHeader />
+              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -456,7 +456,7 @@ export function SlaPoliciesTab({ customers }: { customers: Named[] }) {
               ))}
               <TableHeader>경고</TableHeader>
               <TableHeader>상태</TableHeader>
-              <TableHeader />
+              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>

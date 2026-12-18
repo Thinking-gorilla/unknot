@@ -183,7 +183,7 @@ export function ChannelsTab({ guarded }: { guarded: Guard }) {
               <TableHeader>거르기</TableHeader>
               <TableHeader>상태</TableHeader>
               <TableHeader>마지막 발송</TableHeader>
-              <TableHeader />
+              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>

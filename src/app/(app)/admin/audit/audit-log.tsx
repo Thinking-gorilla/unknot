@@ -1,5 +1,6 @@
 "use client";
 
+import { ScrollableRegion } from "@/components/scrollable-region";
 import { Button, InlineNotification, Select, SelectItem, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TextInput } from "@carbon/react";
 import { useCallback, useEffect, useState } from "react";
 import { api, dateTime, failureText } from "@/lib/api";
@@ -96,33 +97,35 @@ export function AuditLog() {
         <TextInput id="to" type="date" labelText="종료일" size="md" value={to} onChange={(e) => setTo(e.target.value)} />
       </div>
       {error ? <InlineNotification kind="error" lowContrast hideCloseButton title={error} role="alert" /> : null}
-      <Table size="md" aria-label="변경 이력">
-        <TableHead>
-          <TableRow>
-            <TableHeader>시각</TableHeader>
-            <TableHeader>누가</TableHeader>
-            <TableHeader>경로</TableHeader>
-            <TableHeader>동작</TableHeader>
-            <TableHeader>바뀐 내용</TableHeader>
-            <TableHeader>사유</TableHeader>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {items.map((entry) => (
-            <TableRow key={entry.id}>
-              <TableCell className="whitespace-nowrap">{dateTime(entry.occurredAt)}</TableCell>
-              <TableCell>{entry.actor?.name ?? "시스템"}</TableCell>
-              <TableCell>{VIA[entry.via] ?? entry.via}</TableCell>
-              <TableCell className="whitespace-nowrap">{ACTIONS[entry.action] ?? entry.action}</TableCell>
-              <TableCell className="max-w-md break-all font-mono text-xs">
-                {show(entry.before) ? <div className="text-(--cds-text-helper)">이전 {show(entry.before)}</div> : null}
-                {show(entry.after) ? <div>이후 {show(entry.after)}</div> : null}
-              </TableCell>
-              <TableCell>{entry.reason ?? ""}</TableCell>
+      <ScrollableRegion label="변경 이력 가로 스크롤">
+        <Table size="md" aria-label="변경 이력">
+          <TableHead>
+            <TableRow>
+              <TableHeader>시각</TableHeader>
+              <TableHeader>누가</TableHeader>
+              <TableHeader>경로</TableHeader>
+              <TableHeader>동작</TableHeader>
+              <TableHeader>바뀐 내용</TableHeader>
+              <TableHeader>사유</TableHeader>
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+          </TableHead>
+          <TableBody>
+            {items.map((entry) => (
+              <TableRow key={entry.id}>
+                <TableCell className="whitespace-nowrap">{dateTime(entry.occurredAt)}</TableCell>
+                <TableCell>{entry.actor?.name ?? "시스템"}</TableCell>
+                <TableCell>{VIA[entry.via] ?? entry.via}</TableCell>
+                <TableCell className="whitespace-nowrap">{ACTIONS[entry.action] ?? entry.action}</TableCell>
+                <TableCell className="max-w-md break-all font-mono text-xs">
+                  {show(entry.before) ? <div className="text-(--cds-text-helper)">이전 {show(entry.before)}</div> : null}
+                  {show(entry.after) ? <div>이후 {show(entry.after)}</div> : null}
+                </TableCell>
+                <TableCell>{entry.reason ?? ""}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </ScrollableRegion>
       {loaded && items.length === 0 && !error ? <p className="border-b border-(--cds-border-subtle-00) bg-app-surface-muted px-4 py-8 text-center text-sm text-(--cds-text-secondary)">조건에 맞는 이력이 없습니다.</p> : null}
       {cursor ? (
         <div className="mt-4">

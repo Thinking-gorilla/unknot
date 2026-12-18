@@ -705,19 +705,24 @@ function TemplatePicker({ ticketId, onInsert }: { ticketId: string; onInsert(tex
 
   return (
     <div>
-      <ComboBox<TemplateItem>
-        key={round}
-        id={`template-${ticketId}`}
-        titleText="답변 템플릿"
-        helperText={items && !items.length ? "저장한 템플릿이 없습니다. 답변 템플릿 화면에서 만들 수 있습니다." : "고르면 이 티켓의 값으로 채워 작성 칸에 넣습니다. 쓴 글이 있으면 뒤에 붙습니다."}
-        placeholder={items ? "이름으로 찾기" : "불러오는 중"}
-        items={items ?? []}
-        disabled={!items?.length}
-        itemToString={(item) => (item ? `${item.scope === "shared" ? "[공용]" : "[개인]"} ${item.name}` : "")}
-        selectedItem={null}
-        shouldFilterItem={({ item, inputValue }) => !inputValue || item.name.toLowerCase().includes(inputValue.toLowerCase())}
-        onChange={({ selectedItem }) => void pick(selectedItem)}
-      />
+      {items?.length === 0 ? (
+        <p className="text-sm text-(--cds-text-secondary)">
+          저장한 템플릿이 없습니다. <Link href="/ops/reply-templates" className="text-(--cds-link-primary) underline">답변 템플릿</Link>에서 만들 수 있습니다.
+        </p>
+      ) : items ? (
+        <ComboBox<TemplateItem>
+          key={round}
+          id={`template-${ticketId}`}
+          titleText="답변 템플릿"
+          helperText="고르면 이 티켓의 값으로 채워 작성 칸에 넣습니다. 쓴 글이 있으면 뒤에 붙습니다."
+          placeholder="이름으로 찾기"
+          items={items}
+          itemToString={(item) => (item ? `${item.scope === "shared" ? "[공용]" : "[개인]"} ${item.name}` : "")}
+          selectedItem={null}
+          shouldFilterItem={({ item, inputValue }) => !inputValue || item.name.toLowerCase().includes(inputValue.toLowerCase())}
+          onChange={({ selectedItem }) => void pick(selectedItem)}
+        />
+      ) : error ? null : <p role="status" className="text-sm text-(--cds-text-secondary)">답변 템플릿을 불러오는 중입니다.</p>}
       {unresolved.length ? (
         <InlineNotification
           className="mt-2"

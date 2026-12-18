@@ -43,7 +43,7 @@ import { dispatchChannels } from "./channels";
 import { defaultAssignment, PRIORITIES } from "./triage";
 import { developmentOf, TRANSFER_ATTENTION } from "./development";
 import { autoTriage } from "./triage-run";
-import { assertApproved, ensureApproval } from "./approvals";
+import { assertApproved, canAccessApproval, ensureApproval } from "./approvals";
 import { primaryOf } from "./relations";
 import { syncOla } from "./ola";
 import { attachDeadlines } from "./sla";
@@ -847,6 +847,7 @@ export async function detailOf(app: App, actor: Actor, ticket: Ticket) {
       .groupBy(timeEntries.phase);
     return {
       ...base,
+      can: !actor.token && await canAccessApproval(app.db, actor, ticket.id) ? [...base.can, "view_approval"] : base.can,
       closeReasonText: ticket.closeReason ? CLOSE_REASON_TEXT[ticket.closeReason] : null,
       times: { resolvedAt: iso(ticket.resolvedAt), closedAt: iso(ticket.closedAt) },
       workSummary: summarizeWork(ticket, now, closedFromResolved, totals),

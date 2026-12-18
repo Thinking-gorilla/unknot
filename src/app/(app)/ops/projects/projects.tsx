@@ -1,5 +1,6 @@
 "use client";
 
+import { ScrollableRegion } from "@/components/scrollable-region";
 import { Button, InlineNotification, Modal, Select, SelectItem, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextArea, TextInput } from "@carbon/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -81,45 +82,47 @@ export function Projects() {
         </Button>
       </div>
       {error ? <InlineNotification kind="error" lowContrast hideCloseButton title={error} role="alert" /> : null}
-      <Table aria-label="프로젝트" size="md">
-        <TableHead>
-          <TableRow>
-            <TableHeader>이름</TableHeader>
-            <TableHeader>담당자</TableHeader>
-            <TableHeader>현재 주기</TableHeader>
-            <TableHeader>목표일</TableHeader>
-            <TableHeader>미처리 티켓</TableHeader>
-            <TableHeader>남은 작업</TableHeader>
-            <TableHeader>상태</TableHeader>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {(items ?? []).map((project) => (
-            <TableRow key={project.id}>
-              <TableCell>
-                <Link className="cds--link" href={`/ops/projects/${project.id}`}>
-                  {project.name}
-                </Link>
-                {project.goal ? <div className="text-xs text-(--cds-text-helper)">{project.goal}</div> : null}
-              </TableCell>
-              <TableCell>{project.owner?.name ?? "—"}</TableCell>
-              <TableCell>{project.currentCycle ? `주기 ${project.currentCycle.number} · ${STAGE_NAMES[project.currentCycle.stage]}` : "—"}</TableCell>
-              <TableCell className="whitespace-nowrap">{project.targetDate ?? "—"}</TableCell>
-              <TableCell>
-                <Link className="cds--link" href={`/ops/tickets?project=${project.id}&open=true`}>
-                  {project.openTickets}
-                </Link>
-              </TableCell>
-              <TableCell>{project.openTasks}</TableCell>
-              <TableCell>
-                <Tag type={project.isActive ? "green" : "gray"} size="sm">
-                  {project.isActive ? "활성" : "비활성"}
-                </Tag>
-              </TableCell>
+      <ScrollableRegion label="프로젝트 목록 가로 스크롤">
+        <Table aria-label="프로젝트" size="md">
+          <TableHead>
+            <TableRow>
+              <TableHeader>이름</TableHeader>
+              <TableHeader>담당자</TableHeader>
+              <TableHeader>현재 주기</TableHeader>
+              <TableHeader>목표일</TableHeader>
+              <TableHeader>미처리 티켓</TableHeader>
+              <TableHeader>남은 작업</TableHeader>
+              <TableHeader>상태</TableHeader>
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+          </TableHead>
+          <TableBody>
+            {(items ?? []).map((project) => (
+              <TableRow key={project.id}>
+                <TableCell>
+                  <Link className="cds--link" href={`/ops/projects/${project.id}`}>
+                    {project.name}
+                  </Link>
+                  {project.goal ? <div className="text-xs text-(--cds-text-helper)">{project.goal}</div> : null}
+                </TableCell>
+                <TableCell>{project.owner?.name ?? "—"}</TableCell>
+                <TableCell>{project.currentCycle ? `주기 ${project.currentCycle.number} · ${STAGE_NAMES[project.currentCycle.stage]}` : "—"}</TableCell>
+                <TableCell className="whitespace-nowrap">{project.targetDate ?? "—"}</TableCell>
+                <TableCell>
+                  <Link className="cds--link" href={`/ops/tickets?project=${project.id}&open=true`}>
+                    {project.openTickets}
+                  </Link>
+                </TableCell>
+                <TableCell>{project.openTasks}</TableCell>
+                <TableCell>
+                  <Tag type={project.isActive ? "green" : "gray"} size="sm">
+                    {project.isActive ? "활성" : "비활성"}
+                  </Tag>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </ScrollableRegion>
       {items && items.length === 0 ? (
         <p className="border-b border-(--cds-border-subtle-00) bg-app-surface-muted px-4 py-8 text-center text-sm text-(--cds-text-secondary)">
           {active === "true" ? "활성 프로젝트가 없습니다. 새 프로젝트를 등록하세요." : "프로젝트가 없습니다."}

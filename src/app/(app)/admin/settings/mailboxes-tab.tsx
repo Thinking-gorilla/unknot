@@ -108,7 +108,7 @@ export function MailboxesTab({ customers, guarded }: { customers: Named[]; guard
               <TableHeader>계정 없는 발신자</TableHeader>
               <TableHeader>상태</TableHeader>
               <TableHeader>웹훅 주소</TableHeader>
-              <TableHeader />
+              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>

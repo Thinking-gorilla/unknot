@@ -1,5 +1,6 @@
 "use client";
 
+import { ScrollableRegion } from "@/components/scrollable-region";
 import {
   Button, Checkbox, DismissibleTag, InlineNotification, Search, Select, SelectItem, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag,
 } from "@carbon/react";
@@ -288,7 +289,7 @@ export function OpsTicketList() {
           <span className="text-(--cds-text-secondary)">티켓을 골라 담당 팀을 한 번에 배정할 수 있습니다(최대 {BULK_LIMIT}건).</span>
         )}
       </div>
-      <div className="overflow-x-auto">
+      <ScrollableRegion label="티켓 목록 가로 스크롤">
         <Table aria-label="티켓 목록" size="md">
           <TableHead>
             <TableRow>
@@ -371,7 +372,7 @@ export function OpsTicketList() {
             ))}
           </TableBody>
         </Table>
-      </div>
+      </ScrollableRegion>
       {state === "ready" && items.length === 0 ? (
         <p className="border-b border-(--cds-border-subtle-00) bg-app-surface-muted px-4 py-8 text-center text-sm text-(--cds-text-secondary)">{chips.length ? "조건에 맞는 티켓이 없습니다." : "아직 티켓이 없습니다."}</p>
       ) : null}

@@ -1,5 +1,6 @@
 "use client";
 
+import { ScrollableRegion } from "@/components/scrollable-region";
 import { Button, InlineNotification, Search, Select, SelectItem, SkeletonText, Tag } from "@carbon/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -81,7 +82,7 @@ export function ProjectWorkList({ tickets, tasks, onOpenTask }: { tickets: Proje
       </Select>
       <Button kind="tertiary" size="md" disabled={!filtered.length} onClick={download}>CSV 내려받기</Button>
     </div>
-    {filtered.length ? <div className="overflow-x-auto"><table className="w-full text-left text-sm">
+    {filtered.length ? <ScrollableRegion label="프로젝트 작업 목록 가로 스크롤"><table className="w-full text-left text-sm">
       <thead className="bg-app-surface-muted"><tr>{headers.map((header) => <th key={header} scope="col" className="whitespace-nowrap p-2 font-semibold">{header}</th>)}</tr></thead>
       <tbody className="divide-y divide-app-border">{filtered.map((row) => <tr key={row.id}>
         <td className="whitespace-nowrap p-2">{row.label}</td>
@@ -95,7 +96,7 @@ export function ProjectWorkList({ tickets, tasks, onOpenTask }: { tickets: Proje
         <td className="whitespace-nowrap p-2">{row.minutes ? minutesText(row.minutes) : "—"}</td>
         <td className="whitespace-nowrap p-2">{duration(row.elapsed)}</td>
       </tr>)}</tbody>
-    </table></div> : <p className="p-3 text-sm">조건에 맞는 티켓이나 작업이 없습니다.</p>}
+    </table></ScrollableRegion> : <p className="p-3 text-sm">조건에 맞는 티켓이나 작업이 없습니다.</p>}
   </section>;
 }
 
@@ -136,7 +137,7 @@ export function ProjectCalendar({ tasks, milestones, onOpenTask }: {
       <Button kind="ghost" size="md" onClick={() => setAnchor(today())}>오늘</Button>
       <Button kind="tertiary" size="md" onClick={() => move(1)}>다음</Button>
     </div>
-    <div className="overflow-x-auto"><table className="w-full min-w-[42rem] table-fixed text-sm">
+    <ScrollableRegion label="캘린더 가로 스크롤"><table className="w-full min-w-[42rem] table-fixed text-sm">
       <thead className="bg-app-surface-muted"><tr>{weekdays.map((day) => <th key={day} scope="col" className="p-2 text-left font-semibold">{day}</th>)}</tr></thead>
       <tbody>{Array.from({ length: days / 7 }, (_, week) => <tr key={week}>
         {Array.from({ length: 7 }, (_, column) => {
@@ -151,7 +152,7 @@ export function ProjectCalendar({ tasks, milestones, onOpenTask }: {
           </td>;
         })}
       </tr>)}</tbody>
-    </table></div>
+    </table></ScrollableRegion>
   </section>;
 }
 

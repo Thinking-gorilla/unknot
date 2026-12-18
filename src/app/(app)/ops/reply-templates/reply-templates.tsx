@@ -16,6 +16,8 @@ import {
   TableHeader,
   TableRow,
   TabList,
+  TabPanel,
+  TabPanels,
   Tabs,
   Tag,
   TextArea,
@@ -109,15 +111,8 @@ export function ReplyTemplates() {
     }
   }
 
-  return (
-    <div>
-      {note ? <InlineNotification className="mb-4" kind={note.kind} lowContrast title={note.text} role="status" onCloseButtonClick={() => setNote(null)} /> : null}
-      <Tabs selectedIndex={tab === "shared" ? 0 : 1} onChange={({ selectedIndex }) => setTab(selectedIndex === 0 ? "shared" : "personal")}>
-        <TabList aria-label="템플릿 범위">
-          <Tab>공용</Tab>
-          <Tab>내 템플릿</Tab>
-        </TabList>
-      </Tabs>
+  const panel = (
+    <>
       <div className="my-4 flex flex-wrap items-center gap-4">
         {canAdd ? (
           <Button size="md" onClick={() => openForm({ id: null, scope: tab, name: "", body: "", version: 0 })}>
@@ -146,7 +141,7 @@ export function ReplyTemplates() {
               <TableHeader>이름</TableHeader>
               <TableHeader>본문</TableHeader>
               <TableHeader>고친 사람</TableHeader>
-              <TableHeader />
+              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -181,6 +176,22 @@ export function ReplyTemplates() {
           </TableBody>
         </Table>
       )}
+    </>
+  );
+
+  return (
+    <div>
+      {note ? <InlineNotification className="mb-4" kind={note.kind} lowContrast title={note.text} role="status" onCloseButtonClick={() => setNote(null)} /> : null}
+      <Tabs selectedIndex={tab === "shared" ? 0 : 1} onChange={({ selectedIndex }) => setTab(selectedIndex === 0 ? "shared" : "personal")}>
+        <TabList aria-label="템플릿 범위">
+          <Tab>공용</Tab>
+          <Tab>내 템플릿</Tab>
+        </TabList>
+        <TabPanels>
+          <TabPanel>{tab === "shared" ? panel : null}</TabPanel>
+          <TabPanel>{tab === "personal" ? panel : null}</TabPanel>
+        </TabPanels>
+      </Tabs>
 
       <Modal
         open={formOpen}

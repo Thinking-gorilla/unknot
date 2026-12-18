@@ -1,8 +1,9 @@
 "use client";
 
+import { ScrollableRegion } from "@/components/scrollable-region";
 import { Button, InlineNotification, Select, SelectItem, SkeletonText, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TextInput, Tile, Toggle } from "@carbon/react";
 import { Download } from "@carbon/icons-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api, CHANNEL_NAMES, failureText, PRIORITY_NAMES, TYPE_NAMES } from "@/lib/api";
 import { useTicketOptions } from "@/lib/options";
 
@@ -42,6 +43,17 @@ const GROUPS: [string, string][] = [
   ["channel", "접수 경로"],
 ];
 const PRESETS = [7, 30, 90];
+const NARROW_REPORT = "(width < 40rem)";
+const BAR_MIN_WIDTH = 32;
+
+function subscribeToNarrowReport(onChange: () => void) {
+  const query = window.matchMedia(NARROW_REPORT);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+const narrowReport = () => window.matchMedia(NARROW_REPORT).matches;
+const wideOnServer = () => false;
 
 /** 오늘(브라우저 기준)에서 days-1 일 전까지. 서버는 조직 시간대로 다시 계산한다. */
 function lastDays(days: number) {
@@ -117,9 +129,9 @@ export function Reports() {
   return (
     <div>
       <div className="mb-6 flex flex-wrap items-end gap-3">
-        <div className="flex gap-1" role="group" aria-label="빠른 기간 선택">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="빠른 기간 선택">
           {PRESETS.map((days) => (
-            <Button key={days} size="md" kind={preset === days ? "primary" : "tertiary"} onClick={() => set(lastDays(days))}>
+            <Button key={days} size="md" kind={preset === days ? "primary" : "tertiary"} aria-pressed={preset === days} onClick={() => set(lastDays(days))}>
               {days}일
             </Button>
           ))}
@@ -243,33 +255,35 @@ function Body({ report: r, groupBy, onGroupBy }: { report: Report; groupBy: stri
         }
       >
         {r.groups.length ? (
-          <Table size="sm" aria-label="묶어 보기">
-            <TableHead>
-              <TableRow>
-                <TableHeader>{GROUPS.find(([value]) => value === r.groupBy)?.[1]}</TableHeader>
-                <TableHeader>접수</TableHeader>
-                <TableHeader>해결</TableHeader>
-                <TableHeader>첫 응답 중앙값</TableHeader>
-                <TableHeader>해결 중앙값</TableHeader>
-                <TableHeader>SLA 준수율</TableHeader>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {r.groups.map((g) => (
-                <TableRow key={g.key ?? "none"}>
-                  <TableCell>{g.name ?? codeName(r.groupBy, g.key) ?? EMPTY_NAME[r.groupBy] ?? "없음"}</TableCell>
-                  <TableCell className="tabular-nums">{g.created}</TableCell>
-                  <TableCell className="tabular-nums">{g.resolved}</TableCell>
-                  <TableCell className="tabular-nums">{duration(g.firstResponseMedianMinutes)}</TableCell>
-                  <TableCell className="tabular-nums">{duration(g.resolutionMedianMinutes)}</TableCell>
-                  <TableCell className="tabular-nums">
-                    {percent(g.slaRate)}
-                    {g.slaDecided ? <span className="ml-1 text-xs text-(--cds-text-helper)">({g.slaMet}/{g.slaDecided})</span> : null}
-                  </TableCell>
+          <ScrollableRegion label="묶어 보기 가로 스크롤">
+            <Table size="sm" aria-label="묶어 보기">
+              <TableHead>
+                <TableRow>
+                  <TableHeader>{GROUPS.find(([value]) => value === r.groupBy)?.[1]}</TableHeader>
+                  <TableHeader>접수</TableHeader>
+                  <TableHeader>해결</TableHeader>
+                  <TableHeader>첫 응답 중앙값</TableHeader>
+                  <TableHeader>해결 중앙값</TableHeader>
+                  <TableHeader>SLA 준수율</TableHeader>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHead>
+              <TableBody>
+                {r.groups.map((g) => (
+                  <TableRow key={g.key ?? "none"}>
+                    <TableCell>{g.name ?? codeName(r.groupBy, g.key) ?? EMPTY_NAME[r.groupBy] ?? "없음"}</TableCell>
+                    <TableCell className="tabular-nums">{g.created}</TableCell>
+                    <TableCell className="tabular-nums">{g.resolved}</TableCell>
+                    <TableCell className="tabular-nums">{duration(g.firstResponseMedianMinutes)}</TableCell>
+                    <TableCell className="tabular-nums">{duration(g.resolutionMedianMinutes)}</TableCell>
+                    <TableCell className="tabular-nums">
+                      {percent(g.slaRate)}
+                      {g.slaDecided ? <span className="ml-1 text-xs text-(--cds-text-helper)">({g.slaMet}/{g.slaDecided})</span> : null}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </ScrollableRegion>
         ) : (
           <p className="text-sm text-(--cds-text-secondary)">이 기간에 센 티켓이 없습니다.</p>
         )}
@@ -280,7 +294,9 @@ function Body({ report: r, groupBy, onGroupBy }: { report: Report; groupBy: stri
 
 /** 접수·해결 추이. 막대 두 개를 나란히 두고, 막대마다 값을 보여 주는 도움말과 표 보기를 함께 둔다. */
 function Trend({ trend }: { trend: Report["trend"] }) {
-  const [asTable, setAsTable] = useState(false);
+  const narrow = useSyncExternalStore(subscribeToNarrowReport, narrowReport, wideOnServer);
+  const [tablePreference, setTablePreference] = useState<boolean | null>(null);
+  const asTable = tablePreference ?? narrow;
   const [active, setActive] = useState<number | null>(null);
   const max = Math.max(1, ...trend.items.flatMap((i) => [i.created, i.resolved]));
   const label = (start: string) => {
@@ -295,7 +311,7 @@ function Trend({ trend }: { trend: Report["trend"] }) {
   return (
     <Section
       title={trend.bucket === "day" ? "일별 접수·해결" : "주별 접수·해결"}
-      action={<Toggle id="trend-table" size="sm" labelText="표로 보기" hideLabel labelA="표로 보기" labelB="표로 보기" toggled={asTable} onToggle={setAsTable} />}
+      action={<Toggle id="trend-table" size="sm" labelText="표로 보기" hideLabel labelA="표로 보기" labelB="표로 보기" toggled={asTable} onToggle={setTablePreference} />}
     >
       <ul className="mb-3 flex gap-4 text-sm" aria-label="범례">
         <li className="flex items-center gap-2">
@@ -325,38 +341,43 @@ function Trend({ trend }: { trend: Report["trend"] }) {
           </TableBody>
         </Table>
       ) : (
-        <div className="relative">
-          <div className="flex h-44 items-end gap-0.5 border-b border-(--cds-border-strong-01)" onPointerLeave={() => setActive(null)}>
-            {trend.items.map((item, index) => (
-              <button
-                key={item.start}
-                type="button"
-                className={`flex h-full min-w-0 flex-1 items-end justify-center gap-[2px] px-[1px] outline-offset-0 ${active === index ? "bg-app-surface-muted" : ""}`}
-                aria-label={`${label(item.start)} 접수 ${item.created}건, 해결 ${item.resolved}건`}
-                onPointerEnter={() => setActive(index)}
-                onFocus={() => setActive(index)}
-                onBlur={() => setActive(null)}
-              >
-                <span className="w-1/2 max-w-3 rounded-t bg-app-chart-info" style={{ height: `${(item.created / max) * 100}%` }} />
-                <span className="w-1/2 max-w-3 rounded-t bg-app-chart-success" style={{ height: `${(item.resolved / max) * 100}%` }} />
-              </button>
-            ))}
-          </div>
-          <div className="mt-1 flex gap-0.5 text-[11px] text-(--cds-text-helper)" aria-hidden>
-            {trend.items.map((item, index) => (
-              <span key={item.start} className="min-w-0 flex-1 overflow-visible whitespace-nowrap text-center">
-                {index % every === 0 ? label(item.start) : ""}
-              </span>
-            ))}
-          </div>
-          <p className="mt-2 h-5 text-sm" aria-live="polite">
+        <div>
+          <ScrollableRegion label="접수·해결 차트 가로 스크롤">
+            <div style={{ minWidth: trend.items.length * BAR_MIN_WIDTH }}>
+              <div className="flex h-44 items-end border-b border-(--cds-border-strong-01)" onPointerLeave={() => setActive(null)}>
+                {trend.items.map((item, index) => (
+                  <button
+                    key={item.start}
+                    type="button"
+                    className={`flex h-full min-w-0 flex-1 items-end justify-center gap-[2px] px-[1px] outline-offset-0 ${active === index ? "bg-app-surface-muted" : ""}`}
+                    aria-label={`${label(item.start)} 접수 ${item.created}건, 해결 ${item.resolved}건`}
+                    onClick={() => setActive(index)}
+                    onPointerEnter={() => setActive(index)}
+                    onFocus={() => setActive(index)}
+                    onBlur={() => setActive(null)}
+                  >
+                    <span className="w-1/2 max-w-3 rounded-t bg-app-chart-info" style={{ height: `${(item.created / max) * 100}%` }} />
+                    <span className="w-1/2 max-w-3 rounded-t bg-app-chart-success" style={{ height: `${(item.resolved / max) * 100}%` }} />
+                  </button>
+                ))}
+              </div>
+              <div className="mt-1 flex text-[11px] text-(--cds-text-helper)" aria-hidden>
+                {trend.items.map((item, index) => (
+                  <span key={item.start} className="min-w-0 flex-1 overflow-visible whitespace-nowrap text-center">
+                    {index % every === 0 ? label(item.start) : ""}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </ScrollableRegion>
+          <p className="mt-2 min-h-5 text-sm" aria-live="polite">
             {shown ? (
               <>
                 <span className="text-(--cds-text-secondary)">{label(shown.start)}</span> · 접수 <strong className="tabular-nums">{shown.created}</strong> · 해결{" "}
                 <strong className="tabular-nums">{shown.resolved}</strong>
               </>
             ) : (
-              <span className="text-(--cds-text-helper)">막대에 올리거나 Tab 으로 옮기면 값이 보입니다. 가장 큰 값 {max}건.</span>
+              <span className="text-(--cds-text-helper)">막대를 누르거나 Tab 키로 초점을 옮기면 값이 보입니다. 가장 큰 값 {max}건.</span>
             )}
           </p>
         </div>

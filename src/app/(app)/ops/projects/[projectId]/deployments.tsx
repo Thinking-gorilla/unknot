@@ -1,5 +1,6 @@
 "use client";
 
+import { ScrollableRegion } from "@/components/scrollable-region";
 import {
   Button, InlineNotification, Modal, RadioButton, RadioButtonGroup, Select, SelectItem, SkeletonText, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag,
   TextInput,
@@ -168,16 +169,16 @@ export function DeploymentHistory({ projectId, repositories, fixed }: { projectI
           </Select>
         </div>
         <form
-          className="flex items-end gap-2"
+          className="flex min-w-0 max-w-full items-end gap-2"
           onSubmit={(event) => {
             event.preventDefault();
             if (environment.trim() !== filters.environment) change({ environment: environment.trim() });
           }}
         >
-          <div className="w-48">
+          <div className="w-48 min-w-0">
             <TextInput id="dep-env" labelText="환경" size="md" placeholder="예: production" maxLength={100} value={environment} onChange={(e) => setEnvironment(e.target.value)} />
           </div>
-          <Button type="submit" size="md" kind="tertiary">
+          <Button className="shrink-0" type="submit" size="md" kind="tertiary">
             조회
           </Button>
         </form>
@@ -191,7 +192,7 @@ export function DeploymentHistory({ projectId, repositories, fixed }: { projectI
         </p>
       ) : (
         <>
-          <div className="overflow-x-auto">
+          <ScrollableRegion label="배포 이력 가로 스크롤">
             <Table size="md" aria-label="배포 이력">
               <TableHead>
                 <TableRow>
@@ -235,7 +236,7 @@ export function DeploymentHistory({ projectId, repositories, fixed }: { projectI
                 ))}
               </TableBody>
             </Table>
-          </div>
+          </ScrollableRegion>
           {page.nextCursor ? (
             <Button className="mt-3" size="md" kind="ghost" disabled={more} onClick={() => void loadMore()}>
               {more ? "불러오는 중…" : "더 보기"}

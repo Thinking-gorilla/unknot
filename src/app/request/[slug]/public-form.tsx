@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, InlineNotification, SkeletonText } from "@carbon/react";
+import { Button, SkeletonText } from "@carbon/react";
 import { useEffect, useRef, useState } from "react";
 import { BotCheck } from "@/components/bot-check";
 import { TicketForm, type TicketOptions } from "@/components/ticket-form";
@@ -25,7 +25,12 @@ export function PublicForm({ slug }: { slug: string }) {
   }, [base]);
 
   if (missing || (form && form.types.length === 0)) {
-    return <InlineNotification kind="info" lowContrast hideCloseButton title="지금은 이 양식으로 접수할 수 없습니다." subtitle="주소가 바뀌었거나 접수를 닫았습니다. 안내받은 담당자에게 문의하세요." />;
+    return (
+      <section role="status" className="border border-(--cds-border-subtle-00) bg-app-surface-muted p-4">
+        <h1 className="text-xl font-semibold">지금은 이 양식으로 접수할 수 없습니다.</h1>
+        <p className="mt-2 text-sm text-(--cds-text-secondary)">주소가 바뀌었거나 접수를 닫았습니다. 안내받은 담당자에게 문의하세요.</p>
+      </section>
+    );
   }
   if (!form) return <SkeletonText paragraph lineCount={5} />;
   if (receipt) {

@@ -84,9 +84,9 @@ function ResolutionPolicies({ customers }: { customers: Named[] }) {
 
   return (
     <section className="mb-10" aria-labelledby="resolution-heading">
-      <h3 id="resolution-heading" className="text-base font-semibold">
+      <h2 id="resolution-heading" className="text-base font-semibold">
         해결 뒤 무응답 종료
-      </h3>
+      </h2>
       <p className="mb-3 mt-1 text-sm text-(--cds-text-secondary)">
         해결 안내 뒤 요청자가 확인하지 않으면 정한 날수 뒤 자동으로 종료합니다. 고객사 줄이 있으면 그 고객사에는 그 줄을, 없으면 조직 기본을 씁니다. 꺼 두면 자동 종료하지 않습니다.
       </p>
@@ -96,7 +96,7 @@ function ResolutionPolicies({ customers }: { customers: Named[] }) {
             <TableHeader>적용 대상</TableHeader>
             <TableHeader>자동 종료</TableHeader>
             <TableHeader>해결 뒤 날수</TableHeader>
-            <TableHeader />
+            <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -198,9 +198,9 @@ function OlaPolicies() {
 
   return (
     <section className="mb-10" aria-labelledby="ola-heading">
-      <h3 id="ola-heading" className="text-base font-semibold">
+      <h2 id="ola-heading" className="text-base font-semibold">
         팀 처리 목표(OLA)
-      </h3>
+      </h2>
       <p className="mb-3 mt-1 text-sm text-(--cds-text-secondary)">팀이 티켓을 맡은 뒤 넘기거나 끝낼 때까지의 내부 목표입니다. 팀이 바뀌면 구간을 새로 엽니다. 정책이 없는 팀은 목표 없이 구간만 남깁니다. 고객 SLA와 따로 셉니다.</p>
       {list.length === 0 ? (
         <Empty text="OLA 정책이 없습니다. 팀을 골라 더하세요." />
@@ -212,7 +212,7 @@ function OlaPolicies() {
               <TableHeader>목표(분)</TableHeader>
               <TableHeader>업무 시간</TableHeader>
               <TableHeader>사용</TableHeader>
-              <TableHeader />
+              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -333,9 +333,9 @@ function ApprovalPolicies() {
 
   return (
     <section className="mb-10" aria-labelledby="approval-policy-heading">
-      <h3 id="approval-policy-heading" className="text-base font-semibold">
+      <h2 id="approval-policy-heading" className="text-base font-semibold">
         서비스 요청 사전 승인
-      </h3>
+      </h2>
       <p className="mb-3 mt-1 text-sm text-(--cds-text-secondary)">
         세부 유형마다 승인자를 정하면, 그 요청은 승인 전까지 처리 시작·이관·해결형 처분을 할 수 없습니다. 승인자는 관리자·담당자·고객사 관리자 가운데 활성 계정입니다. 승인자가 3영업일 안에 판단하지 않거나 비활성이면 관리자가 대신 판단할 수 있습니다.
       </p>
@@ -348,7 +348,7 @@ function ApprovalPolicies() {
               <TableHeader>세부 유형</TableHeader>
               <TableHeader>승인자</TableHeader>
               <TableHeader>사용</TableHeader>
-              <TableHeader />
+              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>

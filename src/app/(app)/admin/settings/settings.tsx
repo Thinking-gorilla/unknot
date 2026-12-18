@@ -1,5 +1,6 @@
 "use client";
 
+import { ScrollableRegion } from "@/components/scrollable-region";
 import {
   Button, Checkbox, CodeSnippet, InlineNotification, Modal, Select, SelectItem, Stack, Tab, TabList, TabPanel, TabPanels, Table, TableBody, TableCell, TableHead,
   TableHeader, TableRow, Tabs, Tag, TextArea, TextInput, Toggle,
@@ -73,7 +74,7 @@ function UsersTab({ customers, guarded }: { customers: Named[]; guarded: Guard }
             <TableHeader>소속·범위</TableHeader>
             <TableHeader>상태</TableHeader>
             <TableHeader>마지막 로그인</TableHeader>
-            <TableHeader />
+            <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -122,7 +123,7 @@ function UsersTab({ customers, guarded }: { customers: Named[]; guarded: Guard }
         </TableBody>
       </Table>
 
-      <h3 className="mb-2 mt-10 text-lg font-semibold">초대</h3>
+      <h2 className="mb-2 mt-10 text-lg font-semibold">초대</h2>
       {invitations.items.length === 0 ? <Empty text="보낸 초대가 없습니다." /> : null}
       {invitations.items.length ? (
         <Table size="md" aria-label="초대">
@@ -133,7 +134,7 @@ function UsersTab({ customers, guarded }: { customers: Named[]; guarded: Guard }
               <TableHeader>상태</TableHeader>
               <TableHeader>메일</TableHeader>
               <TableHeader>만료</TableHeader>
-              <TableHeader />
+              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -260,7 +261,7 @@ function CustomersTab({ onChange }: { onChange(): void }) {
               <TableHeader>계정 수</TableHeader>
               <TableHeader>무응답 종료</TableHeader>
               <TableHeader>상태</TableHeader>
-              <TableHeader />
+              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -352,7 +353,7 @@ function FormsTab({ customers, onChange }: { customers: Named[]; onChange(): voi
               <TableHeader>유형</TableHeader>
               <TableHeader>주소</TableHeader>
               <TableHeader>상태</TableHeader>
-              <TableHeader />
+              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -490,7 +491,7 @@ function ProjectsTab({ forms }: { forms: Form[] }) {
               <TableHeader>이름</TableHeader>
               <TableHeader>위젯</TableHeader>
               <TableHeader>상태</TableHeader>
-              <TableHeader />
+              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -595,7 +596,7 @@ function IntegrationsTab({ customers, guarded }: { customers: Named[]; guarded: 
               <TableHeader>역할</TableHeader>
               <TableHeader>범위</TableHeader>
               <TableHeader>상태</TableHeader>
-              <TableHeader />
+              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -635,7 +636,7 @@ function IntegrationsTab({ customers, guarded }: { customers: Named[]; guarded: 
         </Table>
       ) : null}
 
-      <h3 className="mb-2 mt-10 text-lg font-semibold">토큰</h3>
+      <h2 className="mb-2 mt-10 text-lg font-semibold">토큰</h2>
       {tokens.items.length === 0 ? <Empty text="발급한 토큰이 없습니다." /> : null}
       {tokens.items.length ? (
         <Table size="md" aria-label="토큰">
@@ -647,7 +648,7 @@ function IntegrationsTab({ customers, guarded }: { customers: Named[]; guarded: 
               <TableHeader>상태</TableHeader>
               <TableHeader>만료</TableHeader>
               <TableHeader>마지막 사용</TableHeader>
-              <TableHeader />
+              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -801,7 +802,7 @@ function TeamsTab() {
               <TableHeader>이름</TableHeader>
               <TableHeader>구성원</TableHeader>
               <TableHeader>상태</TableHeader>
-              <TableHeader />
+              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -940,7 +941,7 @@ function RulesTab() {
               <TableHeader>유형</TableHeader>
               <TableHeader>팀</TableHeader>
               <TableHeader>담당자</TableHeader>
-              <TableHeader />
+              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -1081,7 +1082,7 @@ function OrganizationTab({ guarded }: { guarded: Guard }) {
               <SelectItem key={zone} value={zone} text={zone} />
             ))}
           </Select>
-          <h3 className="text-base font-semibold">답변 대기와 종료</h3>
+          <h2 className="text-base font-semibold">답변 대기와 종료</h2>
           {days("waitingReminderDays", "다시 알림 (일)", "답변 대기에서 요청자가 이 일수 동안 답하지 않으면 한 번 더 알립니다. 1 ~ 60일.")}
           {days("waitingCloseDays", "무응답 종료 (일)", "답변 대기가 이 일수를 넘기면 요청자 무응답으로 종료합니다. 고객사마다 따로 정할 수 있습니다. 2 ~ 90일.")}
           {days("reopenRequestDays", "재오픈 요청 기간 (일)", "종료 뒤 이 일수 안에 요청자가 답하면 재오픈 요청으로 받습니다. 1 ~ 90일.")}
@@ -1105,37 +1106,39 @@ function OrganizationTab({ guarded }: { guarded: Guard }) {
           </div>
         </Stack>
       </div>
-      <h3 className="mb-2 mt-10 text-lg font-semibold">메일 발송 기록</h3>
+      <h2 className="mb-2 mt-10 text-lg font-semibold">메일 발송 기록</h2>
       {mails.items.length === 0 ? <Empty text="보낸 메일이 없습니다." /> : null}
       {mails.items.length ? (
-        <Table size="md" aria-label="메일 발송 기록">
-          <TableHead>
-            <TableRow>
-              <TableHeader>종류</TableHeader>
-              <TableHeader>받는 사람</TableHeader>
-              <TableHeader>상태</TableHeader>
-              <TableHeader>시도</TableHeader>
-              <TableHeader>만든 시각</TableHeader>
-              <TableHeader>오류</TableHeader>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {mails.items.map((mail) => (
-              <TableRow key={mail.id}>
-                <TableCell>{MAIL_KIND[mail.kind]}</TableCell>
-                <TableCell>{mail.toEmail}</TableCell>
-                <TableCell>
-                  <Tag type={mail.status === "sent" ? "green" : mail.status === "failed" ? "red" : "blue"} size="sm">
-                    {MAIL_STATE[mail.status]}
-                  </Tag>
-                </TableCell>
-                <TableCell>{mail.attempts}</TableCell>
-                <TableCell className="whitespace-nowrap">{dateTime(mail.createdAt)}</TableCell>
-                <TableCell>{mail.lastError ?? "—"}</TableCell>
+        <ScrollableRegion label="메일 발송 기록 가로 스크롤">
+          <Table size="md" aria-label="메일 발송 기록">
+            <TableHead>
+              <TableRow>
+                <TableHeader>종류</TableHeader>
+                <TableHeader>받는 사람</TableHeader>
+                <TableHeader>상태</TableHeader>
+                <TableHeader>시도</TableHeader>
+                <TableHeader>만든 시각</TableHeader>
+                <TableHeader>오류</TableHeader>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHead>
+            <TableBody>
+              {mails.items.map((mail) => (
+                <TableRow key={mail.id}>
+                  <TableCell>{MAIL_KIND[mail.kind]}</TableCell>
+                  <TableCell>{mail.toEmail}</TableCell>
+                  <TableCell>
+                    <Tag type={mail.status === "sent" ? "green" : mail.status === "failed" ? "red" : "blue"} size="sm">
+                      {MAIL_STATE[mail.status]}
+                    </Tag>
+                  </TableCell>
+                  <TableCell>{mail.attempts}</TableCell>
+                  <TableCell className="whitespace-nowrap">{dateTime(mail.createdAt)}</TableCell>
+                  <TableCell>{mail.lastError ?? "—"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </ScrollableRegion>
       ) : null}
     </>
   );
@@ -1286,7 +1289,7 @@ function GitHubTab({ guarded, returned }: { guarded: Guard; returned?: GitHubRet
           {installation.status === "suspended" ? (
             <InlineNotification className="mb-4" kind="warning" lowContrast hideCloseButton title="GitHub에서 설치가 중지됐습니다." subtitle="다시 켤 때까지 새 이관을 할 수 없습니다." />
           ) : null}
-          <h3 className="mb-2 text-lg font-semibold">사용할 저장소</h3>
+          <h2 className="mb-2 text-lg font-semibold">사용할 저장소</h2>
           {view.repositories.length === 0 ? (
             <Empty text="이 설치가 접근할 수 있는 저장소가 없습니다. GitHub에서 설치의 저장소 접근을 고친 뒤 다시 읽어 주세요." />
           ) : (

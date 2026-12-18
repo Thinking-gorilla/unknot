@@ -37,6 +37,11 @@ body {
   background-color: var(--cds-background);
 }
 
+/* The named outer region owns horizontal scrolling for Carbon tables. */
+.app-scroll-region > .cds--data-table-content {
+  overflow: visible;
+}
+
 @layer components {
   :root {
     --app-topbar-height: 3rem;

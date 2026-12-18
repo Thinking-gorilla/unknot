@@ -118,8 +118,9 @@ export function PortalTicketDetail({ ticketId }: { ticketId: string }) {
         <Tag type={CUSTOMER_STATUS_TAGS[status]}>{CUSTOMER_STATUS_NAMES[status]}</Tag>
       </div>
       <h1 className="mt-1 break-words text-2xl font-semibold">{ticket.title}</h1>
-      {/* 고객사 관리자가 지정 승인자면 여기서 승인·거절한다. 승인자가 아니면 그리지 않는다. */}
-      <ApprovalSection ticketId={ticket.id} version={ticket.version} staff={false} onChanged={() => void reload()} />
+      {can.includes("view_approval") ? (
+        <ApprovalSection ticketId={ticket.id} version={ticket.version} staff={false} onChanged={() => void reload()} />
+      ) : null}
 
       {status === "waiting_for_you" ? (
         <InlineNotification className="mt-4" kind="info" lowContrast hideCloseButton title="담당자가 답변을 기다리고 있습니다." subtitle="아래에 답을 남기면 다시 처리가 이어집니다." />

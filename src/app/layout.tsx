@@ -7,7 +7,7 @@ import "./carbon.scss";
 import "./globals.css";
 
 const plex = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "600"], variable: "--font-plex" });
-const plexKr = IBM_Plex_Sans_KR({ subsets: ["latin"], weight: ["400", "600"], variable: "--font-plex-kr" });
+const plexKr = IBM_Plex_Sans_KR({ weight: ["400", "600"], preload: false, variable: "--font-plex-kr" });
 const plexMono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400"], variable: "--font-plex-mono" });
 
 export const metadata: Metadata = {

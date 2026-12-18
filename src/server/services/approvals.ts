@@ -118,13 +118,19 @@ async function stateOf(app: App, actor: Actor, ticket: Ticket) {
 async function visibleTicket(app: App, actor: Actor, ticketPublicId: string, db: Db = app.db, lock = false) {
   if (!uuid.safeParse(ticketPublicId).success) throw fail("RESOURCE_NOT_FOUND");
   const ticket = await findVisible(app, actor, eq(tickets.publicId, ticketPublicId), db, lock);
-  if (isStaff(actor.role)) return ticket;
+  if (!(await canAccessApproval(db, actor, ticket.id))) throw fail("ACTION_NOT_ALLOWED");
+  return ticket;
+}
+
+/** 티켓 열람 범위를 확인한 뒤 승인 상태를 볼 수 있는지 확인한다. */
+export async function canAccessApproval(db: Db, actor: Actor, ticketId: number) {
+  if (isStaff(actor.role)) return true;
   const [mine] = await db
     .select({ id: approvalRequests.id })
     .from(approvalRequests)
-    .where(and(eq(approvalRequests.ticketId, ticket.id), eq(approvalRequests.approverUserId, actor.userId)));
-  if (!mine) throw fail("ACTION_NOT_ALLOWED");
-  return ticket;
+    .where(and(eq(approvalRequests.ticketId, ticketId), eq(approvalRequests.approverUserId, actor.userId)))
+    .limit(1);
+  return !!mine;
 }
 
 export async function getApproval(app: App, actor: Actor, ticketPublicId: string) {
