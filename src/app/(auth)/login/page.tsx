@@ -38,7 +38,7 @@ export default function LoginPage() {
           로그인
         </Button>
         <Link href="/forgot">비밀번호를 잊었나요?</Link>
-        <p className="text-xs text-(--cds-text-helper)">계정은 초대로만 만들어집니다. 초대 메일을 받지 못했다면 담당자에게 요청하세요.</p>
+        <p className="text-xs text-(--cds-text-helper)">계정이 필요하면 담당자에게 요청하세요.</p>
       </Stack>
     </form>
   );

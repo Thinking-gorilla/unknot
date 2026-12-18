@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { hashPassword } from "../auth/password";
 import type { Database } from "../db/client";
-import { serviceSubtypes, ticketCounters, organizations, userAccounts, users, type Role } from "../db/schema";
+import { invitations, serviceSubtypes, ticketCounters, organizations, userAccounts, users, type Role } from "../db/schema";
+import { invalid } from "../http/errors";
 
 export type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 export type Db = Database | Tx;
@@ -30,6 +31,21 @@ export type NewHuman = {
   customerId?: number | null;
   allCustomers?: boolean;
 };
+
+/** 미완료 초대와 바로 등록은 같은 이메일을 동시에 사용할 수 없다. */
+export async function reserveHumanEmail(tx: Tx, email: string) {
+  if (email.startsWith("svc-") && email.endsWith("@service.invalid")) throw invalid("email", "NOT_ALLOWED");
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`user-email:${email}`}, 0))`);
+  const { rows: [address] } = await tx.execute<{ occupied: boolean }>(sql`
+    select exists(select 1 from ${users} where lower(${users.email}) = ${email})
+      or exists(
+        select 1 from ${invitations}
+        where lower(${invitations.email}) = ${email}
+          and ${invitations.acceptedAt} is null and ${invitations.revokedAt} is null
+      ) as occupied
+  `);
+  if (address.occupied) throw invalid("email", "DUPLICATE");
+}
 
 /** 사람 계정: 사용자 행과 비밀번호 계정 행을 함께 만든다. 비밀번호 규칙은 부르는 쪽이 먼저 검사한다. */
 export async function createHumanUser(tx: Db, input: NewHuman) {

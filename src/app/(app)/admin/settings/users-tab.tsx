@@ -1,11 +1,11 @@
 "use client";
 
 import {
-  Button, Checkbox, InlineNotification, Modal, Select, SelectItem, Stack, Table, TableBody, TableCell, TableHead,
+  Button, Checkbox, InlineNotification, Modal, PasswordInput, Select, SelectItem, Stack, Table, TableBody, TableCell, TableHead,
   TableHeader, TableRow, Tag, TextInput, Toggle,
 } from "@carbon/react";
 import { useState } from "react";
-import { api, dateTime, ROLE_NAMES } from "@/lib/api";
+import { api, ApiFailure, dateTime, failureText, fieldText, ROLE_NAMES } from "@/lib/api";
 import { Empty, Toolbar, useAction, useList, type Guard, type Named } from "./settings-kit";
 
 // ── 사용자와 초대 ───────────────────────────────────────────────
@@ -14,19 +14,92 @@ export type User = { id: string; email: string | null; name: string; role: strin
 type Invitation = { id: string; email: string; role: string; customer: Named | null; state: string; expiresAt: string; mail: { status: string; attempts: number } | null };
 const INVITE_STATE: Record<string, [string, "blue" | "green" | "gray" | "red"]> = { pending: ["대기", "blue"], accepted: ["수락", "green"], expired: ["만료", "gray"], revoked: ["취소", "red"] };
 export const MAIL_STATE: Record<string, string> = { queued: "보내는 중", sent: "보냄", failed: "실패" };
+const customerRole = (role: string) => role === "customer" || role === "customer_admin";
 
-export function UsersTab({ customers, guarded, viewerEmail }: { customers: Named[]; guarded: Guard; viewerEmail: string }) {
+function RegistrationModal({ customers, guarded, onClose, onRegistered }: {
+  customers: Named[]; guarded: Guard; onClose: () => void; onRegistered: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("member");
+  const [customerId, setCustomerId] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const needsCustomer = customerRole(role);
+  const mismatch = confirmation !== "" && confirmation !== password;
+  const canSave = name.trim() && email.trim() && password && password === confirmation && (!needsCustomer || customerId);
+  const nameError = fieldText(failure?.fieldCode("name"));
+  const emailError = failure?.fieldCode("email") === "DUPLICATE"
+    ? "이미 등록되었거나 완료되지 않은 초대에 쓰인 주소입니다."
+    : fieldText(failure?.fieldCode("email"));
+  const passwordError = fieldText(failure?.fieldCode("password"));
+  const customerError = fieldText(failure?.fieldCode("customerId"));
+
+  async function submit() {
+    if (!canSave || saving) return;
+    setSaving(true);
+    setError("");
+    setFailure(null);
+    try {
+      await guarded(() => api("POST", "/admin/users", { body: {
+        name, email, role, password, customerId: needsCustomer ? customerId : null,
+      } }));
+      onRegistered();
+    } catch (error) {
+      if (error instanceof ApiFailure && error.code === "REAUTH_CANCELLED") return;
+      if (error instanceof ApiFailure) setFailure(error);
+      setError(failureText(error));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal open modalHeading="사용자 등록" primaryButtonText="등록" secondaryButtonText="취소"
+      primaryButtonDisabled={saving || !canSave} onRequestClose={() => { if (!saving) onClose(); }} onRequestSubmit={() => void submit()}>
+      <Stack gap={5}>
+        <p className="text-sm">등록한 사용자는 입력한 이메일과 초기 비밀번호로 바로 로그인할 수 있습니다.</p>
+        {error ? <InlineNotification kind="error" lowContrast hideCloseButton title={error} role="alert" /> : null}
+        <TextInput id="registration-name" labelText="이름" maxLength={50} required disabled={saving} value={name}
+          invalid={!!nameError} invalidText={nameError} onChange={(event) => setName(event.target.value)} />
+        <TextInput id="registration-email" type="email" labelText="이메일" maxLength={254} required disabled={saving} value={email}
+          invalid={!!emailError} invalidText={emailError} onChange={(event) => setEmail(event.target.value)} />
+        <Select id="registration-role" labelText="역할" disabled={saving} value={role} onChange={(event) => setRole(event.target.value)}>
+          {Object.entries(ROLE_NAMES).map(([code, label]) => <SelectItem key={code} value={code} text={label} />)}
+        </Select>
+        {needsCustomer ? (
+          <Select id="registration-customer" labelText="소속 고객사" required disabled={saving} value={customerId}
+            invalid={!!customerError} invalidText={customerError} onChange={(event) => setCustomerId(event.target.value)}>
+            <SelectItem value="" text={customers.length ? "고객사 선택" : "등록된 활성 고객사가 없습니다"} />
+            {customers.map((customer) => <SelectItem key={customer.id} value={customer.id} text={customer.name} />)}
+          </Select>
+        ) : null}
+        <PasswordInput id="registration-password" labelText="초기 비밀번호" helperText="10자 이상" autoComplete="new-password"
+          maxLength={128} required disabled={saving} value={password} invalid={!!passwordError} invalidText={passwordError}
+          onChange={(event) => setPassword(event.target.value)} />
+        <PasswordInput id="registration-confirmation" labelText="초기 비밀번호 확인" autoComplete="new-password"
+          maxLength={128} required disabled={saving} value={confirmation} invalid={mismatch} invalidText="초기 비밀번호와 일치해야 합니다."
+          onChange={(event) => setConfirmation(event.target.value)} />
+      </Stack>
+    </Modal>
+  );
+}
+
+export function UsersTab({ customers, guarded, viewerEmail }: { customers: (Named & { isActive: boolean })[]; guarded: Guard; viewerEmail: string }) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const users = useList<User>(`/admin/users?limit=100&query=${encodeURIComponent(query)}`);
   const invitations = useList<Invitation>("/admin/invitations?limit=100");
   const { run, banner } = useAction();
+  const [registering, setRegistering] = useState(false);
   const [invite, setInvite] = useState<{ email: string; role: string; customerId: string } | null>(null);
   const [roleEdit, setRoleEdit] = useState<{ user: User; role: string; customerId: string } | null>(null);
   const [edit, setEdit] = useState<User | null>(null);
   const [scope, setScope] = useState<{ allCustomers: boolean; ids: string[] }>({ allCustomers: false, ids: [] });
   const people = users.items.filter((user) => !user.isServiceAccount);
-  const customerRole = (role: string) => role === "customer" || role === "customer_admin";
 
   async function saveRole() {
     if (!roleEdit) return;
@@ -75,7 +148,8 @@ export function UsersTab({ customers, guarded, viewerEmail }: { customers: Named
           <TextInput id="access-search" size="md" labelText="이름 또는 이메일" value={search} onChange={(event) => setSearch(event.target.value)} />
           <Button kind="secondary" size="md" type="submit">검색</Button>
         </form>
-        <Button size="md" onClick={() => setInvite({ email: "", role: "customer", customerId: customers[0]?.id ?? "" })}>
+        <Button size="md" onClick={() => setRegistering(true)}>사용자 등록</Button>
+        <Button size="md" kind="secondary" onClick={() => setInvite({ email: "", role: "customer", customerId: customers[0]?.id ?? "" })}>
           초대하기
         </Button>
       </Toolbar>
@@ -188,6 +262,14 @@ export function UsersTab({ customers, guarded, viewerEmail }: { customers: Named
         </Table>
       ) : null}
 
+      {registering ? (
+        <RegistrationModal customers={customers.filter(({ isActive }) => isActive)} guarded={guarded}
+          onClose={() => setRegistering(false)}
+          onRegistered={() => {
+            setRegistering(false);
+            void run(users.reload, "사용자를 등록했습니다.");
+          }} />
+      ) : null}
       <Modal open={!!invite} modalHeading="초대하기" primaryButtonText="초대 메일 보내기" secondaryButtonText="취소" primaryButtonDisabled={!invite?.email} onRequestClose={() => setInvite(null)} onRequestSubmit={() => void sendInvite()}>
         {invite ? (
           <Stack gap={5}>

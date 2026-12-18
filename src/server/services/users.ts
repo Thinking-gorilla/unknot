@@ -1,9 +1,10 @@
 import { and, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { App } from "../app";
 import type { Actor } from "../auth/actor";
+import { checkPasswordPolicy } from "../auth/password";
 import { agentCustomerAccess, apiTokens, customers, teamMembers, teams, userSessions, users, type Role, type TokenRevokeReason } from "../db/schema";
 import { fail, invalid } from "../http/errors";
-import type { Db } from "./accounts";
+import { createHumanUser, reserveHumanEmail, type Db } from "./accounts";
 import { audit } from "./audit";
 import { clearOwners } from "./project-repositories";
 import { afterCursor, cursorTime, iso, pageOf } from "./paging";
@@ -62,6 +63,42 @@ async function views(app: App, rows: UserRow[]) {
 }
 
 export const userView = async (app: App, row: UserRow) => (await views(app, [row]))[0];
+
+export async function registerUser(
+  app: App,
+  actor: Actor,
+  input: { email: string; name: string; password: string; role: Role; customerId?: string | null },
+  requestId: string,
+) {
+  const customerRole = input.role === "customer" || input.role === "customer_admin";
+  if (customerRole && !input.customerId) throw invalid("customerId", "REQUIRED");
+  if (!customerRole && input.customerId) throw invalid("customerId", "NOT_ALLOWED");
+  const passwordProblem = checkPasswordPolicy(input.password, [input.email, input.name]);
+  if (passwordProblem) throw invalid("password", passwordProblem);
+
+  const user = await app.db.transaction(async (tx) => {
+    let customerId: number | null = null;
+    if (input.customerId) {
+      const [customer] = await tx.select().from(customers).where(and(
+        eq(customers.publicId, input.customerId),
+        eq(customers.organizationId, actor.organizationId),
+      )).for("share");
+      if (!customer) throw fail("RESOURCE_NOT_FOUND");
+      if (!customer.isActive) throw invalid("customerId", "NOT_ALLOWED");
+      customerId = customer.id;
+    }
+    await reserveHumanEmail(tx, input.email);
+    const registered = await createHumanUser(tx, { ...input, customerId, organizationId: actor.organizationId });
+    await audit(tx, { actor, requestId }, {
+      action: "user.registered",
+      targetType: "user",
+      targetId: registered.publicId,
+      after: { role: input.role, customerId: input.customerId ?? null },
+    });
+    return registered;
+  });
+  return userView(app, user);
+}
 
 export async function findUser(app: App, actor: Actor, publicId: string, db: Db = app.db) {
   const [row] = await db

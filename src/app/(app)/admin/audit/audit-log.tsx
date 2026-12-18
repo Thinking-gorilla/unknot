@@ -43,6 +43,7 @@ const ACTIONS: Record<string, string> = {
   "service_account.created": "서비스 계정 생성",
   "ticket.created": "티켓 접수",
   "user.customer_access_changed": "조회 범위 변경",
+  "user.registered": "사용자 등록",
   "user.role_changed": "역할 변경",
   "user.status_changed": "계정 상태 변경",
   "widget.configured": "위젯 설정",

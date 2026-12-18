@@ -521,6 +521,7 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
 | 요청 | 입력 | 성공 |
 |---|---|---|
 | `GET /admin/users` | `query`(이름·이메일), `role`, `status`, `customerId`, `limit`, `cursor` | 200 · 목록 |
+| `POST /admin/users` | `name`, `email`, `role`, `password`, `customerId`(고객 역할이면 필수) | 201 · 활성 사용자 |
 | `PATCH /admin/users/{userId}` | `role`, `customerId`, `allCustomers`, `status`, `name` 가운데 바꿀 것 | 200 · 사용자 |
 | `PUT /admin/users/{userId}/customer-access` | `customerIds` 전체 목록 | 200 · 사용자. agent에게만 |
 
@@ -535,6 +536,7 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
 }
 ```
 
+- 바로 등록은 재인증한 관리자만 할 수 있다. 고객 역할에는 같은 조직의 활성 고객사가 필요하다. 이미 등록한 이메일이나 취소·수락되지 않은 초대에 쓰인 이메일은 다시 등록할 수 없다. 등록한 계정은 바로 로그인할 수 있으며, 등록 요청으로 메일을 보내지 않는다.
 - 역할·고객사·전체 범위·상태를 바꾸면 그 사용자의 세션을 모두 끝낸다. 이름만 바꾸면 끝내지 않는다.
 - 역할을 고객 역할로 바꾸면 `customerId`가 필수이고 팀과 고객사 범위에서 뺀다. 고객 역할에서 직원 역할로 바꾸면 `customerId`를 비운다.
 - 활성 관리자가 한 명뿐이면 그 사람의 역할 변경과 비활성화는 `VALIDATION_FAILED`다.
@@ -681,7 +683,7 @@ M1에서 상세에 `queue: { "oldestWaitingSeconds": 12, "failed": 0 }`을 더�
 | | 사이트에서 제출 | `POST /public/widgets/{key}/submissions` |
 | SCR-06 고객용 티켓 상세 | 조회 | `GET /tickets/{ticketId}` |
 | | 첨부 내려받기 | `GET /attachments/{attachmentId}` |
-| SCR-31 운영 설정 | 사용자 | `GET /admin/users`, `PATCH /admin/users/{userId}`, `PUT …/customer-access` |
+| SCR-31 운영 설정 | 사용자 | `GET /admin/users`, `POST /admin/users`, `PATCH /admin/users/{userId}`, `PUT …/customer-access` |
 | | 초대 | `POST·GET /admin/invitations`, `POST …/resend`, `POST …/revoke` |
 | | 고객사·팀 | `/admin/customers`, `/admin/teams`, `PUT /admin/teams/{teamId}/members` |
 | | 공개 양식 | `/admin/request-forms` |

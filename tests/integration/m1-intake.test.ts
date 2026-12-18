@@ -75,7 +75,7 @@ beforeAll(async () => {
 afterAll(t.close);
 
 describe("초대", () => {
-  it("초대 링크로만 계정이 생기고, 링크는 한 번만 쓸 수 있다", async () => {
+  it("초대를 수락하면 계정이 생기고, 링크는 한 번만 쓸 수 있다", async () => {
     const { token, accepted } = await invite(custA, "a1@customer-a.test", "가 고객", "customer", ids.customerA);
     expect(accepted.body).toMatchObject({ status: "signed_in", user: { role: "customer", customer: { name: "고객 A" } }, home: "/portal/tickets" });
     const again = await client().call(lookupInvitation, "POST", "/api/v1/auth/invitations/lookup", { body: { token } });

@@ -101,7 +101,7 @@ function MappingEditor({ customerId, projects }: { customerId: string; projects:
 }
 
 export function AccessSettings({ viewerEmail }: { viewerEmail: string }) {
-  const customers = useList<Named>("/admin/customers?limit=100");
+  const customers = useList<Named & { isActive: boolean }>("/admin/customers?limit=100");
   const projects = useList<Project>("/admin/projects");
   const { guarded, dialog } = useReauth();
   return (

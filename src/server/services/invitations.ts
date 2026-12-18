@@ -6,7 +6,7 @@ import { checkPasswordPolicy } from "../auth/password";
 import { customers, invitations, mailDeliveries, organizations, teamMembers, teams, users, type Role } from "../db/schema";
 import { fail, invalid } from "../http/errors";
 import { derivedToken, randomToken, sha256 } from "../security/keys";
-import { createHumanUser, type Db } from "./accounts";
+import { createHumanUser, reserveHumanEmail, type Db } from "./accounts";
 import { audit } from "./audit";
 import { login } from "./auth";
 import { afterCursor, cursorTime, iso, pageOf } from "./paging";
@@ -125,15 +125,8 @@ export async function createInvitation(
     if (!team.isActive) throw invalid("teamId", "NOT_ALLOWED");
     teamId = team.id;
   }
-  const [existing] = await app.db.select({ id: users.id }).from(users).where(eq(sql`lower(${users.email})`, input.email));
-  if (existing) throw invalid("email", "DUPLICATE");
-  const [open] = await app.db
-    .select({ id: invitations.id })
-    .from(invitations)
-    .where(and(eq(sql`lower(${invitations.email})`, input.email), isNull(invitations.acceptedAt), isNull(invitations.revokedAt)));
-  if (open) throw invalid("email", "DUPLICATE");
-
   const id = await app.db.transaction(async (tx) => {
+    await reserveHumanEmail(tx, input.email);
     const row = await insertInvitation(app, tx, actor, { email: input.email, role: input.role, customerId, teamId });
     await audit(tx, { actor, requestId }, {
       action: "invitation.created",
@@ -192,7 +185,10 @@ export async function resendInvitation(app: App, actor: Actor, publicId: string,
   const state = invitationState(old, app.now());
   if (state === "accepted" || state === "revoked") throw invalid("state", "NOT_ALLOWED");
   const id = await app.db.transaction(async (tx) => {
-    await tx.update(invitations).set({ revokedAt: app.now() }).where(eq(invitations.id, old.id));
+    const [revoked] = await tx.update(invitations).set({ revokedAt: app.now() })
+      .where(and(eq(invitations.id, old.id), isNull(invitations.acceptedAt), isNull(invitations.revokedAt)))
+      .returning({ id: invitations.id });
+    if (!revoked) throw invalid("state", "NOT_ALLOWED");
     const row = await insertInvitation(app, tx, actor, { email: old.email, role: old.role, customerId: old.customerId, teamId: old.teamId });
     await audit(tx, { actor, requestId }, {
       action: "invitation.resent",
