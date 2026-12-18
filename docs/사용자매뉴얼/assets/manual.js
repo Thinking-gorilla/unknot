@@ -25,6 +25,32 @@
     box.scrollTop = 0;
   });
 
+  var header = document.querySelector(".top");
+  if (header && typeof ResizeObserver === "function") {
+    var updateHeaderOffset = function () {
+      document.documentElement.style.setProperty("--manual-header-offset", Math.ceil(header.getBoundingClientRect().height + 16) + "px");
+    };
+    new ResizeObserver(updateHeaderOffset).observe(header);
+    updateHeaderOffset();
+  }
+
+  var chapterSidebar = document.querySelector(".chapter-sidebar");
+  if (chapterSidebar) {
+    var desktop = window.matchMedia("(min-width: 58rem)");
+    var updateSidebar = function () {
+      chapterSidebar.open = desktop.matches;
+      if (!desktop.matches) return;
+      var menu = chapterSidebar.querySelector("nav");
+      var current = menu.querySelector('[aria-current="page"]');
+      if (current) {
+        var overflow = current.getBoundingClientRect().bottom - menu.getBoundingClientRect().bottom;
+        if (overflow > 0) menu.scrollTop += overflow + 8;
+      }
+    };
+    desktop.addEventListener("change", updateSidebar);
+    updateSidebar();
+  }
+
   // 흐름 지도: 단계 카드를 고르면 아래 설명이 바뀌고, 카드 사이에 번호 붙은 화살표를 그린다.
   var flow = document.querySelector(".flow");
   if (!flow) return;
@@ -38,6 +64,7 @@
   var svg = flow.querySelector("svg");
   function draw() {
     var r = flow.getBoundingClientRect();
+    if (!r.width || !r.height) return;
     svg.setAttribute("viewBox", "0 0 " + Math.round(r.width) + " " + Math.round(r.height));
     var out = "";
     for (var i = 0; i < stages.length - 1; i++) {
@@ -49,6 +76,8 @@
     svg.innerHTML = out;
   }
   window.addEventListener("resize", draw);
+  var workflow = flow.closest("details");
+  if (workflow) workflow.addEventListener("toggle", draw);
   draw();
   show(stages[0].dataset.stage);
 })();

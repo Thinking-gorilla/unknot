@@ -1,0 +1,34 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f6fa,#101722);
+  --paper: light-dark(#fff,#182332);
+  --paper-2: light-dark(#edf2f8,#202e40);
+  --line: light-dark(#d8e1ec,#42546b);
+  --ink: light-dark(#26354a,#dae5f3);
+  --ink-strong: light-dark(#14233a,#f0f5fc);
+  --muted: light-dark(#52637a,#adbed2);
+  --brand: light-dark(#235ac0,#8bb8ff);
+  --brand-ink: light-dark(#184697,#a6caff);
+  --brand-soft: light-dark(#eaf2ff,#213a5b);
+  --mark: #a43d13;
+  --blue: light-dark(#174fae,#a6caff);
+  --blue-soft: var(--brand-soft);
+  --blue-line: light-dark(#c9dcf8,#4e719f);
+  --green: light-dark(#1a6838,#9de5b3);
+  --green-soft: light-dark(#eaf7ee,#183a2a);
+  --green-line: light-dark(#bfe3c9,#386b50);
+  --warn-soft: light-dark(#fff6e0,#3e301d);
+  --warn-ink: light-dark(#744317,#ffd49a);
+  --warn-line: light-dark(#e9d5ab,#795b33);
+  --danger: light-dark(#a52d20,#ffb2ab);
+  --danger-soft: light-dark(#fdeceb,#4b2a31);
+  --font: ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;
+  --shadow: 0 1px 2px light-dark(rgba(22,38,66,.07),rgba(0,0,0,.26));
+}
+
+:root[data-appearance="light"] { color-scheme: light; }
+:root[data-appearance="dark"] { color-scheme: dark; }
+
+@media print {
+  :root, :root[data-appearance] { color-scheme: light; }
+}

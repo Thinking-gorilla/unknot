@@ -3,55 +3,128 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>5. 티켓 받아서 분류하고 배정하기 · unknot 사용 안내서</title>
+<title>제5장. 티켓 받아서 분류하고 배정하기 · unknot 사용 안내서</title>
+<meta name="color-scheme" content="light dark">
+<script src="../assets/manual-appearance.js"></script>
+<link rel="stylesheet" href="../assets/manual-theme.css">
 <link rel="stylesheet" href="../assets/manual.css">
 </head>
 <body>
-<header class="top"><div class="top-in"><a class="brand" href="../index.html"><img src="../images/unknot-logo.png" width="96" height="32" alt="unknot"> <span>사용 안내서</span></a><nav aria-label="매뉴얼 메뉴"><a href="../index.html">처음 화면</a><a href="../overview.html">시스템 개요</a><a href="../lessons/02-request.html">고객</a><a href="../lessons/04-dashboard.html" aria-current="page">담당자</a><a href="../lessons/09-admin-people.html">관리자</a><a href="../launch.html">도입·활용</a></nav></div></header>
-<main class="page">
+<a class="skip-link" href="#main-content">본문으로 건너뛰기</a>
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="../index.html"><img src="../images/unknot-logo.png" width="96" height="32" alt="unknot"> <span>사용 안내서</span></a>
+    <nav aria-label="매뉴얼 메뉴"><a href="../index.html">메뉴 안내</a><a href="../index.html#chapters">전체 목차</a><a href="../overview.html">시스템 개요</a><a href="../launch.html">도입·활용</a></nav>
+  </div>
+</header>
+<main id="main-content" class="page lesson-page" tabindex="-1">
 
-<p class="eyebrow">5장 · 담당자</p>
-<h1>티켓 받아서 분류하고 배정하기</h1>
-<p class="lead">새로 들어온 티켓을 맡을 사람에게 보내는 일입니다. 유형, 우선순위, 담당 팀과 담당자를 정하면 일이 제자리로 갑니다.</p>
-<div class="badges"><span class="badge person">담당자</span><span class="badge person">관리자</span><span class="badge">걸리는 시간 15분</span></div>
+<header class="lesson-heading">
+  <h1><span class="lesson-chapter">제5장</span> 티켓 받아서 분류하고 배정하기</h1>
+  <p class="lead">새로 들어온 티켓을 맡을 사람에게 보내는 일입니다. 유형, 우선순위, 담당 팀과 담당자를 정하면 일이 제자리로 갑니다.</p>
+</header>
+
+<div class="lesson-layout">
+<details class="chapter-sidebar">
+  <summary>장 목록 <span>제5장</span></summary>
+  <nav aria-label="장 목록">
+    <a class="sidebar-index" href="../index.html#chapters">전체 장 목차</a>
+    <div class="sidebar-group">
+      <h2>시작·내 요청</h2>
+      <ul role="list">
+      <li><a href="01-login.html"><span class="sidebar-number">제1장</span><span>로그인·계정</span></a></li>
+      <li><a href="02-request.html"><span class="sidebar-number">제2장</span><span>요청 등록</span></a></li>
+      <li><a href="03-follow.html"><span class="sidebar-number">제3장</span><span>요청 진행 확인</span></a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <h2>운영</h2>
+      <ul role="list">
+      <li><a href="04-dashboard.html"><span class="sidebar-number">제4장</span><span>운영 현황</span></a></li>
+      <li><a href="05-triage.html" aria-current="page"><span class="sidebar-number">제5장</span><span>접수함·분류</span></a></li>
+      <li><a href="06-handle.html"><span class="sidebar-number">제6장</span><span>티켓 처리</span></a></li>
+      <li><a href="08-problems-knowledge.html"><span class="sidebar-number">제8장</span><span>문제 관리·지식 문서</span></a></li>
+      <li><a href="12-reports.html"><span class="sidebar-number">제12장</span><span>리포트</span></a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <h2>개발·배포</h2>
+      <ul role="list">
+      <li><a href="07-projects.html"><span class="sidebar-number">제7장</span><span>프로젝트·작업</span></a></li>
+      <li><a href="11-releases.html"><span class="sidebar-number">제11장</span><span>릴리스와 배포</span></a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <h2>협업·지원 자료</h2>
+      <ul role="list">
+      <li><a href="13-reply-templates.html"><span class="sidebar-number">제13장</span><span>답변 템플릿</span></a></li>
+      <li><a href="16-work-channels.html"><span class="sidebar-number">제16장</span><span>내부 알림 채널</span></a></li>
+      <li><a href="17-direct-messages.html"><span class="sidebar-number">제17장</span><span>DM</span></a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <h2>관리·시험</h2>
+      <ul role="list">
+      <li><a href="09-admin-people.html"><span class="sidebar-number">제9장</span><span>사용자·접수 설정</span></a></li>
+      <li><a href="10-admin-policy.html"><span class="sidebar-number">제10장</span><span>운영 설정·점검</span></a></li>
+      <li><a href="14-notification-channels.html"><span class="sidebar-number">제14장</span><span>외부 알림 채널</span></a></li>
+      <li><a href="15-test-environment.html"><span class="sidebar-number">제15장</span><span>로컬 시험 환경</span></a></li>
+      </ul>
+    </div>
+  </nav>
+</details>
+<div class="lesson-content">
+<div class="badges" role="group" aria-label="읽는 대상과 소요 시간"><span class="badge person">담당자</span><span class="badge person">관리자</span><span class="badge">걸리는 시간 15분</span></div>
+<article class="lesson-article" aria-label="제5장 본문">
+<nav aria-label="이 장의 순서" class="lesson-outline">
+  <h2>이 장의 순서</h2>
+  <ol class="toc" role="list"><li><a href="#s1">1. 티켓 목록 읽기</a></li><li><a href="#s2">2. 여러 건을 한 팀에 한꺼번에 보내기</a></li><li><a href="#s3">3. 분류·배정 저장하기</a></li><li><a href="#s4">4. 처리 시작하기</a></li><li><a href="#s5">5. 접수함에서 새 티켓 검토하기</a></li></ol>
+</nav>
 
 <div class="primer">
-  <div class="card"><h2>먼저 알아 두기</h2><p><b>분류</b>는 ‘무슨 일이고 얼마나 급한가’를 정하는 것, <b>배정</b>은 ‘누가 할 것인가’를 정하는 것입니다.</p>
+  <div><h2>먼저 알아 두기</h2><p><b>분류</b>는 ‘무슨 일이고 얼마나 급한가’를 정하는 것, <b>배정</b>은 ‘누가 할 것인가’를 정하는 것입니다.</p>
 <p><b>우선순위</b>(P1~P4)는 직접 고르지 않습니다. <b>긴급도</b>(얼마나 빨리 필요한가)와 <b>영향도</b>(몇 명이 영향을 받는가)를 고르면 아래 표대로 자동으로 정해지고, 우선순위에 따라 SLA 기한이 정해집니다.</p><table class="simple"><thead><tr><th>긴급도 \ 영향도</th><th>한 사람</th><th>한 팀·일부 기능</th><th>고객사 전체·핵심 기능</th></tr></thead><tbody>
 <tr><th>긴급</th><td>P2 높음</td><td>P1 긴급</td><td>P1 긴급</td></tr>
 <tr><th>높음</th><td>P3 보통</td><td>P2 높음</td><td>P1 긴급</td></tr>
 <tr><th>보통</th><td>P4 낮음</td><td>P3 보통</td><td>P2 높음</td></tr>
 <tr><th>낮음</th><td>P4 낮음</td><td>P4 낮음</td><td>P3 보통</td></tr></tbody></table></div>
-  <div class="card"><h2>이럴 때 읽으세요</h2><ul class="clean"><li><span class="status new">접수됨</span> 티켓이 들어왔을 때</li><li>운영 현황에서 미배정 숫자가 보일 때</li><li>티켓 여러 건을 한 팀에 한꺼번에 보낼 때</li></ul>
+  <div><h2>이럴 때 읽으세요</h2><ul class="clean"><li><span class="status new">접수됨</span> 티켓이 들어왔을 때</li><li>운영 현황에서 미배정 숫자가 보일 때</li><li>티켓 여러 건을 한 팀에 한꺼번에 보낼 때</li></ul>
   <h3>준비할 것</h3><ul class="clean"><li>담당자 계정</li><li>팀이 만들어져 있어야 함(관리자, 9장)</li></ul></div>
 </div>
 
-<ol class="toc"><li><a href="#s1">1. 티켓 목록 읽기</a></li><li><a href="#s2">2. 여러 건을 한 팀에 한꺼번에 보내기</a></li><li><a href="#s3">3. 분류·배정 저장하기</a></li><li><a href="#s4">4. 처리 시작하기</a></li></ol>
-
 <section class="step" id="s1">
 <div class="step-head"><span class="step-no">1</span><div><h2>티켓 목록 읽기</h2><p>왼쪽 메뉴의 <b>운영 → 티켓</b>을 누르면 내 범위의 모든 티켓이 나옵니다. 포털, 공개 양식, 메일, 연동 등 어느 길로 들어온 요청이든 여기 모입니다.</p></div></div>
-<figure class="shot "><button type="button" aria-label="티켓 목록 크게 보기"><img src="../images/ops-list.jpg" alt="티켓 목록" loading="lazy"></button><figcaption>티켓 목록</figcaption></figure>
+<figure class="shot "><button type="button" aria-label="티켓 목록 크게 보기"><img src="../images/ops-list.jpg" width="2640" height="1760" alt="티켓 목록" loading="lazy" decoding="async"></button><figcaption>티켓 목록</figcaption></figure>
 <ol class="points"><li><span class="n">1</span><div><b>바로 보기</b>: 자주 쓰는 조건을 한 번에 거릅니다. 미처리, 미배정, 내 담당, 답변 대기, SLA 임박, SLA 초과 말고도 <b>초안 승인 대기</b>(승인을 기다리는 답변 초안, 6장), <b>재오픈 요청</b>(종료된 티켓에 요청자가 다시 글을 남긴 것), <b>이관 확인 필요</b>(개발팀 GitHub로 넘기다 문제가 생긴 것)가 있습니다.</div></li><li><span class="n">2</span><div><b>저장 보기</b>: 지금 건 조건을 이름 붙여 저장해 두면 다음에 한 번에 불러옵니다.</div></li><li><span class="n">3</span><div><b>검색과 거르기</b>: 제목·번호 검색, 상태, 접수 경로, 유형, 우선순위, 담당 팀, 담당자, 고객사, 프로젝트로 거르고 정렬합니다.</div></li><li><span class="n">4</span><div><b>미배정</b>: 담당자 칸에 빨간 글씨로 표시됩니다. 누군가 맡아야 하는 티켓입니다.</div></li><li><span class="n">5</span><div><b>우선순위 · 상태</b>: 색으로 구분됩니다. P1 긴급은 빨간색입니다.</div></li></ol>
 
 </section>
 <section class="step" id="s2">
 <div class="step-head"><span class="step-no">2</span><div><h2>여러 건을 한 팀에 한꺼번에 보내기</h2><p>왼쪽 칸을 체크하면 위에 일괄 작업 줄이 나타납니다. 한 번에 100건까지 고를 수 있습니다.</p></div></div>
-<figure class="shot "><button type="button" aria-label="티켓 두 건을 고른 목록 크게 보기"><img src="../images/ops-list-bulk.jpg" alt="티켓 두 건을 고른 목록" loading="lazy"></button><figcaption>두 건을 고른 모습</figcaption></figure>
+<figure class="shot "><button type="button" aria-label="티켓 두 건을 고른 목록 크게 보기"><img src="../images/ops-list-bulk.jpg" width="2640" height="600" alt="티켓 두 건을 고른 목록" loading="lazy" decoding="async"></button><figcaption>두 건을 고른 모습</figcaption></figure>
 <ol class="points"><li><span class="n">1</span><div><b>선택한 수 · 팀 배정 · 선택 해제</b>: <b>팀 배정</b>을 누르고 팀을 고르면 고른 티켓이 모두 그 팀으로 갑니다.</div></li><li><span class="n">2</span><div><b>체크 칸</b>: 맨 위 칸을 누르면 지금 페이지의 티켓을 모두 고릅니다.</div></li></ol>
 
 </section>
 <section class="step" id="s3">
 <div class="step-head"><span class="step-no">3</span><div><h2>분류·배정 저장하기</h2><p>목록에서 티켓 제목을 눌러 열면 오른쪽에 <b>분류·배정</b> 상자가 있습니다. 바꾼 뒤 꼭 <b>저장</b>을 눌러야 반영됩니다.</p></div></div>
-<figure class="shot narrow"><button type="button" aria-label="분류·배정 상자 크게 보기"><img src="../images/ops-classify.jpg" alt="분류·배정 상자" loading="lazy"></button><figcaption>분류·배정</figcaption></figure>
+<figure class="shot narrow"><button type="button" aria-label="분류·배정 상자 크게 보기"><img src="../images/ops-classify.jpg" width="860" height="1100" alt="분류·배정 상자" loading="lazy" decoding="async"></button><figcaption>분류·배정</figcaption></figure>
 <ol class="points"><li><span class="n">1</span><div><b>유형 · 요청 종류</b>: 요청자가 고른 유형이 틀렸으면 바로잡습니다. 서비스 요청은 <b>요청 종류</b>(예: 일반 문의)도 함께 고릅니다.</div></li><li><span class="n">2</span><div><b>긴급도 · 영향도</b>: 위의 표 기준으로 고릅니다.</div></li><li><span class="n">3</span><div><b>우선순위</b>: 긴급도와 영향도에 따라 자동으로 바뀝니다. 저장 전에 미리 보여 줍니다.</div></li><li><span class="n">4</span><div><b>담당 팀</b>: 일을 맡을 팀입니다. 팀을 바꾸면 그 팀의 처리 목표 시간(OLA, 10장)이 새로 시작됩니다.</div></li><li><span class="n">5</span><div><b>담당자</b>: 팀 안에서 실제로 처리할 사람입니다. 팀만 정하고 비워 둘 수도 있습니다.</div></li><li><span class="n">6</span><div><b>프로젝트</b>: 개발이 필요한 요청이면 프로젝트에 연결합니다(7장). 고르면 주기와 작업도 고를 수 있습니다.</div></li><li><span class="n">7</span><div><b>저장</b>: 누르면 진행 내역에 ‘분류 변경’, ‘배정’ 기록이 남고, 새 담당자에게 알림이 갑니다.</div></li></ol>
 <p class="done"><span>목록에서 담당자 칸의 빨간 ‘미배정’이 사람 이름으로 바뀌면 배정이 끝난 것입니다. 이제 처리를 시작합니다.</span></p>
 </section>
 <section class="step" id="s4">
 <div class="step-head"><span class="step-no">4</span><div><h2>처리 시작하기</h2><p>분류·배정을 마쳤으면 실제로 일을 시작합니다. <span class="status new">접수됨</span> 티켓의 오른쪽 위에 <b>처리 시작</b> 버튼이 있습니다.</p></div></div>
-<figure class="shot "><button type="button" aria-label="처리 시작 버튼 크게 보기"><img src="../images/ops-start.jpg" alt="처리 시작 버튼" loading="lazy"></button><figcaption>새 티켓 위쪽 (TKT-3)</figcaption></figure>
+<figure class="shot "><button type="button" aria-label="처리 시작 버튼 크게 보기"><img src="../images/ops-start.jpg" width="2640" height="280" alt="처리 시작 버튼" loading="lazy" decoding="async"></button><figcaption>새 티켓 위쪽 (TKT-3)</figcaption></figure>
 <ol class="points"><li><span class="n">1</span><div><b>번호 · 상태 · 우선순위</b>: TKT-3은 지금 <span class="status new">접수됨</span> 상태이고 P3 보통입니다.</div></li><li><span class="n">2</span><div><b>처리 시작</b>: 누르면 <span class="status prog">처리 중</span>으로 바뀌고 ‘누군가 보고 있다’는 것이 요청자에게도 보입니다.</div></li></ol>
 <div class="callout"><b class="t">처리 시작을 눌러도 담당자가 되지는 않습니다</b><p>담당자는 분류·배정에서 정합니다. <b>해결</b> 버튼은 담당자로 정해진 사람에게만 보이니, 내가 맡을 티켓이면 먼저 담당자에 나를 넣고 저장하세요. 사전 승인이 필요한 서비스 요청은 승인되기 전까지 처리 시작이 막혀 있습니다(10장).</p></div>
 
+</section>
+<section class="step" id="s5">
+<div class="step-head"><span class="step-no">5</span><div><h2>접수함에서 새 티켓 검토하기</h2><p>왼쪽의 <b>운영 → 접수함</b>을 엽니다. 들어온 요청을 읽고 담당자나 다음 처리 방법을 정할 때 쓰는 화면입니다.</p></div></div>
+<ol class="clean">
+<li><b>분류 대기</b>, <b>미배정</b>, <b>SLA 임박</b>, <b>요청자 답변 도착</b> 가운데 필요한 목록을 고릅니다.</li>
+<li>티켓을 누르면 요청 내용과 대화가 열립니다. 필요하면 중복 연결을 확인하거나 AI 분석을 검토하고, 요청자에게 추가 정보를 물어봅니다.</li>
+<li><b>분류, 배정 및 접수 검토</b>에서 담당 팀과 담당자를 정하고 <b>저장하고 분류 완료</b>를 누릅니다. 자동 배정된 티켓도 직원이 검토를 마칠 때까지 분류 대기에 남습니다.</li>
+</ol>
+<p class="done"><span>티켓에 분류 완료가 표시되고 분류 대기 목록에서 빠집니다.</span></p>
 </section>
 
 <h2>자주 하는 실수</h2>
@@ -60,8 +133,11 @@
 <h2>스스로 확인해 보기</h2>
 <p class="muted">아래 질문에 바로 답할 수 있으면 이 장을 이해한 것입니다.</p>
 <ul class="checks"><li>긴급도 ‘높음’, 영향도 ‘고객사 전체’면 우선순위는 무엇인가요?</li><li>담당자가 없는 티켓을 목록에서 어떻게 알아보나요?</li><li>티켓 10건을 한 팀에 한 번에 보내려면 어떻게 하나요?</li></ul>
+</article>
 
-<nav class="pager" aria-label="앞뒤 장"><a href="04-dashboard.html"><small>이전 장</small>4. 운영 현황으로 오늘 할 일 파악하기</a><a href="06-handle.html" style="text-align:right"><small>다음 장</small>6. 답변하고 해결까지 처리하기</a></nav>
+<nav class="pager" aria-label="앞뒤 장"><a href="04-dashboard.html"><small>이전 장</small>제4장. 운영 현황으로 오늘 할 일 파악하기</a><a href="06-handle.html" style="text-align:right"><small>다음 장</small>제6장. 답변하고 해결까지 처리하기</a></nav>
+</div>
+</div>
 <footer class="foot">unknot 사용 안내서 · 화면은 연습용 예시 자료로 찍었습니다. 실제 회사·사람 이름과 관계없습니다.</footer>
 </main>
 <script src="../assets/manual.js"></script>

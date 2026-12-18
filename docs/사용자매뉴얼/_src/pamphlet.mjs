@@ -1,6 +1,8 @@
 // 앱 출시 흐름 팸플릿: A4 여러 쪽. 1~2쪽은 요약, 3쪽부터 단계별 실제 화면과 설명. 화면에서 보고 그대로 인쇄한다.
 // 흐름: 프로젝트 등록 → 개발 → 수정 → 테스트 → 배포 → 고객 문의(다시 수정으로).
 
+import { jpegSize, themeHead } from "./helpers.mjs";
+
 const FLOW = [
   { n: 1, name: "프로젝트 등록", line: "저장소 연결, 첫 주기 생성", where: "unknot" },
   { n: 2, name: "개발", line: "작업과 GitHub 이슈로 진행", where: "both" },
@@ -274,23 +276,23 @@ const DETAIL = [
 
 const css = `
 @page{size:A4;margin:0}
-:root{--ink:#23231c;--strong:#121212;--muted:#5f5e58;--line:#d9d8d2;--paper:#fff;--bg:#e9e8e2;--soft:#f7f7f4;--brand:#f54e00;--brand-ink:#b83a00;--brand-soft:#fff1ea;--blue:#0f62fe;--blue-soft:#edf3ff;--green:#1a7f37;--green-soft:#eaf7ee;
---font:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif}
+:root{--strong:var(--ink-strong);--soft:var(--paper-2);--number-bg:light-dark(#121212,#355582)}
 *{box-sizing:border-box}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:9.6pt;line-height:1.55;word-break:keep-all;-webkit-font-smoothing:antialiased;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .bar{max-width:210mm;margin:0 auto;padding:14px 4px;display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted)}
 .bar a{color:var(--brand-ink);font-weight:600;text-decoration:none}
-.bar button{font:inherit;font-weight:600;border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 12px;cursor:pointer}
-.sheet{width:210mm;height:297mm;margin:0 auto 18px;background:var(--paper);padding:13mm 13mm 11mm;box-shadow:0 10px 30px -18px rgba(0,0,0,.35);display:flex;flex-direction:column;overflow:hidden}
+.bar button{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:6px;min-height:44px;padding:6px 12px;cursor:pointer}
+.sheet{width:100%;max-width:210mm;margin:0 auto 18px;background:var(--paper);padding:13mm 13mm 11mm;box-shadow:var(--shadow);display:flex;flex-direction:column}
+a:focus-visible,button:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 h1,h2,h3,p{margin:0}
 .brand{font-weight:800;letter-spacing:-.02em;font-size:11pt;color:var(--strong)}
 .brand span{color:var(--brand)}
 .head{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid var(--strong);padding-bottom:3mm}
 .head small{color:var(--muted);font-size:8.5pt}
 h1{font-size:23pt;line-height:1.18;letter-spacing:-.03em;color:var(--strong);margin-top:5mm}
-h1 em{font-style:normal;color:var(--brand)}
-.sub{font-size:11pt;color:#3d3c35;margin-top:3mm;max-width:160mm}
+h1 em{font-style:normal;color:var(--brand-ink)}
+.sub{font-size:11pt;color:var(--ink);margin-top:3mm;max-width:160mm}
 h2{font-size:12.5pt;color:var(--strong);letter-spacing:-.01em;margin:0 0 2.5mm}
 .answer{margin-top:5mm;display:grid;grid-template-columns:30mm 1fr;gap:5mm;align-items:start;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:3.2mm 5mm}
 .answer .yes{font-size:20pt;font-weight:800;color:var(--green);line-height:1.1}
@@ -299,18 +301,18 @@ h2{font-size:12.5pt;color:var(--strong);letter-spacing:-.01em;margin:0 0 2.5mm}
 .answer li{margin:.6mm 0}
 .flow{margin-top:5mm}
 .tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:3mm;position:relative}
-.tile{border:1px solid var(--line);border-radius:6px;padding:3mm 2.6mm 3mm;background:#fff;position:relative;min-height:24mm}
-.tile .no{display:inline-flex;width:6.2mm;height:6.2mm;border-radius:50%;background:var(--strong);color:#fff;font-weight:800;font-size:9pt;align-items:center;justify-content:center}
+.tile{border:1px solid var(--line);border-radius:6px;padding:3mm 2.6mm 3mm;background:var(--paper);position:relative;min-height:24mm}
+.tile .no{display:inline-flex;width:6.2mm;height:6.2mm;border-radius:50%;background:var(--number-bg);color:#fff;font-weight:800;font-size:9pt;align-items:center;justify-content:center}
 .tile b{display:block;font-size:10.5pt;color:var(--strong);margin-top:1.6mm}
 .tile p{font-size:8.3pt;color:var(--muted);line-height:1.4;margin-top:.8mm}
-.tile.gh{border-color:#c9c8c1;background:linear-gradient(180deg,#fff 0,#fff 70%,#f4f3ee 70%)}
+.tile.gh{background:var(--soft)}
 .tile.loop{border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
 .tiles .tile:not(:last-child)::after{content:"";position:absolute;right:-2.6mm;top:50%;width:2.2mm;height:2.2mm;border-top:1.5px solid var(--strong);border-right:1.5px solid var(--strong);transform:translate(0,-50%) rotate(45deg)}
 .loopline{display:block;width:100%;height:auto;margin-top:.5mm}
 .loop-note{display:none}
 .legend{display:flex;gap:6mm;font-size:8.3pt;color:var(--muted);margin-top:1mm}
 .legend i{display:inline-block;width:3.2mm;height:3.2mm;border-radius:2px;vertical-align:-.5mm;margin-right:1.4mm;border:1px solid var(--line)}
-.legend .g{background:#f4f3ee;border-color:#c9c8c1}
+.legend .g{background:var(--soft)}
 .legend .l{background:var(--brand-soft);border-color:var(--brand)}
 .split{margin-top:4mm;display:grid;grid-template-columns:1fr 1fr;gap:4mm}
 .box{border:1px solid var(--line);border-radius:6px;padding:3mm 4.5mm}
@@ -321,43 +323,43 @@ h2{font-size:12.5pt;color:var(--strong);letter-spacing:-.01em;margin:0 0 2.5mm}
 .box.un h2::before{background:var(--brand)}
 .box.gh h2::before{background:var(--strong)}
 figure{margin:5mm 0 0}
-figure img{display:block;width:100%;border:1px solid var(--line);border-radius:6px}
+figure img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:6px}
 figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 .foot{margin-top:auto;padding-top:3mm;border-top:1px solid var(--line);display:flex;justify-content:space-between;font-size:8pt;color:var(--muted)}
 .steps{display:grid;grid-template-columns:1fr 1fr;gap:3.2mm;margin-top:4mm}
 .step{border:1px solid var(--line);border-radius:6px;padding:3.2mm 4mm;display:flex;flex-direction:column}
 .step header{display:flex;align-items:center;gap:2.4mm;margin-bottom:1.4mm}
-.step header .no{display:inline-flex;flex:none;width:6.6mm;height:6.6mm;border-radius:50%;background:var(--strong);color:#fff;font-weight:800;font-size:9.5pt;align-items:center;justify-content:center}
+.step header .no{display:inline-flex;flex:none;width:6.6mm;height:6.6mm;border-radius:50%;background:var(--number-bg);color:#fff;font-weight:800;font-size:9.5pt;align-items:center;justify-content:center}
 .step header b{font-size:11.5pt;color:var(--strong)}
 .step header .who{margin-left:auto;font-size:8pt;color:var(--muted)}
 .step ul{margin:0;padding-left:4.2mm;font-size:8.9pt;line-height:1.5}
 .step li{margin:.4mm 0}
-.step .done{margin-top:auto;padding:1.6mm 2.4mm;background:var(--green-soft);border-radius:4px;font-size:8.4pt;color:#174b26}
+.step .done{margin-top:auto;padding:1.6mm 2.4mm;background:var(--green-soft);border-radius:4px;font-size:8.4pt;color:var(--green)}
 .step .done::before{content:"다 됐다는 표시  ";font-weight:700}
 .step ul + .done{margin-top:1.8mm}
 .step.s6{border-color:var(--brand)}
 .prep{margin-top:4mm;display:grid;grid-template-columns:repeat(3,1fr);gap:3.2mm}
 .prep .box{padding:3mm 3.6mm;font-size:8.8pt}
 .prep .box b{display:block;font-size:9.8pt;color:var(--strong);margin-bottom:.8mm}
-.note{margin-top:3.2mm;font-size:8.6pt;color:#3d3c35;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:2.6mm 4mm}
+.note{margin-top:3.2mm;font-size:8.6pt;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:2.6mm 4mm}
 
 .dhead{display:flex;align-items:center;gap:3.2mm;margin-top:4mm}
-.dhead .no{display:inline-flex;flex:none;width:11mm;height:11mm;border-radius:50%;background:var(--strong);color:#fff;font-weight:800;font-size:15pt;align-items:center;justify-content:center}
+.dhead .no{display:inline-flex;flex:none;width:11mm;height:11mm;border-radius:50%;background:var(--number-bg);color:#fff;font-weight:800;font-size:15pt;align-items:center;justify-content:center}
 .dhead h2{margin:0;font-size:19pt;line-height:1.18;letter-spacing:-.03em}
 .dhead .who{margin-left:auto;font-size:8.6pt;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:1mm 3mm}
-.goal{margin-top:2.4mm;font-size:10pt;color:#3d3c35}
+.goal{margin-top:2.4mm;font-size:10pt;color:var(--ink)}
 .where{margin-top:1.6mm;font-size:8.6pt;color:var(--muted)}
 .where::before{content:"어디서 ";font-weight:700;color:var(--brand-ink)}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin-top:3.6mm;align-items:start}
 .row.one{grid-template-columns:1fr}
 .fig{margin:0}
 .fig a{display:block}
-.fig img{display:block;width:auto;max-width:100%;max-height:var(--mh,82mm);border:1px solid var(--line);border-radius:4px}
+.fig img{display:block;width:auto;height:auto;max-width:100%;max-height:var(--mh,82mm);border:1px solid var(--line);border-radius:4px}
 .fig.wide{--mh:66mm}
 .fig h3,.tip h3{font-size:9.6pt;color:var(--strong);margin:0 0 1.4mm}
 .pts{list-style:none;margin:1.6mm 0 0;padding:0;font-size:8.4pt;line-height:1.45}
 .pts li{display:flex;gap:1.8mm;margin:.7mm 0}
-.pts li i{flex:none;font-style:normal;width:4.4mm;height:4.4mm;border-radius:50%;background:var(--brand-ink);color:#fff;font-weight:700;font-size:7.4pt;display:inline-flex;align-items:center;justify-content:center;margin-top:.3mm}
+.pts li i{flex:none;font-style:normal;width:4.4mm;height:4.4mm;border-radius:50%;background:light-dark(#b83a00,#355582);color:#fff;font-weight:700;font-size:7.4pt;display:inline-flex;align-items:center;justify-content:center;margin-top:.3mm}
 .fig.wide .pts{columns:2;column-gap:5mm}
 .fig.wide .pts li{break-inside:avoid}
 .tip{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:3mm 3.6mm}
@@ -368,25 +370,41 @@ figcaption{font-size:8.3pt;color:var(--muted);margin-top:1.5mm}
 .after ol{margin:1mm 0 0;padding-left:4.6mm;font-size:8.8pt}
 .ends{margin-top:3.6mm;display:grid;grid-template-columns:1fr 1fr;gap:3.2mm}
 .ends p{border-radius:6px;padding:2.4mm 3.4mm;font-size:8.5pt;line-height:1.5}
-.ends .ok{background:var(--green-soft);color:#174b26}
+.ends .ok{background:var(--green-soft);color:var(--green)}
 .ends .ok::before{content:"다 됐다는 표시";display:block;font-weight:800;margin-bottom:.6mm}
-.ends .no{background:var(--brand-soft);color:#5a2400}
-.ends .no::before{content:"주의";display:block;font-weight:800;margin-bottom:.6mm;color:var(--brand-ink)}
+.ends .no{background:var(--warn-soft);color:var(--warn-ink)}
+.ends .no::before{content:"주의";display:block;font-weight:800;margin-bottom:.6mm;color:var(--warn-ink)}
 .stepnav{display:flex;gap:1.4mm;margin-left:3mm}
 .stepnav span{width:5mm;height:1.4mm;border-radius:1mm;background:var(--line)}
 .stepnav span.on{background:var(--brand)}
-@media print{body{background:#fff}.bar{display:none}.sheet{margin:0;box-shadow:none;break-after:page}.sheet:last-child{break-after:auto}}
+@media print{
+  :root{
+    --ink:#23231c;--strong:#121212;--muted:#5f5e58;--line:#d9d8d2;--paper:#fff;--soft:#f7f7f4;
+    --brand:#f54e00;--brand-ink:#b83a00;--brand-soft:#fff1ea;--green:#1a7f37;--green-soft:#eaf7ee;
+  }
+  body{background:var(--paper)}
+  .bar{display:none}
+  .sheet{min-height:297mm;margin:0;box-shadow:none;break-after:page}
+  .sheet:first-child .flow,.sheet:first-child figure{margin-top:3mm}
+  .sheet:last-child{break-after:auto}
+}
+@media screen{
+  body{overflow-wrap:anywhere}
+  .bar{padding-inline:16px;gap:8px 16px;flex-wrap:wrap}
+  .tile p,.legend,figcaption,.foot,.step header .who,.dhead .who,.where,.pts,.tip ol,.step ul,.step .done,.prep .box,.note,.ends p,.after ol{font-size:.875rem}
+  .pts li i{width:1.6rem;height:1.6rem;font-size:.875rem}
+  .loopline text{font-size:12px}
+  .foot{margin-top:1.25rem;gap:.5rem 1rem;flex-wrap:wrap}
+}
 @media screen and (max-width:820px){
   body{font-size:1rem;overflow-wrap:anywhere}
   .bar{padding:12px 16px;gap:8px 16px;flex-wrap:wrap}
-  .bar button{min-height:44px}
-  .sheet{width:100%;height:auto;overflow:visible;padding:clamp(14px,4vw,28px);box-shadow:none}
+  .sheet{padding:clamp(14px,4vw,28px);box-shadow:none}
   h1{font-size:clamp(1.5rem,4vw,2rem)}
   .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
   .tiles .tile::after,.loopline{display:none}
   .loop-note{display:block;margin-top:.75rem;font-size:.875rem;color:var(--brand-ink)}
   .legend,.foot,.dhead{flex-wrap:wrap;gap:.5rem 1rem}
-  .foot{margin-top:1.25rem}
   .fig img{max-height:none;height:auto}
   .fig.wide .pts{columns:auto}
   .tile p,.fig h3,.tip h3,.pts,.tip ol,.step ul,.step .done,.where,.after ol,.ends p,.prep .box,.note{font-size:.9375rem}
@@ -405,7 +423,7 @@ function detailSheet(d) {
   const fig = (f) =>
     f.text
       ? `<div class="tip"><h3>${f.title}</h3><ol>${f.body.map((b) => `<li>${b}</li>`).join("")}</ol></div>`
-      : `<figure class="fig${f.wide ? " wide" : ""}"${f.mh ? ` style="--mh:${f.mh}mm"` : ""}><h3>${f.title}</h3><a href="images/pamphlet/${f.img}.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/${f.img}.jpg" alt="${f.title}"></a>
+      : `<figure class="fig${f.wide ? " wide" : ""}"${f.mh ? ` style="--mh:${f.mh}mm"` : ""}><h3>${f.title}</h3><a href="images/pamphlet/${f.img}.jpg" target="_blank" rel="noopener"><img src="images/pamphlet/${f.img}.jpg" ${jpegSize(`pamphlet/${f.img}.jpg`)} alt="${f.title}"></a>
 <ol class="pts">${f.pts.map((t, i) => `<li><i>${i + 1}</i><span>${t}</span></li>`).join("")}</ol></figure>`;
   const nav = DETAIL.map((x) => `<span${x.n === d.n ? ' class="on"' : ""}></span>`).join("");
   return `<section class="sheet" aria-label="${d.n}. ${d.name}">
@@ -433,10 +451,12 @@ export function pamphletPage() {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>앱 출시 흐름 팸플릿 · unknot 사용 안내서</title>
+${themeHead()}
 <style>${css}</style>
 </head>
 <body>
-<div class="bar"><a href="launch.html">← 도입하고 활용하기로</a><span>A4 ${TOTAL}쪽 · 1~2쪽은 요약, 3쪽부터 단계별 화면 설명</span></div>
+<header class="bar"><a href="launch.html">← 도입하고 활용하기로</a><span>A4 ${TOTAL}쪽 · 1~2쪽은 요약, 3쪽부터 단계별 화면 설명</span></header>
+<main>
 
 <section class="sheet" aria-label="표지">
   <div class="head"><span class="brand">un<span>knot</span></span><small>앱 출시 흐름 안내</small></div>
@@ -454,8 +474,8 @@ export function pamphletPage() {
     <h2>한눈에 보는 여섯 단계</h2>
     <div class="tiles">${FLOW.map(tile).join("")}</div>
     <svg class="loopline" viewBox="0 0 600 46" role="img" aria-label="6번 고객 문의에서 3번 수정으로 되돌아가는 화살표">
-      <defs><marker id="ah" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#f54e00"/></marker></defs>
-      <path d="M550 2 V30 Q550 36 544 36 H256 Q250 36 250 30 V8" fill="none" stroke="#f54e00" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ah)"/>
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--brand)"/></marker></defs>
+      <path d="M550 2 V30 Q550 36 544 36 H256 Q250 36 250 30 V8" fill="none" stroke="var(--brand)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ah)"/>
       <text x="400" y="27" text-anchor="middle" font-size="10" fill="#b83a00" font-weight="700">출시 뒤 새 버그 문의 → 다시 수정으로</text>
     </svg>
     <p class="loop-note">출시 뒤 새 버그 문의는 3단계 수정으로 다시 이어집니다.</p>
@@ -475,7 +495,7 @@ export function pamphletPage() {
       <li>이슈를 닫으면 unknot의 작업도 완료됩니다.</li></ul></div>
   </div>
 
-  <figure><img src="images/pamphlet-cycle.jpg" alt="프로젝트 화면의 주기 단계: 계획, 개발, QA, 운영 반영, 고객 안내, 완료 가능">
+  <figure><img src="images/pamphlet-cycle.jpg" ${jpegSize("pamphlet-cycle.jpg")} alt="프로젝트 화면의 주기 단계: 계획, 개발, QA, 운영 반영, 고객 안내, 완료 가능">
   <figcaption>실제 프로젝트 화면의 주기 단계. 계획 → 개발 → QA → 운영 반영 → 고객 안내 → 완료 가능 순서이고, 계획에서 개발로 넘길 때만 <b>개발 범위 확정</b>을 직접 누릅니다. 나머지는 조건이 채워지면 저절로 넘어갑니다.</figcaption></figure>
 
   <div class="foot"><span>다음 쪽: 단계별로 누가, 무엇을, 어디서</span><span>unknot 사용 안내서 · 1/${TOTAL}</span></div>
@@ -498,7 +518,8 @@ export function pamphletPage() {
 
 ${DETAIL.map(detailSheet).join("\n\n")}
 
-<div class="bar"><span></span><button type="button" id="print">인쇄하기</button></div>
+</main>
+<footer class="bar"><button type="button" id="print">인쇄하기</button></footer>
 <script src="assets/pamphlet.js"></script>
 </body>
 </html>

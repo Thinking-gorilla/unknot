@@ -3,37 +3,101 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>2. 요청 등록하기 · unknot 사용 안내서</title>
+<title>제2장. 요청 등록하기 · unknot 사용 안내서</title>
+<meta name="color-scheme" content="light dark">
+<script src="../assets/manual-appearance.js"></script>
+<link rel="stylesheet" href="../assets/manual-theme.css">
 <link rel="stylesheet" href="../assets/manual.css">
 </head>
 <body>
-<header class="top"><div class="top-in"><a class="brand" href="../index.html"><img src="../images/unknot-logo.png" width="96" height="32" alt="unknot"> <span>사용 안내서</span></a><nav aria-label="매뉴얼 메뉴"><a href="../index.html">처음 화면</a><a href="../overview.html">시스템 개요</a><a href="../lessons/02-request.html" aria-current="page">고객</a><a href="../lessons/04-dashboard.html">담당자</a><a href="../lessons/09-admin-people.html">관리자</a><a href="../launch.html">도입·활용</a></nav></div></header>
-<main class="page">
+<a class="skip-link" href="#main-content">본문으로 건너뛰기</a>
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="../index.html"><img src="../images/unknot-logo.png" width="96" height="32" alt="unknot"> <span>사용 안내서</span></a>
+    <nav aria-label="매뉴얼 메뉴"><a href="../index.html">메뉴 안내</a><a href="../index.html#chapters">전체 목차</a><a href="../overview.html">시스템 개요</a><a href="../launch.html">도입·활용</a></nav>
+  </div>
+</header>
+<main id="main-content" class="page lesson-page" tabindex="-1">
 
-<p class="eyebrow">2장 · 고객</p>
-<h1>요청 등록하기</h1>
-<p class="lead">문제가 생겼거나 도움이 필요할 때 담당자에게 알리는 방법입니다. 한 번 등록하면 번호가 붙은 <b>티켓</b>이 되어 끝까지 추적됩니다.</p>
-<div class="badges"><span class="badge person">고객</span><span class="badge person">고객사 관리자</span><span class="badge person">직원 요청자</span><span class="badge">걸리는 시간 10분</span></div>
+<header class="lesson-heading">
+  <h1><span class="lesson-chapter">제2장</span> 요청 등록하기</h1>
+  <p class="lead">문제가 생겼거나 도움이 필요할 때 담당자에게 알리는 방법입니다. 한 번 등록하면 번호가 붙은 <b>티켓</b>이 되어 끝까지 추적됩니다.</p>
+</header>
+
+<div class="lesson-layout">
+<details class="chapter-sidebar">
+  <summary>장 목록 <span>제2장</span></summary>
+  <nav aria-label="장 목록">
+    <a class="sidebar-index" href="../index.html#chapters">전체 장 목차</a>
+    <div class="sidebar-group">
+      <h2>시작·내 요청</h2>
+      <ul role="list">
+      <li><a href="01-login.html"><span class="sidebar-number">제1장</span><span>로그인·계정</span></a></li>
+      <li><a href="02-request.html" aria-current="page"><span class="sidebar-number">제2장</span><span>요청 등록</span></a></li>
+      <li><a href="03-follow.html"><span class="sidebar-number">제3장</span><span>요청 진행 확인</span></a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <h2>운영</h2>
+      <ul role="list">
+      <li><a href="04-dashboard.html"><span class="sidebar-number">제4장</span><span>운영 현황</span></a></li>
+      <li><a href="05-triage.html"><span class="sidebar-number">제5장</span><span>접수함·분류</span></a></li>
+      <li><a href="06-handle.html"><span class="sidebar-number">제6장</span><span>티켓 처리</span></a></li>
+      <li><a href="08-problems-knowledge.html"><span class="sidebar-number">제8장</span><span>문제 관리·지식 문서</span></a></li>
+      <li><a href="12-reports.html"><span class="sidebar-number">제12장</span><span>리포트</span></a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <h2>개발·배포</h2>
+      <ul role="list">
+      <li><a href="07-projects.html"><span class="sidebar-number">제7장</span><span>프로젝트·작업</span></a></li>
+      <li><a href="11-releases.html"><span class="sidebar-number">제11장</span><span>릴리스와 배포</span></a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <h2>협업·지원 자료</h2>
+      <ul role="list">
+      <li><a href="13-reply-templates.html"><span class="sidebar-number">제13장</span><span>답변 템플릿</span></a></li>
+      <li><a href="16-work-channels.html"><span class="sidebar-number">제16장</span><span>내부 알림 채널</span></a></li>
+      <li><a href="17-direct-messages.html"><span class="sidebar-number">제17장</span><span>DM</span></a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <h2>관리·시험</h2>
+      <ul role="list">
+      <li><a href="09-admin-people.html"><span class="sidebar-number">제9장</span><span>사용자·접수 설정</span></a></li>
+      <li><a href="10-admin-policy.html"><span class="sidebar-number">제10장</span><span>운영 설정·점검</span></a></li>
+      <li><a href="14-notification-channels.html"><span class="sidebar-number">제14장</span><span>외부 알림 채널</span></a></li>
+      <li><a href="15-test-environment.html"><span class="sidebar-number">제15장</span><span>로컬 시험 환경</span></a></li>
+      </ul>
+    </div>
+  </nav>
+</details>
+<div class="lesson-content">
+<div class="badges" role="group" aria-label="읽는 대상과 소요 시간"><span class="badge person">고객</span><span class="badge person">고객사 관리자</span><span class="badge person">직원 요청자</span><span class="badge">걸리는 시간 10분</span></div>
+<article class="lesson-article" aria-label="제2장 본문">
+<nav aria-label="이 장의 순서" class="lesson-outline">
+  <h2>이 장의 순서</h2>
+  <ol class="toc" role="list"><li><a href="#s1">1. 고객 지원 첫 화면 보기</a></li><li><a href="#s2">2. 요청 내용 적고 접수하기</a></li><li><a href="#s3">3. 로그인 없이 문의하기 (공개 양식)</a></li><li><a href="#s4">4. 등록하기 전에 자주 묻는 질문 찾아보기</a></li></ol>
+</nav>
 
 <div class="primer">
-  <div class="card"><h2>먼저 알아 두기</h2><p><b>티켓</b>은 요청 한 건을 담는 카드입니다. 병원 접수증처럼 번호(예: TKT-1)가 붙고, 그 번호로 진행 상황과 주고받은 대화를 모두 볼 수 있습니다.</p>
+  <div><h2>먼저 알아 두기</h2><p><b>티켓</b>은 요청 한 건을 담는 카드입니다. 병원 접수증처럼 번호(예: TKT-1)가 붙고, 그 번호로 진행 상황과 주고받은 대화를 모두 볼 수 있습니다.</p>
 <p>요청을 내는 길은 세 가지입니다. <b>① 로그인해서 요청 등록</b>(가장 많이 씀), <b>② 로그인 없이 공개 문의 양식</b>, <b>③ 지원 메일 주소로 메일 보내기</b>. 어느 길로 내도 같은 티켓이 됩니다.</p><p>등록하기 전에 <b>자주 묻는 질문</b>에서 답을 먼저 찾아보세요. 답이 이미 있으면 기다리지 않고 바로 해결됩니다.</p></div>
-  <div class="card"><h2>이럴 때 읽으세요</h2><ul class="clean"><li>화면이 안 열리거나 오류가 날 때(장애 신고)</li><li>기능을 고치거나 새로 만들어 달라고 할 때(개선 요청)</li><li>계정 발급 같은 일을 부탁할 때(서비스 요청)</li><li>사용 방법이 궁금할 때(일반 문의)</li></ul>
+  <div><h2>이럴 때 읽으세요</h2><ul class="clean"><li>화면이 안 열리거나 오류가 날 때(장애 신고)</li><li>기능을 고치거나 새로 만들어 달라고 할 때(개선 요청)</li><li>계정 발급 같은 일을 부탁할 때(서비스 요청)</li><li>사용 방법이 궁금할 때(일반 문의)</li></ul>
   <h3>준비할 것</h3><ul class="clean"><li>무엇이 언제부터 어떻게 안 되는지</li><li>가능하면 오류 화면 캡처나 파일</li></ul></div>
 </div>
 
-<ol class="toc"><li><a href="#s1">1. 고객 지원 첫 화면 보기</a></li><li><a href="#s2">2. 요청 내용 적고 접수하기</a></li><li><a href="#s3">3. 로그인 없이 문의하기 (공개 양식)</a></li><li><a href="#s4">4. 등록하기 전에 자주 묻는 질문 찾아보기</a></li></ol>
-
 <section class="step" id="s1">
 <div class="step-head"><span class="step-no">1</span><div><h2>고객 지원 첫 화면 보기</h2><p>로그인하면 처음 보이는 화면입니다. 위에서 아래로 ‘어떤 도움이 필요하세요?’ → ‘내 티켓’ 순서입니다.</p></div></div>
-<figure class="shot "><button type="button" aria-label="고객 지원 첫 화면 크게 보기"><img src="../images/portal-home.jpg" alt="고객 지원 첫 화면" loading="lazy"></button><figcaption>고객 지원 첫 화면</figcaption></figure>
+<figure class="shot "><button type="button" aria-label="고객 지원 첫 화면 크게 보기"><img src="../images/portal-home.jpg" width="2640" height="1360" alt="고객 지원 첫 화면" loading="lazy" decoding="async"></button><figcaption>고객 지원 첫 화면</figcaption></figure>
 <ol class="points"><li><span class="n">1</span><div><b>어떤 도움이 필요하세요?</b>: 상황에 맞는 칸을 누르면 그 유형이 미리 골라진 요청 화면이 열립니다. ‘자주 묻는 질문’ 칸은 답 모음으로 갑니다. 버그 신고나 서비스 요청처럼 칸이 없는 유형은 <b>요청 등록</b>에서 직접 고릅니다.</div></li><li><span class="n">2</span><div><b>요청 등록</b>: 유형을 직접 고르면서 새 요청을 씁니다.</div></li><li><span class="n">3</span><div><b>검색과 상태</b>: 제목이나 번호(2자 이상)로 찾고, 상태로 거를 수 있습니다.</div></li><li><span class="n">4</span><div><b>내 티켓 목록</b>: 내가 낸 요청과 지금 상태가 보입니다. 제목을 누르면 자세한 내용이 열립니다.</div></li></ol>
 <div class="callout"><b class="t">고객사 관리자라면</b><p>같은 회사 사람들이 낸 티켓도 모두 이 목록에 보입니다. 고객은 자기가 낸 것과 <b>참여자</b>(티켓 소식을 함께 받는 사람, 3장)로 들어간 것만 봅니다.</p></div>
 
 </section>
 <section class="step" id="s2">
 <div class="step-head"><span class="step-no">2</span><div><h2>요청 내용 적고 접수하기</h2><p>담당자가 다시 묻지 않아도 되게 적는 것이 가장 빨리 해결되는 방법입니다.</p></div></div>
-<figure class="shot mid"><button type="button" aria-label="요청 등록 화면 크게 보기"><img src="../images/portal-new.jpg" alt="요청 등록 화면" loading="lazy"></button><figcaption>요청 등록 (버그 신고를 고른 예)</figcaption></figure>
+<figure class="shot mid"><button type="button" aria-label="요청 등록 화면 크게 보기"><img src="../images/portal-new.jpg" width="1560" height="2330" alt="요청 등록 화면" loading="lazy" decoding="async"></button><figcaption>요청 등록 (버그 신고를 고른 예)</figcaption></figure>
 <ol class="points"><li><span class="n">1</span><div><b>유형</b>: 고르면 아래에 ‘언제 쓰는지’ 설명이 나옵니다. 예시는 <b>버그 신고</b>(기능이 기대와 다르게 동작할 때)입니다.</div></li><li><span class="n">2</span><div><b>제목</b>: 한 줄로 무엇이 문제인지 씁니다. 예: ‘주문 내역 화면에서 엑셀 다운로드가 안 됩니다’.</div></li><li><span class="n">3</span><div><b>내용</b>: 무엇을 했더니 어떻게 됐는지, 언제부터인지 씁니다.</div></li><li><span class="n">4</span><div><b>추가 항목</b>: 유형마다 다릅니다. 버그 신고에는 재현 방법, 환경(브라우저·기기), 기대한 결과가 있습니다. ‘(선택)’이 붙은 칸은 비워도 되지만 적을수록 빨라집니다.</div></li><li><span class="n">5</span><div><b>첨부</b>: 파일 5개, 각 10MB까지 올릴 수 있습니다. 이미지, PDF, 텍스트, CSV 파일만 됩니다. 엑셀 파일은 CSV로 저장해 올리세요. 오류 화면 캡처가 가장 도움이 됩니다.</div></li><li><span class="n">6</span><div><b>접수</b>: 누르면 티켓 번호가 생기고 내 티켓 화면으로 이동합니다.</div></li></ol>
 <p>회사의 양식 설정에 따라, 답을 입력한 뒤 새 필수 항목이 나타날 수 있습니다. 예를 들어 장애 신고에서 <b>환경</b>에 ‘운영’을 입력하면 <b>재현 방법 (필수)</b>가 나타날 수 있습니다. 화면에 나타난 항목을 채우고 접수하세요.</p>
 <div class="callout blue"><b class="t">급한 정도는 누가 정하나요?</b><p>담당자가 내용을 보고 우선순위를 정합니다. 정말 급하면 내용 첫 줄에 ‘결제가 전부 안 됩니다’처럼 영향 범위를 적어 주세요.</p></div>
@@ -41,7 +105,7 @@
 </section>
 <section class="step" id="s3">
 <div class="step-head"><span class="step-no">3</span><div><h2>로그인 없이 문의하기 (공개 양식)</h2><p>계정이 없는 사람도 회사별 공개 문의 주소로 요청을 보낼 수 있습니다. 주소는 담당자가 알려 줍니다.</p></div></div>
-<figure class="shot mid"><button type="button" aria-label="공개 문의 양식 크게 보기"><img src="../images/public-form.jpg" alt="공개 문의 양식" loading="lazy"></button><figcaption>회사별 공개 문의 양식</figcaption></figure>
+<figure class="shot mid"><button type="button" aria-label="공개 문의 양식 크게 보기"><img src="../images/public-form.jpg" width="1520" height="1720" alt="공개 문의 양식" loading="lazy" decoding="async"></button><figcaption>회사별 공개 문의 양식</figcaption></figure>
 <ol class="points"><li><span class="n">1</span><div><b>유형</b>: 공개 양식에서 받는 유형만 나옵니다.</div></li><li><span class="n">2</span><div><b>연락 이메일</b>: 처리 결과를 이 주소로 받습니다. 틀리면 답을 받을 수 없으니 꼭 확인하세요.</div></li><li><span class="n">3</span><div><b>제목·내용</b>: 로그인해서 쓸 때와 같습니다. 아래에서 파일도 첨부할 수 있습니다.</div></li><li><span class="n">4</span><div><b>접수</b>: 접수되면 연락 이메일로 안내 메일이 갑니다.</div></li></ol>
 <p><b>접수</b> 버튼 위에 ‘사람인지 확인’ 상자가 나오면 확인을 마친 뒤 접수하세요. 프로그램이 자동으로 문의를 쏟아 넣는 것을 막는 장치입니다.</p>
 <div class="callout blue"><b class="t">메일로 요청하기</b><p>회사가 알려 준 지원 메일 주소로 메일을 보내도 티켓이 만들어집니다. 확인이 필요한 메일은 담당자가 확인한 뒤 등록되기도 합니다. 담당자의 답은 메일로 오고, 그 메일에 답장하면 같은 티켓에 이어 붙습니다.</p></div>
@@ -50,7 +114,7 @@
 </section>
 <section class="step" id="s4">
 <div class="step-head"><span class="step-no">4</span><div><h2>등록하기 전에 자주 묻는 질문 찾아보기</h2><p>비밀번호 재설정처럼 자주 오는 질문은 답이 정리되어 있습니다. 기다릴 필요 없이 바로 해결됩니다.</p></div></div>
-<div class="pair-shots"><figure class="shot "><button type="button" aria-label="자주 묻는 질문 목록 크게 보기"><img src="../images/portal-faq.jpg" alt="자주 묻는 질문 목록" loading="lazy"></button><figcaption>자주 묻는 질문</figcaption></figure><figure class="shot "><button type="button" aria-label="자주 묻는 질문 글 크게 보기"><img src="../images/portal-faq-article.jpg" alt="자주 묻는 질문 글" loading="lazy"></button><figcaption>질문 하나를 연 화면</figcaption></figure></div>
+<div class="pair-shots"><figure class="shot "><button type="button" aria-label="자주 묻는 질문 목록 크게 보기"><img src="../images/portal-faq.jpg" width="1760" height="760" alt="자주 묻는 질문 목록" loading="lazy" decoding="async"></button><figcaption>자주 묻는 질문</figcaption></figure><figure class="shot "><button type="button" aria-label="자주 묻는 질문 글 크게 보기"><img src="../images/portal-faq-article.jpg" width="2160" height="740" alt="자주 묻는 질문 글" loading="lazy" decoding="async"></button><figcaption>질문 하나를 연 화면</figcaption></figure></div>
 <p><b>왼쪽 목록 화면</b></p>
 <ol class="points"><li><span class="n">1</span><div><b>검색</b>: 궁금한 낱말을 적습니다. 예: ‘비밀번호’.</div></li><li><span class="n">2</span><div><b>질문 목록</b>: 제목을 누르면 답이 열립니다.</div></li><li><span class="n">3</span><div><b>요청을 등록</b>: 찾는 답이 없으면 여기서 바로 요청 화면으로 갑니다.</div></li></ol>
 <p><b>오른쪽 글 화면</b></p>
@@ -64,8 +128,11 @@
 <h2>스스로 확인해 보기</h2>
 <p class="muted">아래 질문에 바로 답할 수 있으면 이 장을 이해한 것입니다.</p>
 <ul class="checks"><li>요청을 낸 뒤 진행 상황은 어디에서 보나요?</li><li>환경을 입력한 뒤 재현 방법이 필수로 나타나면 무엇을 적어야 하나요?</li><li>계정이 없는 거래처 직원은 어떻게 문의할 수 있나요?</li></ul>
+</article>
 
-<nav class="pager" aria-label="앞뒤 장"><a href="01-login.html"><small>이전 장</small>1. 로그인하고 내 계정 관리하기</a><a href="03-follow.html" style="text-align:right"><small>다음 장</small>3. 진행 확인하고 해결 확인하기</a></nav>
+<nav class="pager" aria-label="앞뒤 장"><a href="01-login.html"><small>이전 장</small>제1장. 로그인하고 내 계정 관리하기</a><a href="03-follow.html" style="text-align:right"><small>다음 장</small>제3장. 진행 확인하고 해결 확인하기</a></nav>
+</div>
+</div>
 <footer class="foot">unknot 사용 안내서 · 화면은 연습용 예시 자료로 찍었습니다. 실제 회사·사람 이름과 관계없습니다.</footer>
 </main>
 <script src="../assets/manual.js"></script>

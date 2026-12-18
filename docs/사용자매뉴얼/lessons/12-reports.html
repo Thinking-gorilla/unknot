@@ -3,24 +3,89 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>12. 서비스 리포트로 기간별 성과 확인하기 · unknot 사용 안내서</title>
+<title>제12장. 서비스 리포트로 기간별 성과 확인하기 · unknot 사용 안내서</title>
+<meta name="color-scheme" content="light dark">
+<script src="../assets/manual-appearance.js"></script>
+<link rel="stylesheet" href="../assets/manual-theme.css">
 <link rel="stylesheet" href="../assets/manual.css">
 </head>
 <body>
-<header class="top"><div class="top-in"><a class="brand" href="../index.html"><img src="../images/unknot-logo.png" width="96" height="32" alt="unknot"> <span>사용 안내서</span></a><nav aria-label="매뉴얼 메뉴"><a href="../index.html">처음 화면</a><a href="../overview.html">시스템 개요</a><a href="../lessons/02-request.html">고객</a><a href="../lessons/04-dashboard.html" aria-current="page">담당자</a><a href="../lessons/09-admin-people.html">관리자</a><a href="../launch.html">도입·활용</a></nav></div></header>
-<main class="page">
+<a class="skip-link" href="#main-content">본문으로 건너뛰기</a>
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="../index.html"><img src="../images/unknot-logo.png" width="96" height="32" alt="unknot"> <span>사용 안내서</span></a>
+    <nav aria-label="매뉴얼 메뉴"><a href="../index.html">메뉴 안내</a><a href="../index.html#chapters">전체 목차</a><a href="../overview.html">시스템 개요</a><a href="../launch.html">도입·활용</a></nav>
+  </div>
+</header>
+<main id="main-content" class="page lesson-page" tabindex="-1">
 
-<h1>12장. 서비스 리포트로 기간별 성과 확인하기</h1>
-<p class="lead">처리 품질을 볼 때는 서비스 리포트를, 요청 부서에 작업 시간을 설명할 때는 월간 투입 리포트를 엽니다. 조회 결과는 CSV로 내려받을 수 있습니다.</p>
-<div class="badges"><span class="badge person">담당자</span><span class="badge person">관리자</span><span class="badge">걸리는 시간 10분</span></div>
+<header class="lesson-heading">
+  <h1><span class="lesson-chapter">제12장</span> 서비스 리포트로 기간별 성과 확인하기</h1>
+  <p class="lead">처리 품질을 볼 때는 서비스 리포트를, 요청 부서에 작업 시간을 설명할 때는 월간 투입 리포트를 엽니다. 조회 결과는 CSV로 내려받을 수 있습니다.</p>
+</header>
+
+<div class="lesson-layout">
+<details class="chapter-sidebar">
+  <summary>장 목록 <span>제12장</span></summary>
+  <nav aria-label="장 목록">
+    <a class="sidebar-index" href="../index.html#chapters">전체 장 목차</a>
+    <div class="sidebar-group">
+      <h2>시작·내 요청</h2>
+      <ul role="list">
+      <li><a href="01-login.html"><span class="sidebar-number">제1장</span><span>로그인·계정</span></a></li>
+      <li><a href="02-request.html"><span class="sidebar-number">제2장</span><span>요청 등록</span></a></li>
+      <li><a href="03-follow.html"><span class="sidebar-number">제3장</span><span>요청 진행 확인</span></a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <h2>운영</h2>
+      <ul role="list">
+      <li><a href="04-dashboard.html"><span class="sidebar-number">제4장</span><span>운영 현황</span></a></li>
+      <li><a href="05-triage.html"><span class="sidebar-number">제5장</span><span>접수함·분류</span></a></li>
+      <li><a href="06-handle.html"><span class="sidebar-number">제6장</span><span>티켓 처리</span></a></li>
+      <li><a href="08-problems-knowledge.html"><span class="sidebar-number">제8장</span><span>문제 관리·지식 문서</span></a></li>
+      <li><a href="12-reports.html" aria-current="page"><span class="sidebar-number">제12장</span><span>리포트</span></a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <h2>개발·배포</h2>
+      <ul role="list">
+      <li><a href="07-projects.html"><span class="sidebar-number">제7장</span><span>프로젝트·작업</span></a></li>
+      <li><a href="11-releases.html"><span class="sidebar-number">제11장</span><span>릴리스와 배포</span></a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <h2>협업·지원 자료</h2>
+      <ul role="list">
+      <li><a href="13-reply-templates.html"><span class="sidebar-number">제13장</span><span>답변 템플릿</span></a></li>
+      <li><a href="16-work-channels.html"><span class="sidebar-number">제16장</span><span>내부 알림 채널</span></a></li>
+      <li><a href="17-direct-messages.html"><span class="sidebar-number">제17장</span><span>DM</span></a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <h2>관리·시험</h2>
+      <ul role="list">
+      <li><a href="09-admin-people.html"><span class="sidebar-number">제9장</span><span>사용자·접수 설정</span></a></li>
+      <li><a href="10-admin-policy.html"><span class="sidebar-number">제10장</span><span>운영 설정·점검</span></a></li>
+      <li><a href="14-notification-channels.html"><span class="sidebar-number">제14장</span><span>외부 알림 채널</span></a></li>
+      <li><a href="15-test-environment.html"><span class="sidebar-number">제15장</span><span>로컬 시험 환경</span></a></li>
+      </ul>
+    </div>
+  </nav>
+</details>
+<div class="lesson-content">
+<div class="badges" role="group" aria-label="읽는 대상과 소요 시간"><span class="badge person">담당자</span><span class="badge person">관리자</span><span class="badge">걸리는 시간 10분</span></div>
+<article class="lesson-article" aria-label="제12장 본문">
+<nav aria-label="이 장의 순서" class="lesson-outline">
+  <h2>이 장의 순서</h2>
+  <ol class="toc" role="list"><li><a href="#s1">1. 기간과 조회 범위 정하기</a></li><li><a href="#s2">2. 처리 시간과 SLA 준수율 함께 읽기</a></li><li><a href="#s3">3. 팀이나 유형별로 비교하고 파일 받기</a></li><li><a href="#s4">4. 부서별 월간 투입 리포트 확인하기</a></li></ol>
+</nav>
 
 <div class="primer">
-  <div class="card"><h2>먼저 알아 두기</h2><p><a href="04-dashboard.html">운영 현황</a>에서 당장 챙길 티켓을 찾습니다. <b>리포트</b>에서는 지난주나 지난달에 접수, 답변, 해결이 얼마나 이뤄졌는지 확인합니다. 리포트에는 내 계정에서 조회할 수 있는 티켓이 집계됩니다.</p></div>
-  <div class="card"><h2>이럴 때 읽으세요</h2><ul class="clean"><li>주간·월간 운영 회의를 준비할 때</li><li>어느 팀이나 유형에서 처리 시간이 길어졌는지 볼 때</li></ul>
+  <div><h2>먼저 알아 두기</h2><p><a href="04-dashboard.html">운영 현황</a>에서 당장 챙길 티켓을 찾습니다. <b>리포트</b>에서는 지난주나 지난달에 접수, 답변, 해결이 얼마나 이뤄졌는지 확인합니다. 리포트에는 내 계정에서 조회할 수 있는 티켓이 집계됩니다.</p></div>
+  <div><h2>이럴 때 읽으세요</h2><ul class="clean"><li>주간·월간 운영 회의를 준비할 때</li><li>어느 팀이나 유형에서 처리 시간이 길어졌는지 볼 때</li></ul>
   <h3>준비할 것</h3><ul class="clean"><li>비교할 기간과 조직의 기준 시간대</li><li>필요한 팀·고객사·유형에 대한 티켓 조회 권한</li></ul></div>
 </div>
-
-<ol class="toc"><li><a href="#s1">1. 기간과 조회 범위 정하기</a></li><li><a href="#s2">2. 처리 시간과 SLA 준수율 함께 읽기</a></li><li><a href="#s3">3. 팀이나 유형별로 비교하고 파일 받기</a></li><li><a href="#s4">4. 부서별 월간 투입 리포트 확인하기</a></li></ol>
 
 <section class="step" id="s1">
 <div class="step-head"><span class="step-no">1</span><div><h2>기간과 조회 범위 정하기</h2><p>왼쪽 메뉴의 <b>운영 → 리포트</b>를 엽니다.</p></div></div>
@@ -56,9 +121,10 @@
 </section>
 <section class="step" id="s4">
 <div class="step-head"><span class="step-no">4</span><div><h2>부서별 월간 투입 리포트 확인하기</h2><p><b>운영 → 리포트 → 부서별 월간 투입 리포트</b>를 엽니다. 한 프로젝트만 볼 때는 그 프로젝트의 <b>개요</b>에서 <b>월간 투입 리포트</b>를 확인합니다.</p></div></div>
-<figure class="shot "><button type="button" aria-label="월간 투입 리포트의 월 선택, 요청 부서, 단계별 시간과 집계 티켓 크게 보기"><img src="../images/current-ops-monthly-work.jpg" alt="월간 투입 리포트의 월 선택, 요청 부서, 단계별 시간과 집계 티켓" loading="lazy"></button><figcaption>담당자 월간 투입 리포트</figcaption></figure>
+<figure class="shot "><button type="button" aria-label="월간 투입 리포트의 월 선택, 요청 부서, 단계별 시간과 집계 티켓 크게 보기"><img src="../images/current-ops-monthly-work.jpg" width="1120" height="345" alt="월간 투입 리포트의 월 선택, 요청 부서, 단계별 시간과 집계 티켓" loading="lazy" decoding="async"></button><figcaption>담당자 월간 투입 리포트</figcaption></figure>
 <ol class="clean">
 <li><b>조회 월</b>과 <b>요청 부서·고객사</b>를 고릅니다. 부서는 등록된 고객사 단위로 묶이며, 담당자 권한 범위에 속한 티켓을 집계합니다.</li>
+<li><b>검증·배포 대기시간</b>에서 변경 집합을 기록한 때부터 QA 통과까지, QA 통과부터 운영 반영을 확인한 때까지 평균 경과시간을 확인합니다. 운영 반영은 해당 월에 안내를 공개한 기록을 기준으로 셉니다.</li>
 <li><b>실제 투입</b>과 <b>단계별 투입시간</b>은 해당 월의 작업일로 셉니다. 접수와 해결은 각 이벤트가 발생한 날짜로 셉니다. <b>해결 티켓 중 시간 기록</b>에 17/19건이 표시되면, 그 달에 해결한 19건 중 17건에 유효한 작업시간 기록이 있다는 뜻입니다.</li>
 <li><b>집계 티켓</b>에서 합계에 포함된 티켓을 열어 근거를 확인합니다. <b>CSV 내려받기</b>를 누른 뒤 티켓 번호, 부서, 작업시간(분)을 확인합니다.</li>
 </ol>
@@ -72,8 +138,11 @@
 <h2>스스로 확인해 보기</h2>
 <p class="muted">아래 질문에 바로 답할 수 있으면 이 장을 이해한 것입니다.</p>
 <ul class="checks"><li>팀별로 지난달 SLA를 보려면 어떤 기간과 묶기를 고르나요?</li><li>하나의 티켓에 두 달에 걸쳐 기록한 시간을 어느 달에 집계하나요?</li><li>월간 리포트의 17/19건은 무엇을 뜻하나요?</li></ul>
+</article>
 
-<nav class="pager" aria-label="앞뒤 장"><a href="11-releases.html"><small>이전 장</small>11. 저장소별 릴리스와 배포 관리하기</a><a href="13-reply-templates.html" style="text-align:right"><small>다음 장</small>13. 답변 템플릿으로 반복 안내 작성하기</a></nav>
+<nav class="pager" aria-label="앞뒤 장"><a href="11-releases.html"><small>이전 장</small>제11장. 저장소별 릴리스와 배포 관리하기</a><a href="13-reply-templates.html" style="text-align:right"><small>다음 장</small>제13장. 답변 템플릿으로 반복 안내 작성하기</a></nav>
+</div>
+</div>
 <footer class="foot">unknot 사용 안내서 · 화면은 연습용 예시 자료로 찍었습니다. 실제 회사·사람 이름과 관계없습니다.</footer>
 </main>
 <script src="../assets/manual.js"></script>
