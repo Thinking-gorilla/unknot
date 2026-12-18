@@ -7,14 +7,14 @@
 <meta name="color-scheme" content="light dark">
 <script src="../assets/manual-appearance.js"></script>
 <link rel="stylesheet" href="../assets/manual-theme.css">
-<link rel="stylesheet" href="../assets/manual.css">
+<link rel="stylesheet" href="../assets/manual.css?v=3">
 </head>
 <body>
 <a class="skip-link" href="#main-content">본문으로 건너뛰기</a>
 <header class="top">
   <div class="top-in">
     <a class="brand" href="../index.html"><img src="../images/unknot-logo.png" width="96" height="32" alt="unknot"> <span>사용 안내서</span></a>
-    <nav aria-label="매뉴얼 메뉴"><a href="../index.html">메뉴 안내</a><a href="../index.html#chapters">전체 목차</a><a href="../overview.html">시스템 개요</a><a href="../launch.html">도입·활용</a></nav>
+    <nav aria-label="매뉴얼 메뉴"><a href="../overview.html">시스템 개요</a><a href="../workflow.html">요청 처리 흐름</a><!-- manual:admin --><a href="../launch.html">도입·활용</a><!-- /manual --></nav>
   </div>
 </header>
 <main id="main-content" class="page lesson-page" tabindex="-1">
@@ -26,51 +26,16 @@
 
 <div class="lesson-layout">
 <details class="chapter-sidebar">
-  <summary>장 목록 <span>제14장</span></summary>
-  <nav aria-label="장 목록">
-    <a class="sidebar-index" href="../index.html#chapters">전체 장 목차</a>
-    <div class="sidebar-group">
-      <h2>시작·내 요청</h2>
-      <ul role="list">
-      <li><a href="01-login.html"><span class="sidebar-number">제1장</span><span>로그인·계정</span></a></li>
-      <li><a href="02-request.html"><span class="sidebar-number">제2장</span><span>요청 등록</span></a></li>
-      <li><a href="03-follow.html"><span class="sidebar-number">제3장</span><span>요청 진행 확인</span></a></li>
-      </ul>
-    </div>
-    <div class="sidebar-group">
-      <h2>운영</h2>
-      <ul role="list">
-      <li><a href="04-dashboard.html"><span class="sidebar-number">제4장</span><span>운영 현황</span></a></li>
-      <li><a href="05-triage.html"><span class="sidebar-number">제5장</span><span>접수함·분류</span></a></li>
-      <li><a href="06-handle.html"><span class="sidebar-number">제6장</span><span>티켓 처리</span></a></li>
-      <li><a href="08-problems-knowledge.html"><span class="sidebar-number">제8장</span><span>문제 관리·지식 문서</span></a></li>
-      <li><a href="12-reports.html"><span class="sidebar-number">제12장</span><span>리포트</span></a></li>
-      </ul>
-    </div>
-    <div class="sidebar-group">
-      <h2>개발·배포</h2>
-      <ul role="list">
-      <li><a href="07-projects.html"><span class="sidebar-number">제7장</span><span>프로젝트·작업</span></a></li>
-      <li><a href="11-releases.html"><span class="sidebar-number">제11장</span><span>릴리스와 배포</span></a></li>
-      </ul>
-    </div>
-    <div class="sidebar-group">
-      <h2>협업·지원 자료</h2>
-      <ul role="list">
-      <li><a href="13-reply-templates.html"><span class="sidebar-number">제13장</span><span>답변 템플릿</span></a></li>
-      <li><a href="16-work-channels.html"><span class="sidebar-number">제16장</span><span>내부 알림 채널</span></a></li>
-      <li><a href="17-direct-messages.html"><span class="sidebar-number">제17장</span><span>DM</span></a></li>
-      </ul>
-    </div>
-    <div class="sidebar-group">
-      <h2>관리·시험</h2>
-      <ul role="list">
-      <li><a href="09-admin-people.html"><span class="sidebar-number">제9장</span><span>사용자·접수 설정</span></a></li>
-      <li><a href="10-admin-policy.html"><span class="sidebar-number">제10장</span><span>운영 설정·점검</span></a></li>
-      <li><a href="14-notification-channels.html" aria-current="page"><span class="sidebar-number">제14장</span><span>외부 알림 채널</span></a></li>
-      <li><a href="15-test-environment.html"><span class="sidebar-number">제15장</span><span>로컬 시험 환경</span></a></li>
-      </ul>
-    </div>
+  <summary>관리·설정 목차</summary>
+  <nav aria-label="관리·설정 목차">
+    <h2>관리·설정</h2>
+    <ul role="list">
+      <!-- manual:admin --><li><a href="09-admin-people.html">사용자와 접수 설정</a></li><!-- /manual -->
+      <!-- manual:admin --><li><a href="10-admin-policy.html">운영 정책과 점검</a></li><!-- /manual -->
+      <!-- manual:admin --><li><a href="14-notification-channels.html" aria-current="page">외부 알림 채널 설정</a></li><!-- /manual -->
+      <!-- manual:staff --><li><a href="15-test-environment.html">로컬 시험 환경</a></li><!-- /manual -->
+    </ul>
+    <a class="sidebar-index" href="../index.html#chapters">역할별 목차 보기</a>
   </nav>
 </details>
 <div class="lesson-content">
@@ -120,7 +85,7 @@
 <ul class="checks"><li>프로젝트 배포·롤백을 특정 대화방으로 받으려면 어떤 알림과 범위를 선택하나요?</li><li>자동으로 꺼진 채널은 어디서 확인하고 복구하나요?</li></ul>
 </article>
 
-<nav class="pager" aria-label="앞뒤 장"><a href="13-reply-templates.html"><small>이전 장</small>제13장. 답변 템플릿으로 반복 안내 작성하기</a><a href="15-test-environment.html" style="text-align:right"><small>다음 장</small>제15장. 로컬 시험 환경으로 설정과 업무 흐름 연습하기</a></nav>
+<nav class="pager" aria-label="앞뒤 장"><!-- manual:staff --><a href="13-reply-templates.html"><small>이전 장</small>제13장. 답변 템플릿으로 반복 안내 작성하기</a><!-- /manual --><!-- manual:staff --><a href="15-test-environment.html" style="text-align:right"><small>다음 장</small>제15장. 로컬 시험 환경으로 설정과 업무 흐름 연습하기</a><!-- /manual --></nav>
 </div>
 </div>
 <footer class="foot">unknot 사용 안내서 · 화면은 연습용 예시 자료로 찍었습니다. 실제 회사·사람 이름과 관계없습니다.</footer>

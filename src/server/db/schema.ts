@@ -397,6 +397,20 @@ export const projects = pgTable(
   ],
 );
 
+export const customerProjects = pgTable(
+  "customer_projects",
+  {
+    organizationId: ref("organization_id").notNull(),
+    customerId: ref("customer_id").notNull(),
+    projectId: ref("project_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.customerId, t.projectId] }),
+    foreignKey({ columns: [t.organizationId, t.customerId], foreignColumns: [customers.organizationId, customers.id] }),
+    foreignKey({ columns: [t.organizationId, t.projectId], foreignColumns: [projects.organizationId, projects.id] }),
+  ],
+);
+
 export const widgets = pgTable(
   "widgets",
   {

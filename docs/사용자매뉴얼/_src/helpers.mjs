@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 // 페이지 공통 조각: 머리 메뉴, 틀, 캡처, 번호 설명.
 export const chapterLabel = (number) => `제${number}장`;
 
+// 파일로 열면 전부 보이고, 앱 라우트는 로그인 역할에 맞춰 탐색 링크를 걸러 낸다.
+export const forAudience = (audience, html) => audience ? `<!-- manual:${audience} -->${html}<!-- /manual -->` : html;
+
 export const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export function themeHead(prefix = "") {
@@ -44,16 +47,15 @@ export function jpegSize(file) {
 function top(depth, current) {
   const p = depth ? "../" : "";
   const items = [
-    ["index", `${p}index.html`, "메뉴 안내"],
-    ["chapters", `${p}index.html#chapters`, "전체 목차"],
     ["overview", `${p}overview.html`, "시스템 개요"],
-    ["launch", `${p}launch.html`, "도입·활용"],
+    ["workflow", `${p}workflow.html`, "요청 처리 흐름"],
+    ["launch", `${p}launch.html`, "도입·활용", "admin"],
   ];
   return `<a class="skip-link" href="#main-content">본문으로 건너뛰기</a>
 <header class="top">
   <div class="top-in">
-    <a class="brand" href="${p}index.html"><img src="${p}images/unknot-logo.png" width="96" height="32" alt="unknot"> <span>사용 안내서</span></a>
-    <nav aria-label="매뉴얼 메뉴">${items.map(([id, href, label]) => `<a href="${href}"${id === current ? ' aria-current="page"' : ""}>${label}</a>`).join("")}</nav>
+    <a class="brand" href="${p}index.html"${current === "index" ? ' aria-current="page"' : ""}><img src="${p}images/unknot-logo.png" width="96" height="32" alt="unknot"> <span>사용 안내서</span></a>
+    <nav aria-label="매뉴얼 메뉴">${items.map(([id, href, label, audience]) => forAudience(audience, `<a href="${href}"${id === current ? ' aria-current="page"' : ""}${current === "index" && id === "workflow" ? ' id="workflow"' : ""}>${label}</a>`)).join("")}</nav>
   </div>
 </header>`;
 }
@@ -67,7 +69,7 @@ export function layout({ title, depth = 0, current, body, lesson = false }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · unknot 사용 안내서</title>
 ${themeHead(p)}
-<link rel="stylesheet" href="${p}assets/manual.css">
+<link rel="stylesheet" href="${p}assets/manual.css?v=3">
 </head>
 <body>
 ${top(depth, current)}

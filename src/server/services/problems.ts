@@ -8,7 +8,7 @@ import { bodyText, text, uuid } from "../http/input";
 import type { Db } from "./accounts";
 import { audit } from "./audit";
 import { afterCursor, cursorTime, iso, pageOf } from "./paging";
-import { ticketScope } from "./scope";
+import { projectScope, ticketScope } from "./scope";
 import { findVisible, ticketNumber } from "./tickets";
 
 /** 문제 기록(코드·상태 정의서 16.3, API 명세 20.3). */
@@ -91,14 +91,14 @@ async function detailOf(app: App, actor: Actor, problem: Problem) {
       )
     : new Set<number>();
   const visible = linked.filter((l) => visibleIds.has(l.ticket.id));
-  // 작업은 같은 조직의 직원이면 모두 볼 수 있다(API 명세 13.7). 다른 조직 작업은 연결할 수 없다.
+  // 문제에 연결했어도 작업은 프로젝트 조회 권한을 따른다.
   const taskRows = await app.db
     .select({ task: tasks, projectId: projects.publicId, assignee: users.name, linkedAt: problemTasks.linkedAt })
     .from(problemTasks)
     .innerJoin(tasks, eq(tasks.id, problemTasks.taskId))
     .innerJoin(projects, eq(projects.id, tasks.projectId))
     .leftJoin(users, eq(users.id, tasks.assigneeUserId))
-    .where(eq(problemTasks.problemId, problem.id))
+    .where(and(eq(problemTasks.problemId, problem.id), projectScope(actor)))
     .orderBy(problemTasks.linkedAt);
   return {
     ...(await summaryOf(app.db, problem)),
@@ -259,7 +259,7 @@ export async function linkTask(app: App, actor: Actor, problemPublicId: string, 
       .select({ id: tasks.id, publicId: tasks.publicId })
       .from(tasks)
       .innerJoin(projects, eq(projects.id, tasks.projectId))
-      .where(and(eq(tasks.publicId, uuid.safeParse(taskPublicId).data ?? NO_ID), eq(projects.organizationId, actor.organizationId)));
+      .where(and(eq(tasks.publicId, uuid.safeParse(taskPublicId).data ?? NO_ID), projectScope(actor)));
     if (!task) throw fail("RESOURCE_NOT_FOUND");
     const where = and(eq(problemTasks.problemId, problem.id), eq(problemTasks.taskId, task.id));
     const [existing] = await tx.select().from(problemTasks).where(where);

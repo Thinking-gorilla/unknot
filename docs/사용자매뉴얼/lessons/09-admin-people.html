@@ -7,14 +7,14 @@
 <meta name="color-scheme" content="light dark">
 <script src="../assets/manual-appearance.js"></script>
 <link rel="stylesheet" href="../assets/manual-theme.css">
-<link rel="stylesheet" href="../assets/manual.css">
+<link rel="stylesheet" href="../assets/manual.css?v=3">
 </head>
 <body>
 <a class="skip-link" href="#main-content">본문으로 건너뛰기</a>
 <header class="top">
   <div class="top-in">
     <a class="brand" href="../index.html"><img src="../images/unknot-logo.png" width="96" height="32" alt="unknot"> <span>사용 안내서</span></a>
-    <nav aria-label="매뉴얼 메뉴"><a href="../index.html">메뉴 안내</a><a href="../index.html#chapters">전체 목차</a><a href="../overview.html">시스템 개요</a><a href="../launch.html">도입·활용</a></nav>
+    <nav aria-label="매뉴얼 메뉴"><a href="../overview.html">시스템 개요</a><a href="../workflow.html">요청 처리 흐름</a><!-- manual:admin --><a href="../launch.html">도입·활용</a><!-- /manual --></nav>
   </div>
 </header>
 <main id="main-content" class="page lesson-page" tabindex="-1">
@@ -26,51 +26,16 @@
 
 <div class="lesson-layout">
 <details class="chapter-sidebar">
-  <summary>장 목록 <span>제9장</span></summary>
-  <nav aria-label="장 목록">
-    <a class="sidebar-index" href="../index.html#chapters">전체 장 목차</a>
-    <div class="sidebar-group">
-      <h2>시작·내 요청</h2>
-      <ul role="list">
-      <li><a href="01-login.html"><span class="sidebar-number">제1장</span><span>로그인·계정</span></a></li>
-      <li><a href="02-request.html"><span class="sidebar-number">제2장</span><span>요청 등록</span></a></li>
-      <li><a href="03-follow.html"><span class="sidebar-number">제3장</span><span>요청 진행 확인</span></a></li>
-      </ul>
-    </div>
-    <div class="sidebar-group">
-      <h2>운영</h2>
-      <ul role="list">
-      <li><a href="04-dashboard.html"><span class="sidebar-number">제4장</span><span>운영 현황</span></a></li>
-      <li><a href="05-triage.html"><span class="sidebar-number">제5장</span><span>접수함·분류</span></a></li>
-      <li><a href="06-handle.html"><span class="sidebar-number">제6장</span><span>티켓 처리</span></a></li>
-      <li><a href="08-problems-knowledge.html"><span class="sidebar-number">제8장</span><span>문제 관리·지식 문서</span></a></li>
-      <li><a href="12-reports.html"><span class="sidebar-number">제12장</span><span>리포트</span></a></li>
-      </ul>
-    </div>
-    <div class="sidebar-group">
-      <h2>개발·배포</h2>
-      <ul role="list">
-      <li><a href="07-projects.html"><span class="sidebar-number">제7장</span><span>프로젝트·작업</span></a></li>
-      <li><a href="11-releases.html"><span class="sidebar-number">제11장</span><span>릴리스와 배포</span></a></li>
-      </ul>
-    </div>
-    <div class="sidebar-group">
-      <h2>협업·지원 자료</h2>
-      <ul role="list">
-      <li><a href="13-reply-templates.html"><span class="sidebar-number">제13장</span><span>답변 템플릿</span></a></li>
-      <li><a href="16-work-channels.html"><span class="sidebar-number">제16장</span><span>내부 알림 채널</span></a></li>
-      <li><a href="17-direct-messages.html"><span class="sidebar-number">제17장</span><span>DM</span></a></li>
-      </ul>
-    </div>
-    <div class="sidebar-group">
-      <h2>관리·시험</h2>
-      <ul role="list">
-      <li><a href="09-admin-people.html" aria-current="page"><span class="sidebar-number">제9장</span><span>사용자·접수 설정</span></a></li>
-      <li><a href="10-admin-policy.html"><span class="sidebar-number">제10장</span><span>운영 설정·점검</span></a></li>
-      <li><a href="14-notification-channels.html"><span class="sidebar-number">제14장</span><span>외부 알림 채널</span></a></li>
-      <li><a href="15-test-environment.html"><span class="sidebar-number">제15장</span><span>로컬 시험 환경</span></a></li>
-      </ul>
-    </div>
+  <summary>관리·설정 목차</summary>
+  <nav aria-label="관리·설정 목차">
+    <h2>관리·설정</h2>
+    <ul role="list">
+      <!-- manual:admin --><li><a href="09-admin-people.html" aria-current="page">사용자와 접수 설정</a></li><!-- /manual -->
+      <!-- manual:admin --><li><a href="10-admin-policy.html">운영 정책과 점검</a></li><!-- /manual -->
+      <!-- manual:admin --><li><a href="14-notification-channels.html">외부 알림 채널 설정</a></li><!-- /manual -->
+      <!-- manual:staff --><li><a href="15-test-environment.html">로컬 시험 환경</a></li><!-- /manual -->
+    </ul>
+    <a class="sidebar-index" href="../index.html#chapters">역할별 목차 보기</a>
   </nav>
 </details>
 <div class="lesson-content">
@@ -78,7 +43,7 @@
 <article class="lesson-article" aria-label="제9장 본문">
 <nav aria-label="이 장의 순서" class="lesson-outline">
   <h2>이 장의 순서</h2>
-  <ol class="toc" role="list"><li><a href="#s1">1. 관리 메뉴 열기</a></li><li><a href="#s2">2. 사용자 목록 보기</a></li><li><a href="#s3">3. 사람 초대하기</a></li><li><a href="#s4">4. 고객사와 팀 만들기</a></li><li><a href="#s5">5. 새 티켓이 갈 곳 정하기 (기본 배정)</a></li><li><a href="#s6">6. 요청 양식 정하기</a></li><li><a href="#s7">7. 공개 문의 주소와 지원 메일 주소 알려 주기</a></li></ol>
+  <ol class="toc" role="list"><li><a href="#s1">1. 관리 메뉴 열기</a></li><li><a href="#s2">2. 계정과 프로젝트 권한 정하기</a></li><li><a href="#s3">3. 사람 초대하기</a></li><li><a href="#s4">4. 고객사와 팀 만들기</a></li><li><a href="#s5">5. 새 티켓이 갈 곳 정하기 (기본 배정)</a></li><li><a href="#s6">6. 요청 양식 정하기</a></li><li><a href="#s7">7. 공개 문의 주소와 지원 메일 주소 알려 주기</a></li></ol>
 </nav>
 
 <div class="primer">
@@ -95,13 +60,16 @@
 
 <section class="step" id="s1">
 <div class="step-head"><span class="step-no">1</span><div><h2>관리 메뉴 열기</h2><p>관리자는 왼쪽 메뉴에서 <b>관리</b> 그룹을 볼 수 있습니다.</p></div></div>
-<p>왼쪽 메뉴의 <b>관리 → 운영 설정</b>에서 사람과 규칙을 정합니다. 좁은 화면에서는 왼쪽 위 <b>메뉴 열기</b>를 누릅니다. 같은 그룹에 있는 <b>운영 점검</b>, <b>수신 기록</b>, <b>변경 이력</b>은 10장에서 다룹니다.</p>
+<p>왼쪽 메뉴의 <b>관리 → 사용자·권한</b>에서 계정과 프로젝트 범위를 정합니다. 고객사, 접수 양식과 처리 규칙은 <b>관리 → 운영 설정</b>에서 관리합니다. 좁은 화면에서는 왼쪽 위 <b>메뉴 열기</b>를 누릅니다.</p>
 
 </section>
 <section class="step" id="s2">
-<div class="step-head"><span class="step-no">2</span><div><h2>사용자 목록 보기</h2><p><b>운영 설정</b>의 첫 탭이 <b>사용자</b>입니다.</p></div></div>
-<figure class="shot "><button type="button" aria-label="운영 설정의 사용자 탭 크게 보기"><img src="../images/admin-users.jpg" width="2640" height="1440" alt="운영 설정의 사용자 탭" loading="lazy" decoding="async"></button><figcaption>운영 설정 > 사용자</figcaption></figure>
-<ol class="points"><li><span class="n">1</span><div><b>설정 탭</b>: 사용자, 고객사, 요청 양식, 공개 양식, 수신 메일함, 팀, 기본 배정, 영업 캘린더, 고객 SLA 정책, 처리 정책 등이 탭으로 나뉩니다. 오른쪽 화살표로 더 봅니다.</div></li><li><span class="n">2</span><div><b>초대하기</b>: 새 사람을 초대합니다(아래 3번).</div></li><li><span class="n">3</span><div><b>역할</b>: 각 사람의 역할입니다.</div></li><li><span class="n">4</span><div><b>범위 · 비활성</b>: 담당자는 <b>범위</b>로 맡을 고객사를 정합니다. 퇴사자는 <b>비활성</b>으로 바꾸면 로그인할 수 없고 기록은 남습니다.</div></li><li><span class="n">5</span><div><b>초대</b>: 보냈지만 아직 받아들이지 않은 초대가 보입니다.</div></li></ol>
+<div class="step-head"><span class="step-no">2</span><div><h2>계정과 프로젝트 권한 정하기</h2><p><b>관리 → 사용자·권한</b>을 열고 필요한 탭을 고릅니다.</p></div></div>
+<ul class="clean">
+<li><b>사용자</b>에서 <b>권한 편집</b>을 눌러 계정 역할과 고객사 소속을 정합니다. 담당자의 <b>범위</b>에서는 볼 수 있는 고객사를 정합니다.</li>
+<li><b>프로젝트 구성원</b>에서 프로젝트를 고르고 담당자와 구성원을 지정합니다. 담당자의 프로젝트 목록에는 자신이 참여하는 프로젝트가 나타납니다.</li>
+<li><b>고객사·프로젝트 매칭</b>에서 고객사와 접수 프로젝트를 선택합니다. 활성 프로젝트를 하나 연결하면 새 포털·공개 양식·이메일 문의가 자동으로 연결됩니다. 후보가 여러 개면 담당자가 티켓에서 프로젝트를 선택합니다.</li>
+</ul>
 
 </section>
 <section class="step" id="s3">
@@ -153,7 +121,7 @@
 <ul class="checks"><li>고객사 관리자와 고객은 볼 수 있는 티켓이 어떻게 다른가요?</li><li>초대 메일 링크는 얼마 동안 쓸 수 있나요?</li><li>버그 신고를 낼 때 환경을 꼭 적게 하려면 어디서 무엇을 바꾸나요?</li></ul>
 </article>
 
-<nav class="pager" aria-label="앞뒤 장"><a href="08-problems-knowledge.html"><small>이전 장</small>제8장. 문제 관리와 지식 문서</a><a href="10-admin-policy.html" style="text-align:right"><small>다음 장</small>제10장. 시간 기준, 정책, 운영 점검</a></nav>
+<nav class="pager" aria-label="앞뒤 장"><!-- manual:staff --><a href="08-problems-knowledge.html"><small>이전 장</small>제8장. 문제 관리와 지식 문서</a><!-- /manual --><!-- manual:admin --><a href="10-admin-policy.html" style="text-align:right"><small>다음 장</small>제10장. 시간 기준, 정책, 운영 점검</a><!-- /manual --></nav>
 </div>
 </div>
 <footer class="foot">unknot 사용 안내서 · 화면은 연습용 예시 자료로 찍었습니다. 실제 회사·사람 이름과 관계없습니다.</footer>

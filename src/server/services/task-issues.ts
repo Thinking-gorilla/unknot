@@ -24,6 +24,7 @@ import type { Db, Tx } from "./accounts";
 import { audit } from "./audit";
 import { canWriteProject, targetLink, usableRepo } from "./development";
 import { iso } from "./paging";
+import { projectScope } from "./scope";
 
 /** 작업과 GitHub 이슈(F-23, 코드·상태 정의서 15.6). 이관과 같은 상태·복구를 쓴다. */
 
@@ -50,7 +51,7 @@ async function findTask(db: Db, actor: Actor, publicId: string, lock = false) {
     .select({ task: tasks, project: projects })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
-    .where(and(eq(tasks.publicId, uuid.safeParse(publicId).data ?? NO_ID), eq(projects.organizationId, actor.organizationId)));
+    .where(and(eq(tasks.publicId, uuid.safeParse(publicId).data ?? NO_ID), projectScope(actor)));
   const [row] = lock ? await q.for("update", { of: tasks }) : await q;
   if (!row) throw fail("RESOURCE_NOT_FOUND");
   return row;

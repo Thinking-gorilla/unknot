@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { PageTitle } from "@/components/shell";
 import { requireViewer } from "@/server/page-auth";
 import { Settings } from "./settings";
@@ -7,11 +8,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   await requireViewer(["admin"]);
   // GitHub 설치 복귀(API 명세 14.2): ?tab=github&github=connected|failed&reason=…
   const query = await searchParams;
+  if (query.tab === "users") redirect("/admin/access");
   const one = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
   const github = one(query.github);
   return (
     <>
-      <PageTitle title="운영 설정" description="계정과 고객사, 접수 창구, 팀과 기본 배정, 외부 연동을 관리합니다. 바꾼 내용은 변경 이력에 남습니다." />
+      <PageTitle title="운영 설정" description="고객사, 접수 창구, 팀과 기본 배정, 외부 연동을 관리합니다. 바꾼 내용은 변경 이력에 남습니다." />
       <Settings tab={one(query.tab)} githubReturn={github === "connected" || github === "failed" ? { result: github, reason: one(query.reason) } : undefined} />
     </>
   );

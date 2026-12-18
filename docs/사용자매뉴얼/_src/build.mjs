@@ -5,35 +5,24 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { LESSONS } from "./lessons.mjs";
-import { indexPage, overviewPage } from "./pages.mjs";
+import { indexPage, overviewPage, workflowPage } from "./pages.mjs";
 import { launchPage } from "./launch.mjs";
 import { pamphletPage } from "./pamphlet.mjs";
-import { chapterLabel, esc, layout } from "./helpers.mjs";
+import { chapterLabel, esc, forAudience, layout } from "./helpers.mjs";
+import { lessonAudience, TOPIC_GROUPS } from "./topics.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-const CHAPTER_GROUPS = [
-  ["시작·내 요청", [[1, "로그인·계정"], [2, "요청 등록"], [3, "요청 진행 확인"]]],
-  ["운영", [[4, "운영 현황"], [5, "접수함·분류"], [6, "티켓 처리"], [8, "문제 관리·지식 문서"], [12, "리포트"]]],
-  ["개발·배포", [[7, "프로젝트·작업"], [11, "릴리스와 배포"]]],
-  ["협업·지원 자료", [[13, "답변 템플릿"], [16, "내부 알림 채널"], [17, "DM"]]],
-  ["관리·시험", [[9, "사용자·접수 설정"], [10, "운영 설정·점검"], [14, "외부 알림 채널"], [15, "로컬 시험 환경"]]],
-];
-
 function chapterNavigation(current) {
+  const { title, entries } = TOPIC_GROUPS.find(({ entries }) => entries.some(({ no }) => no === current));
   return `<details class="chapter-sidebar">
-  <summary>장 목록 <span>${chapterLabel(current)}</span></summary>
-  <nav aria-label="장 목록">
-    <a class="sidebar-index" href="../index.html#chapters">전체 장 목차</a>
-    ${CHAPTER_GROUPS.map(([group, entries]) => `<div class="sidebar-group">
-      <h2>${esc(group)}</h2>
-      <ul role="list">
-      ${entries.map(([no, label]) => {
-        const lesson = LESSONS.find((item) => item.no === no);
-        return `<li><a href="${lesson.file}"${no === current ? ' aria-current="page"' : ""}><span class="sidebar-number">${chapterLabel(no)}</span><span>${esc(label)}</span></a></li>`;
-      }).join("\n      ")}
-      </ul>
-    </div>`).join("\n    ")}
+  <summary>${esc(title)} 목차</summary>
+  <nav aria-label="${esc(title)} 목차">
+    <h2>${esc(title)}</h2>
+    <ul role="list">
+      ${entries.map(({ no, label, file }) => forAudience(lessonAudience(no), `<li><a href="${file}"${no === current ? ' aria-current="page"' : ""}>${esc(label)}</a></li>`)).join("\n      ")}
+    </ul>
+    <a class="sidebar-index" href="../index.html#chapters">역할별 목차 보기</a>
   </nav>
 </details>`;
 }
@@ -84,18 +73,19 @@ ${steps}
 <ul class="checks">${L.checks.map((c) => `<li>${c}</li>`).join("")}</ul>
 </article>
 
-<nav class="pager" aria-label="앞뒤 장">${prev ? `<a href="${prev.file}"><small>이전 장</small>${chapterLabel(prev.no)}. ${esc(prev.title)}</a>` : `<a href="../overview.html"><small>이전</small>시스템 개요</a>`}${
-    next ? `<a href="${next.file}" style="text-align:right"><small>다음 장</small>${chapterLabel(next.no)}. ${esc(next.title)}</a>` : `<a href="../index.html" style="text-align:right"><small>마지막 장입니다</small>처음 화면으로</a>`
+<nav class="pager" aria-label="앞뒤 장">${prev ? forAudience(lessonAudience(prev.no), `<a href="${prev.file}"><small>이전 장</small>${chapterLabel(prev.no)}. ${esc(prev.title)}</a>`) : `<a href="../overview.html"><small>이전</small>시스템 개요</a>`}${
+    next ? forAudience(lessonAudience(next.no), `<a href="${next.file}" style="text-align:right"><small>다음 장</small>${chapterLabel(next.no)}. ${esc(next.title)}</a>`) : `<a href="../index.html" style="text-align:right"><small>마지막 장입니다</small>처음 화면으로</a>`
   }</nav>
 </div>
 </div>`;
-  return layout({ title: `${chapter}. ${L.title}`, depth: 1, current: L.nav, body, lesson: true });
+  return layout({ title: `${chapter}. ${L.title}`, depth: 1, body, lesson: true });
 }
 
 fs.mkdirSync(path.join(ROOT, "lessons"), { recursive: true });
 fs.writeFileSync(path.join(ROOT, "index.html"), indexPage());
+fs.writeFileSync(path.join(ROOT, "workflow.html"), workflowPage());
 fs.writeFileSync(path.join(ROOT, "overview.html"), overviewPage());
 fs.writeFileSync(path.join(ROOT, "launch.html"), launchPage());
 fs.writeFileSync(path.join(ROOT, "pamphlet.html"), pamphletPage());
 LESSONS.forEach((L, i) => fs.writeFileSync(path.join(ROOT, "lessons", L.file), lessonPage(L, i)));
-console.log(`index.html, overview.html, launch.html, pamphlet.html, lessons ${LESSONS.length}장을 만들었습니다.`);
+console.log(`index.html, workflow.html, overview.html, launch.html, pamphlet.html, lessons ${LESSONS.length}장을 만들었습니다.`);

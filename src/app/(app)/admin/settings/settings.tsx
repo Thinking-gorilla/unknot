@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useReauth } from "@/components/reauth";
 import { GithubAccounts } from "./github-accounts";
 import { ChannelsTab } from "./channels-tab";
+import { MAIL_STATE, type User } from "./users-tab";
 import { MailboxesTab } from "./mailboxes-tab";
 import { MonitoringTab } from "./monitoring-tab";
 import { PoliciesTab } from "./policies-tab";
@@ -19,201 +20,6 @@ import { RequestConfigTab } from "./request-config-tab";
 import { CalendarsTab, SlaPoliciesTab } from "./sla-tabs";
 import { Empty, Toolbar, timeZones, useAction, useList, type Guard, type Named } from "./settings-kit";
 import { api, ApiFailure, CONFLICT_TEXT, dateTime, failureText, fieldText, isConflict, MAIL_KIND_NAMES, ROLE_NAMES, TYPE_NAMES } from "@/lib/api";
-
-// ── 사용자와 초대 ───────────────────────────────────────────────
-
-type User = { id: string; email: string | null; name: string; role: string; isServiceAccount: boolean; customer: Named | null; allCustomers: boolean; customerAccess: Named[]; status: string; lastLoginAt: string | null };
-type Invitation = { id: string; email: string; role: string; customer: Named | null; state: string; expiresAt: string; mail: { status: string; attempts: number } | null };
-const INVITE_STATE: Record<string, [string, "blue" | "green" | "gray" | "red"]> = { pending: ["대기", "blue"], accepted: ["수락", "green"], expired: ["만료", "gray"], revoked: ["취소", "red"] };
-const MAIL_STATE: Record<string, string> = { queued: "보내는 중", sent: "보냄", failed: "실패" };
-
-function UsersTab({ customers, guarded }: { customers: Named[]; guarded: Guard }) {
-  const users = useList<User>("/admin/users?limit=100");
-  const invitations = useList<Invitation>("/admin/invitations?limit=100");
-  const { run, banner } = useAction();
-  const [invite, setInvite] = useState<{ email: string; role: string; customerId: string } | null>(null);
-  const [edit, setEdit] = useState<User | null>(null);
-  const [scope, setScope] = useState<{ allCustomers: boolean; ids: string[] }>({ allCustomers: false, ids: [] });
-  const people = users.items.filter((user) => !user.isServiceAccount);
-  const customerRole = (role: string) => role === "customer" || role === "customer_admin";
-
-  async function sendInvite() {
-    if (!invite) return;
-    const ok = await run(
-      () => api("POST", "/admin/invitations", { body: { email: invite.email, role: invite.role, ...(customerRole(invite.role) ? { customerId: invite.customerId || customers[0]?.id } : {}) } }),
-      "초대 메일을 보냈습니다. 링크는 72시간 동안 유효합니다.",
-    );
-    if (ok) {
-      setInvite(null);
-      void invitations.reload();
-    }
-  }
-  async function saveScope() {
-    if (!edit) return;
-    const ok = await run(async () => {
-      if (scope.allCustomers !== edit.allCustomers) await guarded(() => api("PATCH", `/admin/users/${edit.id}`, { body: { allCustomers: scope.allCustomers } }));
-      if (!scope.allCustomers) await guarded(() => api("PUT", `/admin/users/${edit.id}/customer-access`, { body: { customerIds: scope.ids } }));
-    }, "조회 범위를 바꿨습니다. 그 계정의 세션과 토큰은 끝났습니다.");
-    if (ok) {
-      setEdit(null);
-      void users.reload();
-    }
-  }
-
-  return (
-    <>
-      {banner}
-      <Toolbar>
-        <Button size="md" onClick={() => setInvite({ email: "", role: "customer", customerId: customers[0]?.id ?? "" })}>
-          초대하기
-        </Button>
-      </Toolbar>
-      <Table size="md" aria-label="사용자">
-        <TableHead>
-          <TableRow>
-            <TableHeader>이름</TableHeader>
-            <TableHeader>역할</TableHeader>
-            <TableHeader>소속·범위</TableHeader>
-            <TableHeader>상태</TableHeader>
-            <TableHeader>마지막 로그인</TableHeader>
-            <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {people.map((user) => (
-            <TableRow key={user.id}>
-              <TableCell>
-                {user.name}
-                <div className="text-xs text-(--cds-text-helper)">{user.email}</div>
-              </TableCell>
-              <TableCell>{ROLE_NAMES[user.role]}</TableCell>
-              <TableCell>
-                {user.customer?.name ?? (user.role === "admin" || user.allCustomers ? "모든 고객사" : user.role === "agent" ? user.customerAccess.map((c) => c.name).join(", ") || "지정한 고객사 없음" : "—")}
-              </TableCell>
-              <TableCell>
-                <Tag type={user.status === "active" ? "green" : "gray"} size="sm">
-                  {user.status === "active" ? "활성" : "비활성"}
-                </Tag>
-              </TableCell>
-              <TableCell className="whitespace-nowrap">{dateTime(user.lastLoginAt)}</TableCell>
-              <TableCell className="whitespace-nowrap">
-                {user.role === "agent" ? (
-                  <Button
-                    kind="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setEdit(user);
-                      setScope({ allCustomers: user.allCustomers, ids: user.customerAccess.map((c) => c.id) });
-                    }}
-                  >
-                    범위
-                  </Button>
-                ) : null}
-                <Button
-                  kind="ghost"
-                  size="sm"
-                  onClick={async () => {
-                    const next = user.status === "active" ? "inactive" : "active";
-                    if (await run(() => api("PATCH", `/admin/users/${user.id}`, { body: { status: next } }), next === "inactive" ? "비활성으로 바꿨습니다. 세션과 토큰이 끝났습니다." : "다시 활성으로 바꿨습니다.")) void users.reload();
-                  }}
-                >
-                  {user.status === "active" ? "비활성" : "활성"}
-                </Button>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-
-      <h2 className="mb-2 mt-10 text-lg font-semibold">초대</h2>
-      {invitations.items.length === 0 ? <Empty text="보낸 초대가 없습니다." /> : null}
-      {invitations.items.length ? (
-        <Table size="md" aria-label="초대">
-          <TableHead>
-            <TableRow>
-              <TableHeader>이메일</TableHeader>
-              <TableHeader>역할</TableHeader>
-              <TableHeader>상태</TableHeader>
-              <TableHeader>메일</TableHeader>
-              <TableHeader>만료</TableHeader>
-              <TableHeader className="relative"><span className="sr-only">동작</span></TableHeader>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {invitations.items.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell>{row.email}</TableCell>
-                <TableCell>
-                  {ROLE_NAMES[row.role]}
-                  {row.customer ? ` · ${row.customer.name}` : ""}
-                </TableCell>
-                <TableCell>
-                  <Tag type={INVITE_STATE[row.state][1]} size="sm">
-                    {INVITE_STATE[row.state][0]}
-                  </Tag>
-                </TableCell>
-                <TableCell>{row.mail ? MAIL_STATE[row.mail.status] : "—"}</TableCell>
-                <TableCell className="whitespace-nowrap">{dateTime(row.expiresAt)}</TableCell>
-                <TableCell className="whitespace-nowrap">
-                  {row.state === "pending" || row.state === "expired" ? (
-                    <>
-                      <Button kind="ghost" size="sm" onClick={async () => (await run(() => api("POST", `/admin/invitations/${row.id}/resend`), "새 링크를 보냈습니다. 이전 링크는 쓸 수 없습니다.")) && void invitations.reload()}>
-                        다시 보내기
-                      </Button>
-                      <Button kind="ghost" size="sm" onClick={async () => (await run(() => api("POST", `/admin/invitations/${row.id}/revoke`), "초대를 취소했습니다.")) && void invitations.reload()}>
-                        취소
-                      </Button>
-                    </>
-                  ) : null}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      ) : null}
-
-      <Modal open={!!invite} modalHeading="초대하기" primaryButtonText="초대 메일 보내기" secondaryButtonText="취소" primaryButtonDisabled={!invite?.email} onRequestClose={() => setInvite(null)} onRequestSubmit={() => void sendInvite()}>
-        {invite ? (
-          <Stack gap={5}>
-            <TextInput id="invite-email" type="email" labelText="이메일" helperText="이 주소로만 계정을 만들 수 있습니다." value={invite.email} onChange={(e) => setInvite({ ...invite, email: e.target.value })} />
-            <Select id="invite-role" labelText="역할" value={invite.role} onChange={(e) => setInvite({ ...invite, role: e.target.value })}>
-              {Object.entries(ROLE_NAMES).map(([code, name]) => (
-                <SelectItem key={code} value={code} text={name} />
-              ))}
-            </Select>
-            {customerRole(invite.role) ? (
-              <Select id="invite-customer" labelText="고객사" value={invite.customerId || customers[0]?.id} onChange={(e) => setInvite({ ...invite, customerId: e.target.value })}>
-                {customers.map((customer) => (
-                  <SelectItem key={customer.id} value={customer.id} text={customer.name} />
-                ))}
-              </Select>
-            ) : null}
-          </Stack>
-        ) : null}
-      </Modal>
-      <Modal open={!!edit} modalHeading={`${edit?.name ?? ""}의 조회 범위`} primaryButtonText="저장" secondaryButtonText="취소" onRequestClose={() => setEdit(null)} onRequestSubmit={() => void saveScope()}>
-        <Stack gap={5}>
-          <p className="text-sm">담당자는 지정한 고객사의 티켓과 고객사 없는 티켓을 봅니다. 저장하면 이 계정의 세션과 토큰이 끝납니다.</p>
-          <Toggle id="scope-all" labelText="모든 고객사" labelA="지정한 고객사만" labelB="모든 고객사" toggled={scope.allCustomers} onToggle={(checked) => setScope({ ...scope, allCustomers: checked })} />
-          {scope.allCustomers ? null : (
-            <fieldset>
-              <legend className="cds--label">볼 수 있는 고객사</legend>
-              {customers.map((customer) => (
-                <Checkbox
-                  key={customer.id}
-                  id={`scope-${customer.id}`}
-                  labelText={customer.name}
-                  checked={scope.ids.includes(customer.id)}
-                  onChange={(_e, { checked }) => setScope({ ...scope, ids: checked ? [...scope.ids, customer.id] : scope.ids.filter((id) => id !== customer.id) })}
-                />
-              ))}
-            </fieldset>
-          )}
-        </Stack>
-      </Modal>
-    </>
-  );
-}
 
 // ── 고객사 ──────────────────────────────────────────────────────
 
@@ -1377,7 +1183,7 @@ function GitHubTab({ guarded, returned }: { guarded: Guard; returned?: GitHubRet
   );
 }
 
-const TAB_KEYS = ["users", "customers", "request-config", "forms", "mailboxes", "projects", "teams", "rules", "calendars", "sla", "policies", "integrations", "channels", "monitoring", "github", "organization", "automation"];
+const TAB_KEYS = ["customers", "request-config", "forms", "mailboxes", "projects", "teams", "rules", "calendars", "sla", "policies", "integrations", "channels", "monitoring", "github", "organization", "automation"];
 
 export function Settings({ tab, githubReturn }: { tab?: string; githubReturn?: GitHubReturn } = {}) {
   const { guarded, dialog } = useReauth();
@@ -1387,7 +1193,6 @@ export function Settings({ tab, githubReturn }: { tab?: string; githubReturn?: G
   // 열려 있는 탭만 그린다. 탭을 열 때마다 목록을 새로 읽는다.
   const [selected, setSelected] = useState(() => Math.max(0, TAB_KEYS.indexOf(tab ?? "")));
   const panels = [
-    <UsersTab key="users" customers={active} guarded={guarded} />,
     <CustomersTab key="customers" onChange={() => void customers.reload()} />,
     <RequestConfigTab key="request-config" />,
     <FormsTab key="forms" customers={active} onChange={() => void forms.reload()} />,
@@ -1409,7 +1214,6 @@ export function Settings({ tab, githubReturn }: { tab?: string; githubReturn?: G
     <>
       <Tabs selectedIndex={selected} onChange={({ selectedIndex }) => setSelected(selectedIndex)}>
         <TabList aria-label="운영 설정" contained>
-          <Tab>사용자</Tab>
           <Tab>고객사</Tab>
           <Tab>요청 양식</Tab>
           <Tab>공개 양식</Tab>

@@ -112,71 +112,30 @@ ol.points li b{color:var(--ink-strong)}
 .lesson-article .step{margin-top:30px;padding-top:24px;border-top:1px solid var(--line)}
 .chapter-sidebar{border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);min-width:0}
 .chapter-sidebar summary{cursor:pointer;padding:10px 13px;font-size:14px;font-weight:700}
-.chapter-sidebar summary span{margin-left:5px;color:var(--muted);font-size:12px;font-weight:600}
-.chapter-sidebar nav{padding:8px;border-top:1px solid var(--line);position:relative}
-.sidebar-index{display:block;margin-bottom:8px;padding:4px 8px;font-size:13px;font-weight:700}
-.sidebar-group{margin-bottom:8px}
-.sidebar-group:last-child{margin-bottom:0}
-.sidebar-group h2{margin:0;padding:3px 8px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:0}
-.sidebar-group ul{margin:0;padding:0;list-style:none}
-.sidebar-group li>a{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px;padding:5px 8px;border-radius:6px;color:var(--ink);font-size:14px;line-height:1.45;text-decoration:none}
-.sidebar-group li>a:hover,.sidebar-group li>a[aria-current=page]{background:var(--blue-soft);color:var(--brand-ink)}
-.sidebar-group li>a[aria-current=page]{font-weight:750;box-shadow:inset 2px 0 var(--brand)}
-.sidebar-number{color:var(--muted);font-size:12px;align-self:baseline}
-.sidebar-group li>a[aria-current=page] .sidebar-number{color:var(--brand-ink)}
+.chapter-sidebar nav{padding:8px;border-top:1px solid var(--line)}
+.chapter-sidebar h2{display:none;margin:0;padding:6px 9px 8px;color:var(--muted);font-size:13px;letter-spacing:0}
+.chapter-sidebar ul{margin:0;padding:0;list-style:none}
+.chapter-sidebar li>a{display:flex;align-items:center;min-height:40px;padding:7px 9px;border-radius:6px;color:var(--ink);font-size:14px;line-height:1.45;text-decoration:none}
+.chapter-sidebar li>a:hover,.chapter-sidebar li>a[aria-current=page]{background:var(--blue-soft);color:var(--brand-ink)}
+.chapter-sidebar li>a[aria-current=page]{font-weight:700;box-shadow:inset 2px 0 var(--brand)}
+.sidebar-index{display:block;margin-top:8px;padding:7px 9px 4px;border-top:1px solid var(--line);font-size:13px;font-weight:700}
 @media (min-width:58rem){
   .lesson-layout{grid-template-columns:212px minmax(0,1fr);gap:22px}
   .chapter-sidebar{position:sticky;top:var(--manual-header-offset)}
   .chapter-sidebar[open]>summary{display:none}
+  .chapter-sidebar[open] h2{display:block}
   .chapter-sidebar nav{border-top:0;max-height:max(12rem,calc(100dvh - var(--manual-header-offset) - 18px));overflow-y:auto}
 }
-/* 전체 목차 */
-.chapter-index{margin:28px 0 22px}
-.chapter-index h2{margin:0 0 10px;font-size:22px}
-.chapter-index ol{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:0;padding:0;list-style:none}
-
-.chapter-index a{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:10px;height:100%;align-items:start;padding:11px 13px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink-strong);text-decoration:none}
-.chapter-index a .chapter-reference{background:var(--brand-soft);border-radius:5px;padding:2px 6px}
-.chapter-index a:hover,.chapter-index a:focus-visible{background:var(--blue-soft)}
-.chapter-index a:hover strong,.chapter-index a:focus-visible strong{text-decoration:underline;text-underline-offset:3px}
-.chapter-index small{display:block;color:var(--muted);font-size:13px}
-.chapter-reference{color:var(--brand-ink);font-size:13px;font-weight:650;white-space:nowrap}
-
-/* 메뉴별 사용 안내 */
-.manual-intro{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 16px}
-.manual-intro p{margin:0}
-
-.menu-directory{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:14px;margin-top:20px}
-.menu-group{min-width:0}
-.menu-group h2{margin:0 0 5px;padding:0 2px;font-size:15px;line-height:1.4}
-.menu-group ul,.tab-guide ul{margin:0;padding:0;list-style:none}
-.menu-group ul{border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);overflow:hidden}
-.menu-group li+li{border-top:1px solid var(--line)}
-.menu-group a{display:grid;grid-template-columns:minmax(6em,.48fr) minmax(0,1fr) max-content;align-items:baseline;gap:8px;min-height:44px;padding:10px 16px;line-height:1.4;color:var(--blue);text-decoration:none;font-weight:650}
-.menu-group a:hover,.menu-group a:focus-visible{background:var(--blue-soft)}
-.menu-group a:hover .menu-name,.menu-group a:focus-visible .menu-name{text-decoration:underline;text-underline-offset:3px}
-.menu-group a:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
-.menu-group small{color:var(--muted);font-size:13px;font-weight:400}
-.menu-note{margin:12px 0 16px;color:var(--muted);font-size:14px}
-.menu-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
-.tab-guide,.reader-guide{border:1px solid var(--line);border-radius:var(--radius);background:var(--paper)}
-.tab-guide summary,.reader-guide summary{padding:10px 16px;font-weight:650;cursor:pointer}
-.tab-guide summary:hover,.reader-guide summary:hover{background:var(--paper-2)}
-.tab-guide ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr));gap:6px 14px;padding:8px 16px 14px;border-top:1px solid var(--line)}
-.tab-guide li a{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:3px 6px;min-height:44px;padding:5px 6px;border-radius:6px;overflow-wrap:anywhere}
-.tab-guide li a:hover,.tab-guide li a:focus-visible{background:var(--blue-soft)}
-.manual-shortcuts{display:flex;flex-wrap:wrap;gap:4px 18px;margin:12px 0 20px;font-size:14px}
-.manual-shortcuts a{padding-block:4px}
-.reader-guide{margin-top:10px}
-.reader-guide-body{padding:14px 16px 16px;border-top:1px solid var(--line)}
-.roles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-.role{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:20px 22px;box-shadow:var(--shadow)}
-.role h3{margin:0 0 4px}
-.role p{color:var(--ink);font-size:15px}
-.role ol{margin:10px 0 0;padding:0;list-style:none;display:grid;gap:6px}
-.role ol a{display:flex;gap:10px;align-items:baseline;text-decoration:none;color:var(--ink);padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg)}
-.role ol a:hover{border-color:var(--brand)}
-.role ol a i{font-style:normal;font-weight:700;color:var(--brand-ink);font-size:13px;min-width:38px;white-space:nowrap}
+/* 역할별 목차 */
+.role-guides{margin:24px 0}
+.role-guide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.5fr);gap:12px 28px;padding:18px 0;border-top:1px solid var(--line)}
+.role-guide:last-child{border-bottom:1px solid var(--line)}
+.role-guide h2{margin:0 0 5px;font-size:19px;color:var(--brand-ink)}
+.role-intro p{margin:0;max-width:34ch;color:var(--muted);font-size:14px}
+.role-guide ol{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;align-content:start;margin:0;padding-inline-start:1.75em}
+.role-guide li::marker{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.role-guide a{display:block;min-height:44px;padding:10px 8px;border-radius:6px;color:var(--ink-strong);font-weight:600;line-height:1.5;text-decoration:none}
+.role-guide a:hover,.role-guide a:focus-visible{background:var(--blue-soft);color:var(--brand-ink);text-decoration:underline;text-underline-offset:3px}
 /* 흐름 지도 */
 .flow{position:relative;margin-top:10px}
 .flow svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
@@ -191,12 +150,12 @@ ol.points li b{color:var(--ink-strong)}
 .stage .who{font-size:12px;color:var(--muted)}
 .stage b{display:block;font-size:17px;margin:6px 0 4px;color:var(--ink-strong)}
 .stage span.s{font-size:14px;color:var(--ink);line-height:1.5}
-.stage .st{display:inline-block;margin-top:8px;font-size:12px}
+.stage .st{display:block;margin-top:8px;font-size:12px}
 .branch{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
 .branch span{font-size:14px;padding:6px 12px;border:1px dashed var(--brand);border-radius:8px;background:var(--brand-soft)}
-.detail{margin-top:18px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;align-items:start}
+.detail{margin-top:18px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:16px;align-items:start}
 .detail .shot{margin:0}
-.detail h3{margin-top:0}
+.detail h2{margin:0 0 10px;font-size:22px}
 .status{display:inline-block;padding:1px 9px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap}
 .status.new{background:var(--brand-soft);color:var(--brand-ink)}
 .status.prog{background:light-dark(#f1e6ff,#3d2a59);color:light-dark(#6929c4,#e4c9ff)}
@@ -227,8 +186,6 @@ footer.foot{margin-top:60px;color:var(--muted);font-size:13px}
 @media (max-width:980px){
   .primer,.detail{grid-template-columns:1fr}
   .lesson-article .primer>div+div{border-inline-start:0;padding-inline-start:0;border-block-start:1px solid var(--line);padding-block-start:16px}
-  .menu-directory{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .roles{grid-template-columns:1fr}
   .flow-grid{grid-template-columns:1fr 1fr;gap:14px}
   .flow svg{display:none}
   .diagram{grid-template-columns:1fr 1fr}
@@ -236,16 +193,20 @@ footer.foot{margin-top:60px;color:var(--muted);font-size:13px}
 }
 @media (max-width:640px){
   .page{padding:22px 14px 70px}
-  .chapter-index ol,.menu-directory,.menu-tabs,.flow-grid,.diagram{grid-template-columns:1fr}
+  .role-guides{margin-top:18px}
+  .role-guide,.role-guide ol,.flow-grid,.diagram{grid-template-columns:1fr}
+  .role-guide{gap:7px}
+  .stage{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;min-height:0;padding:10px 12px}
+  .stage .who,.stage .s{grid-column:1/-1}
+  .stage b{margin:0}
+  .stage .s{grid-row:3}
+  .stage .st{grid-row:2;grid-column:2;margin:0}
   .pair{grid-template-columns:1fr}
   .pair .bad{border-right:0;border-bottom:1px solid var(--line)}
   .lesson-page{padding-inline:14px}
   html{scroll-padding-top:16px}
   .top{position:static}
-  .menu-group a{grid-template-columns:minmax(0,1fr) max-content;gap:3px 8px;overflow-wrap:anywhere}
-  .menu-group a small{grid-row:2;grid-column:1/-1}
-  .menu-group .chapter-reference{grid-row:1;grid-column:2}
-  .top-in{flex-direction:column;align-items:flex-start;gap:1px;padding:6px 12px 4px}
+  .top-in{gap:4px 8px;padding:6px 12px;flex-wrap:wrap;min-height:48px}
   .top nav{gap:0}
   .top nav a{padding:8px 7px}
   .lesson-heading{margin-bottom:16px}

@@ -77,6 +77,8 @@ pnpm build
 
 `src/server/db/schema.ts`를 고친 뒤 `pnpm db:generate`로 `drizzle/`에 마이그레이션을 만들고 `pnpm db:migrate`로 적용합니다. 만든 마이그레이션 파일은 함께 커밋합니다.
 
+빈 DB에는 `drizzle/0000_initial.sql`이 현재 기준 스키마를 한 번에 설치합니다. 초기 SQL에는 감사·티켓 이력 보호 트리거와 앱 DB 계정 권한이 포함됩니다. 이전 이력으로 운영 중인 DB를 전환할 때는 기존 릴리스의 마이그레이션으로 이 기준 스키마까지 맞춘 뒤 업그레이드합니다.
+
 ## 구조
 
 | 위치 | 내용 |

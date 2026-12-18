@@ -170,7 +170,7 @@ describe("설치 연결과 사용 저장소", () => {
   });
 
   it("프로젝트 담당자가 저장소를 고르고, 구성원이 아닌 담당자는 바꿀 수 없다", async () => {
-    expect((await outsider.call(putProjectRepo, "POST", "/x", { params: { projectId }, body: { repositoryId: repoId } })).status).toBe(403);
+    expect((await outsider.call(putProjectRepo, "POST", "/x", { params: { projectId }, body: { repositoryId: repoId } })).status).toBe(404);
     const saved = await agent.call(putProjectRepo, "POST", "/x", { params: { projectId }, body: { repositoryId: repoId } });
     expect(saved.status).toBe(201);
     expect(saved.body).toMatchObject({ repository: { id: repoId, fullName: REPO, isPrivate: true }, isDefault: true, usable: true, owners: [] });

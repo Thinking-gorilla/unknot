@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { App } from "../app";
 import type { Actor } from "../auth/actor";
-import { agentCustomerAccess, customers, ticketParticipants, tickets } from "../db/schema";
+import { agentCustomerAccess, customers, projectMembers, projects, ticketParticipants, tickets } from "../db/schema";
 import type { Db } from "./accounts";
 
 /** 담당자가 볼 수 있는 고객사. 관리자와 전체 범위 담당자는 "all". */
@@ -24,6 +24,17 @@ export async function customerInScope(app: App, actor: Actor, publicId: string, 
   if (!customer) return undefined;
   const scope = await staffCustomerScope(db, actor);
   return scope === "all" || scope.includes(customer.id) ? customer : undefined;
+}
+
+/** 프로젝트 조회는 같은 조직의 관리자와 해당 프로젝트의 담당자에게 허용한다. */
+export function projectScope(actor: Actor): SQL {
+  const sameOrg = eq(projects.organizationId, actor.organizationId);
+  if (actor.role === "admin") return sameOrg;
+  if (actor.role !== "agent") return sql`false`;
+  return and(sameOrg, sql`exists (
+    select 1 from ${projectMembers}
+    where ${projectMembers.projectId} = ${projects.id} and ${projectMembers.userId} = ${actor.userId}
+  )`)!;
 }
 
 /**

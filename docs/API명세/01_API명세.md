@@ -548,12 +548,15 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
 | `GET /admin/customers` | `query`, `active`, `limit`, `cursor` | 200 · `{ id, name, isActive, aiTriageEnabled, userCount, createdAt }` 목록 |
 | `POST /admin/customers` | `name` | 201 |
 | `PATCH /admin/customers/{customerId}` | `name`, `isActive`, `aiTriageEnabled` | 200 |
+| `GET /admin/customers/{customerId}/projects` | — | 200 · `{ items: [{ id, name, isActive }] }` |
+| `PUT /admin/customers/{customerId}/projects` | `projectIds` 전체 목록, 조회 시점의 `expectedProjectIds` | 200 · 저장된 목록. 다른 관리자가 먼저 변경했으면 409 |
 | `GET /admin/teams` | `active` | 200 · `{ id, name, isActive, members: [ { id, name } ] }` 목록(페이지 없음) |
 | `POST /admin/teams` | `name` | 201 |
 | `PATCH /admin/teams/{teamId}` | `name`, `isActive` | 200 |
 | `PUT /admin/teams/{teamId}/members` | `userIds` 전체 목록 | 200 · 팀. admin·agent만 넣을 수 있다 |
 
 이름이 같은 고객사·팀은 `VALIDATION_FAILED`(`name`에 `DUPLICATE`).
+고객사에 활성 프로젝트가 하나 매칭되면 새 포털·공개 양식·이메일 접수에 자동 연결한다. 활성 후보가 둘 이상이면 초기 프로젝트를 비워 두고, 권한 있는 담당자에게 매칭 후보를 표시한다. 위젯이나 모니터링 소스가 지정한 프로젝트를 우선한다.
 
 ### 6.4 공개 양식
 
@@ -1026,7 +1029,7 @@ M1의 `timeline`은 이력(`ticket_events`)이고 고객 쪽에는 공개 이력
 
 ### 13.7 프로젝트·주기·작업
 
-프로젝트는 같은 조직의 관리자·담당자가 모두 본다. 바꾸기(작업 등록·수정, 티켓 연결, 주기 동작)는 관리자와 프로젝트 구성원만 한다. 프로젝트 설정·구성원·주기 완료는 관리자와 프로젝트 담당자(`owner`)만 한다. 고객 쪽은 이 절의 어떤 경로도 쓸 수 없다(`RESOURCE_NOT_FOUND`).
+관리자는 같은 조직의 모든 프로젝트를, 담당자는 구성원으로 지정된 프로젝트를 조회한다. 목록·상세·작업·저장소·릴리스에 같은 범위를 적용하며, 범위 밖 프로젝트는 `RESOURCE_NOT_FOUND`로 응답한다. 바꾸기(작업 등록·수정, 티켓 연결, 주기 동작)는 관리자와 프로젝트 구성원만 한다. 프로젝트 설정·구성원·주기 완료는 관리자와 프로젝트 담당자(`owner`)만 한다. 고객 쪽은 이 절의 어떤 경로도 쓸 수 없다(`RESOURCE_NOT_FOUND`).
 
 | 요청 | 토큰 | 입력 | 성공 |
 |---|---|---|---|

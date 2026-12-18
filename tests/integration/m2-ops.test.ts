@@ -417,7 +417,7 @@ describe("프로젝트·주기·작업", () => {
     expect(list.body.items.map((p: { name: string }) => p.name)).toContain("포털 개편");
     // 구성원이 아니면 작업을 만들 수 없다.
     const outsider = await agentAll.call(createTask, "POST", "/x", { params: { projectId }, body: { title: "남의 작업" } });
-    expect(outsider.status).toBe(403);
+    expect(outsider.status).toBe(404);
   });
 
   it("범위 확정 → 작업 완료 → QA·운영 반영 근거 → 티켓 종료 순으로 단계가 넘어가고 완료하면 다음 주기를 연다", async () => {

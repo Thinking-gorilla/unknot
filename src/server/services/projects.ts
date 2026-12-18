@@ -26,11 +26,11 @@ import type { Db, Tx } from "./accounts";
 import { audit } from "./audit";
 import { notify } from "./notify";
 import { iso } from "./paging";
-import { ticketScope } from "./scope";
+import { projectScope, ticketScope } from "./scope";
 import { canWriteProject } from "./ticket-ops";
 import { requestHashOf, ticketNumber } from "./tickets";
 import { activeLinks, codeTicketsOf, labelsOf, projectRepositoryView } from "./development";
-import { clearOwners, linkViews } from "./project-repositories";
+import { clearOwners, findProject, linkViews } from "./project-repositories";
 import { enqueueProjectItem, recordView } from "./deployments";
 import { afterCursor, cursorTime, pageOf } from "./paging";
 import { assertTaskEditable, taskIssueSummary } from "./task-issues";
@@ -62,9 +62,8 @@ export const projectPatch = z.strictObject({
   releaseDate: nullableDate,
   isActive: z.boolean().optional(),
 });
-export const membersInput = z.strictObject({
-  members: z.array(z.strictObject({ userId: uuid, role: z.enum(["owner", "member"]) })).max(100),
-});
+const memberList = z.array(z.strictObject({ userId: uuid, role: z.enum(["owner", "member"]) })).max(100);
+export const membersInput = z.strictObject({ members: memberList, expectedMembers: memberList.optional() });
 const taskShape = {
   title: text(200),
   description: optionalText(5000),
@@ -89,16 +88,7 @@ function assertStaff(actor: Actor) {
   if (!isStaff(actor.role)) throw fail("RESOURCE_NOT_FOUND");
 }
 
-export async function findProject(db: Db, actor: Actor, publicId: string, lock = false) {
-  assertStaff(actor);
-  const select = db
-    .select()
-    .from(projects)
-    .where(and(eq(projects.publicId, uuid.safeParse(publicId).data ?? NO_ID), eq(projects.organizationId, actor.organizationId)));
-  const [row] = lock ? await select.for("update") : await select;
-  if (!row) throw fail("RESOURCE_NOT_FOUND");
-  return row;
-}
+export { findProject } from "./project-repositories";
 
 async function isProjectOwner(db: Db, actor: Actor, projectId: number) {
   if (actor.role === "admin") return true;
@@ -235,22 +225,23 @@ export async function listActiveProjectLinks(app: App, actor: Actor) {
   assertStaff(actor);
   return app.db.select({ id: projects.publicId, name: projects.name })
     .from(projects)
-    .where(and(eq(projects.organizationId, actor.organizationId), eq(projects.isActive, true)))
+    .where(and(projectScope(actor), eq(projects.isActive, true)))
     .orderBy(asc(projects.name), asc(projects.id));
 }
 
 export async function listProjects(app: App, actor: Actor, active: string | null) {
   assertStaff(actor);
+  const visibleTickets = await ticketScope(app.db, actor);
   const rows = await app.db
     .select({
       project: projects,
       owner: sql<string | null>`(select u.name from ${projectMembers} pm join ${users} u on u.id = pm.user_id where pm.project_id = ${projects.id} and pm.role = 'owner' order by pm.added_at limit 1)`,
-      openTickets: sql<number>`(select count(*)::int from ${tickets} t where t.project_id = ${projects.id} and t.status not in ('resolved', 'closed'))`,
+      openTickets: sql<number>`(select count(*)::int from ${tickets} where ${tickets.projectId} = ${projects.id} and ${visibleTickets} and ${tickets.status} not in ('resolved', 'closed'))`,
       openTasks: sql<number>`(select count(*)::int from ${tasks} k where k.project_id = ${projects.id} and k.status <> 'done')`,
       repositoryCount: sql<number>`(select count(*)::int from ${projectRepositories} r where r.project_id = ${projects.id} and r.removed_at is null)`,
     })
     .from(projects)
-    .where(and(eq(projects.organizationId, actor.organizationId), active === null ? undefined : eq(projects.isActive, active === "true")))
+    .where(and(projectScope(actor), active === null ? undefined : eq(projects.isActive, active === "true")))
     .orderBy(desc(projects.isActive), asc(projects.name))
     .limit(500);
   const items = [];
@@ -311,7 +302,7 @@ export async function getProject(app: App, actor: Actor, publicId: string) {
       backlog: sql<number>`count(*) filter (where ${tickets.cycleId} is null and ${tickets.status} not in ('resolved', 'closed'))::int`,
     })
     .from(tickets)
-    .where(eq(tickets.projectId, project.id));
+    .where(and(eq(tickets.projectId, project.id), await ticketScope(app.db, actor)));
   const [backlogTasks] = await app.db
     .select({ count: sql<number>`count(*)::int` })
     .from(tasks)
@@ -377,7 +368,7 @@ export async function updateProject(app: App, actor: Actor, publicId: string, in
 }
 
 export async function setMembers(app: App, actor: Actor, publicId: string, input: z.infer<typeof membersInput>, requestId: string) {
-  await app.db.transaction(async (tx) => {
+  const removedSelf = await app.db.transaction(async (tx) => {
     const project = await findProject(tx, actor, publicId, true);
     if (!(await isProjectOwner(tx, actor, project.id))) throw fail("ACTION_NOT_ALLOWED");
     const ids = input.members.map((m) => m.userId);
@@ -390,19 +381,27 @@ export async function setMembers(app: App, actor: Actor, publicId: string, input
           .where(and(inArray(users.publicId, ids), eq(users.organizationId, actor.organizationId), eq(users.status, "active"), inArray(users.role, ["admin", "agent"])))
       : [];
     if (rows.length !== ids.length) throw invalid("members", "NOT_ALLOWED");
-    const before = await tx.select().from(projectMembers).where(eq(projectMembers.projectId, project.id));
+    const before = await tx.select({ membership: projectMembers, publicId: users.publicId }).from(projectMembers)
+      .innerJoin(users, eq(users.id, projectMembers.userId)).where(eq(projectMembers.projectId, project.id));
+    if (input.expectedMembers) {
+      const existing = before.map(({ membership, publicId: id }) => `${id}:${membership.role}`).sort();
+      const expected = input.expectedMembers.map(({ userId, role }) => `${userId}:${role}`).sort();
+      if (existing.join() !== expected.join()) throw fail("VERSION_CONFLICT");
+    }
     await tx.delete(projectMembers).where(eq(projectMembers.projectId, project.id));
     await tx.insert(projectMembers).values(
       input.members.map((m) => {
         const user = rows.find((r) => r.publicId === m.userId)!;
-        const kept = before.find((b) => b.userId === user.id);
+        const kept = before.find(({ membership }) => membership.userId === user.id)?.membership;
         return { projectId: project.id, userId: user.id, role: m.role, addedAt: kept?.addedAt ?? app.now(), addedBy: kept?.addedBy ?? actor.userId };
       }),
     );
     // 빠진 구성원의 이 프로젝트 저장소 담당을 지운다(코드·상태 정의서 19.2).
-    await clearOwners(tx, actor, requestId, before.filter((b) => !rows.some((r) => r.id === b.userId)).map((b) => b.userId), project.id);
+    await clearOwners(tx, actor, requestId, before.map(({ membership }) => membership.userId).filter((id) => !rows.some((r) => r.id === id)), project.id);
     await audit(tx, { actor, requestId }, { action: "project.members_set", targetType: "project", targetId: project.publicId, after: input.members });
+    return actor.role === "agent" && !ids.includes(actor.userPublicId);
   });
+  if (removedSelf) return { id: publicId, accessRemoved: true };
   return getProject(app, actor, publicId);
 }
 
@@ -560,7 +559,7 @@ async function findTask(db: Db, actor: Actor, publicId: string, lock = false) {
     .select({ task: tasks, project: projects })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
-    .where(and(eq(tasks.publicId, uuid.safeParse(publicId).data ?? NO_ID), eq(projects.organizationId, actor.organizationId)));
+    .where(and(eq(tasks.publicId, uuid.safeParse(publicId).data ?? NO_ID), projectScope(actor)));
   const [row] = lock ? await select.for("update", { of: tasks }) : await select;
   if (!row) throw fail("RESOURCE_NOT_FOUND");
   return row;
@@ -610,7 +609,7 @@ async function findCycle(tx: Db, actor: Actor, publicId: string) {
     .select({ cycle: cycles, project: projects })
     .from(cycles)
     .innerJoin(projects, eq(projects.id, cycles.projectId))
-    .where(and(eq(cycles.publicId, uuid.safeParse(publicId).data ?? NO_ID), eq(projects.organizationId, actor.organizationId)))
+    .where(and(eq(cycles.publicId, uuid.safeParse(publicId).data ?? NO_ID), projectScope(actor)))
     .for("update", { of: cycles });
   if (!row) throw fail("RESOURCE_NOT_FOUND");
   if (row.cycle.status !== "open") throw fail("INVALID_TRANSITION");

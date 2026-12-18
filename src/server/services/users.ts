@@ -187,31 +187,35 @@ export async function updateUser(
   return userView(app, row);
 }
 
-export async function setCustomerAccess(app: App, actor: Actor, publicId: string, customerPublicIds: string[], requestId: string) {
-  const user = await findUser(app, actor, publicId);
-  if (user.role !== "agent") throw invalid("customerIds", "NOT_ALLOWED");
-  const unique = [...new Set(customerPublicIds)];
-  const found = unique.length
-    ? await app.db
-        .select()
-        .from(customers)
-        .where(and(inArray(customers.publicId, unique), eq(customers.organizationId, actor.organizationId)))
-    : [];
-  if (found.length !== unique.length) throw fail("RESOURCE_NOT_FOUND");
-  await app.db.transaction(async (tx) => {
-    await tx.delete(agentCustomerAccess).where(eq(agentCustomerAccess.userId, user.id));
-    if (found.length) {
-      await tx.insert(agentCustomerAccess).values(
-        found.map((customer) => ({ organizationId: user.organizationId, userId: user.id, customerId: customer.id, grantedBy: actor.userId })),
+export async function setCustomerAccess(
+  app: App, actor: Actor, publicId: string, customerPublicIds: string[], requestId: string, allCustomers?: boolean,
+) {
+  const user = await app.db.transaction(async (tx) => {
+    const [current] = await tx.select().from(users)
+      .where(and(eq(users.publicId, publicId), eq(users.organizationId, actor.organizationId))).for("update");
+    if (!current) throw fail("RESOURCE_NOT_FOUND");
+    if (current.role !== "agent") throw invalid("customerIds", "NOT_ALLOWED");
+    const unique = [...new Set(customerPublicIds)];
+    if (allCustomers && unique.length) throw invalid("customerIds", "NOT_ALLOWED");
+    const found = unique.length ? await tx.select({ id: customers.id }).from(customers)
+      .where(and(inArray(customers.publicId, unique), eq(customers.organizationId, actor.organizationId))) : [];
+    if (found.length !== unique.length) throw fail("RESOURCE_NOT_FOUND");
+    // 전체 범위를 켜 둔 동안에는 지정 고객사 목록을 보존한다.
+    if (!allCustomers) {
+      await tx.delete(agentCustomerAccess).where(eq(agentCustomerAccess.userId, current.id));
+      if (found.length) await tx.insert(agentCustomerAccess).values(
+        found.map((customer) => ({ organizationId: current.organizationId, userId: current.id, customerId: customer.id, grantedBy: actor.userId })),
       );
     }
+    const saved = allCustomers === undefined || allCustomers === current.allCustomers ? current
+      : (await tx.update(users).set({ allCustomers, updatedAt: app.now() }).where(eq(users.id, current.id)).returning())[0];
     await audit(tx, { actor, requestId }, {
-      action: "user.customer_access_changed",
-      targetType: "user",
-      targetId: user.publicId,
-      after: { customerIds: unique },
+      action: "user.customer_access_changed", targetType: "user", targetId: current.publicId,
+      before: { allCustomers: current.allCustomers },
+      after: { allCustomers: saved.allCustomers, ...(allCustomers ? {} : { customerIds: unique }) },
     });
-    await endAccess(tx, app, user, "role_changed", actor, requestId);
+    await endAccess(tx, app, current, "role_changed", actor, requestId);
+    return saved;
   });
   return userView(app, user);
 }

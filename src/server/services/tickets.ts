@@ -8,6 +8,7 @@ import { denyToken, isCustomerRole, isStaff, type Actor } from "../auth/actor";
 import {
   attachments,
   cycles,
+  customerProjects,
   customers,
   organizations,
   projects,
@@ -37,7 +38,8 @@ import { sha256 } from "../security/keys";
 import type { Db } from "./accounts";
 import { audit, securityEvent, type AuditBy } from "./audit";
 import { afterCursor, cursorTime, iso, pageOf } from "./paging";
-import { customerInScope, staffCustomerScope, ticketScope } from "./scope";
+import { intakeProjectId } from "./customer-projects";
+import { customerInScope, projectScope, staffCustomerScope, ticketScope } from "./scope";
 import { adminIds, notify, teamMemberIds } from "./notify";
 import { dispatchChannels } from "./channels";
 import { defaultAssignment, PRIORITIES } from "./triage";
@@ -154,6 +156,9 @@ export async function insertTicket(
     replyEmail?: string | null;
   },
 ) {
+  const projectId = input.projectId === undefined
+    ? await intakeProjectId(tx, input.organizationId, input.customerId)
+    : input.projectId;
   const [counter] = await tx
     .update(ticketCounters)
     .set({ lastNumber: sql`${ticketCounters.lastNumber} + 1` })
@@ -165,7 +170,7 @@ export async function insertTicket(
       organizationId: input.organizationId,
       number: counter.number,
       customerId: input.customerId,
-      projectId: input.projectId ?? null,
+      projectId,
       channel: input.channel,
       formId: input.formId ?? null,
       type: input.type,
@@ -509,7 +514,8 @@ export async function staffConditions(app: App, actor: Actor, f: StaffFilters) {
   }
   const idOf = async (table: typeof teams | typeof customers | typeof projects | typeof users, value: string, field: string) => {
     if (!uuid.safeParse(value).success) throw invalid(field, "INVALID_FORMAT");
-    const [row] = await app.db.select({ id: table.id }).from(table).where(and(eq(table.publicId, value), eq(table.organizationId, orgId)));
+    const scope = table === projects ? projectScope(actor) : eq(table.organizationId, orgId);
+    const [row] = await app.db.select({ id: table.id }).from(table).where(and(eq(table.publicId, value), scope));
     return row?.id ?? -1;
   };
   if (f.team) out.push(f.team === "none" ? isNull(tickets.teamId) : eq(tickets.teamId, await idOf(teams, f.team, "team")));
@@ -879,11 +885,15 @@ export async function detailOf(app: App, actor: Actor, ticket: Ticket) {
   // 담당자·관리자에게만 주는 칸. 고객용 응답에는 회신 이메일, 접수 경로, 분류, 내부 메모가 없다.
   const [team] = ticket.teamId ? await app.db.select().from(teams).where(eq(teams.id, ticket.teamId)) : [];
   const [assigneeUser] = ticket.assigneeUserId ? await app.db.select().from(users).where(eq(users.id, ticket.assigneeUserId)) : [];
-  const [project] = ticket.projectId ? await app.db.select().from(projects).where(eq(projects.id, ticket.projectId)) : [];
-  const [cycle] = ticket.cycleId ? await app.db.select().from(cycles).where(eq(cycles.id, ticket.cycleId)) : [];
-  const [task] = ticket.taskId ? await app.db.select().from(tasks).where(eq(tasks.id, ticket.taskId)) : [];
-  const childTasks = ticket.projectId ? await app.db.select({ id: tasks.publicId, title: tasks.title, status: tasks.status })
+  const visibleProject = projectScope(actor);
+  const [project] = ticket.projectId ? await app.db.select().from(projects).where(and(eq(projects.id, ticket.projectId), visibleProject)) : [];
+  const [cycle] = project && ticket.cycleId ? await app.db.select().from(cycles).where(eq(cycles.id, ticket.cycleId)) : [];
+  const [task] = project && ticket.taskId ? await app.db.select().from(tasks).where(eq(tasks.id, ticket.taskId)) : [];
+  const childTasks = project ? await app.db.select({ id: tasks.publicId, title: tasks.title, status: tasks.status })
     .from(tasks).where(eq(tasks.parentTicketId, ticket.id)).orderBy(asc(tasks.id)) : [];
+  const intakeProjects = !actor.token && ticket.customerId && !ticket.projectId ? await app.db.select({ id: projects.publicId })
+    .from(customerProjects).innerJoin(projects, eq(projects.id, customerProjects.projectId))
+    .where(and(eq(customerProjects.customerId, ticket.customerId), eq(projects.isActive, true), visibleProject)) : [];
   const drafts = await app.db
     .select({ draft: replyDrafts, authorName: users.name })
     .from(replyDrafts)
@@ -934,6 +944,7 @@ export async function detailOf(app: App, actor: Actor, ticket: Ticket) {
     team: team ? { id: team.publicId, name: team.name } : null,
     assignee: assigneeUser ? { id: assigneeUser.publicId, name: assigneeUser.name } : null,
     project: project ? { id: project.publicId, name: project.name } : null,
+    ...(!actor.token ? { intakeProjectIds: intakeProjects.map(({ id }) => id) } : {}),
     cycle: cycle ? { id: cycle.publicId, number: cycle.number, status: cycle.status } : null,
     task: task ? { id: task.publicId, title: task.title, status: task.status } : null,
     childTasks,
@@ -1048,7 +1059,7 @@ async function staffOptions(app: App, actor: Actor) {
     .select({ id: projects.publicId, name: projects.name, cycleId: cycles.publicId, cycleNumber: cycles.number })
     .from(projects)
     .leftJoin(cycles, and(eq(cycles.projectId, projects.id), eq(cycles.status, "open")))
-    .where(and(eq(projects.organizationId, actor.organizationId), eq(projects.isActive, true)))
+    .where(and(projectScope(actor), eq(projects.isActive, true)))
     .orderBy(asc(projects.name));
   return {
     teams: activeTeams.map((team) => ({

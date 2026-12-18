@@ -36,6 +36,7 @@ type OpsDetail = BaseDetail & {
   team: Ref;
   assignee: Ref;
   project: Ref;
+  intakeProjectIds?: string[];
   cycle: { id: string; number: number; status: string } | null;
   task: { id: string; title: string; status: string } | null;
   intakeReviewedAt: string | null;
@@ -577,7 +578,7 @@ function Classification({
         >
           <SelectItem value="" text="프로젝트 없음" />
           {projects.map((p) => (
-            <SelectItem key={p.id} value={p.id} text={p.name} />
+            <SelectItem key={p.id} value={p.id} text={ticket.intakeProjectIds?.includes(p.id) ? `${p.name} (고객사 매칭)` : p.name} />
           ))}
         </Select>
         {form.projectId ? (

@@ -7,7 +7,7 @@ import { isStaff, type Actor } from "../auth/actor";
 import { customers, organizations, projects, tickets } from "../db/schema";
 import { fail, invalid } from "../http/errors";
 import { uuid } from "../http/input";
-import { ticketScope } from "./scope";
+import { projectScope, ticketScope } from "./scope";
 import { localDate } from "./ticket-ops";
 import { ticketNumber } from "./tickets";
 
@@ -39,7 +39,7 @@ export async function workReport(app: App, actor: Actor, query: URLSearchParams)
 
   const scope = await ticketScope(app.db, actor);
   const filter = and(scope,
-    projectFilter?.success ? eq(projects.publicId, projectFilter.data) : undefined,
+    projectFilter?.success ? and(projectScope(actor), eq(projects.publicId, projectFilter.data)) : undefined,
     departmentFilter?.success ? eq(customers.publicId, departmentFilter.data) : undefined,
     department === "none" ? isNull(tickets.customerId) : undefined,
     actor.role === "customer_admin" && actor.customerId ? eq(tickets.customerId, actor.customerId) : undefined,

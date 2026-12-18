@@ -1,88 +1,51 @@
-// 시작 화면(index.html)과 시스템 개요(overview.html).
-import { chapterLabel, esc, layout, shot, S } from "./helpers.mjs";
+// 시작 화면, 요청 처리 흐름, 시스템 개요.
+import { esc, forAudience, layout, shot, S } from "./helpers.mjs";
 import { LESSONS } from "./lessons.mjs";
+import { TOPIC_GROUPS } from "./topics.mjs";
 
-const link = (no) => {
-  const L = LESSONS.find((x) => x.no === no);
-  return `<li><a href="lessons/${L.file}"><i>${chapterLabel(no)}</i><span>${esc(L.title)}</span></a></li>`;
-};
-
-const MENU_GROUPS = [
-  ["운영", [
-    ["운영 현황", "오늘 처리할 티켓과 SLA 확인", 4],
-    ["접수함", "새 요청 검토, 배정, 요청자 답변 확인", 5, "s5"],
-    ["티켓", "전체 목록 검색과 분류·배정", 5, "s1"],
-    ["문제 관리", "반복되는 문제의 원인과 관련 티켓 관리", 8, "s1"],
-    ["리포트", "SLA와 부서별 투입시간 확인", 12],
-  ]],
-  ["개발·배포", [
-    ["프로젝트", "작업, 일정, 저장소와 배포 관리", 7],
-  ]],
-  ["협업", [
-    ["DM", "담당자와 개인·그룹 대화", 17],
-    ["알림 채널", "팀·프로젝트 알림과 스레드 확인", 16],
-  ]],
-  ["지원 자료", [
-    ["지식 문서", "내부 문서와 공개 FAQ 관리", 8, "s4"],
-    ["답변 템플릿", "자주 쓰는 안내 문구 관리", 13],
-  ]],
-  ["내 요청", [
-    ["내 티켓", "요청 진행, 답변과 투입 내역 확인", 3],
-    ["요청 등록", "새 요청 접수", 2, "s2"],
-    ["자주 묻는 질문", "공개된 답변 찾기", 2, "s4"],
-  ]],
-  ["관리", [
-    ["운영 설정", "사용자, 회사 정책과 연동 관리", 9, "s1"],
-    ["운영 점검", "작업 서버 상태와 처리 실패 확인", 10, "s4"],
-    ["수신 기록", "들어온 이메일과 처리 결과 확인", 10, "s5"],
-    ["변경 이력", "누가 무엇을 변경했는지 확인", 10, "s6"],
-  ]],
+const ROLE_GUIDES = [
+  {
+    id: "requesters",
+    title: "고객·직원 요청자",
+    description: "요청을 등록하고 진행 상황을 봅니다. 고객사 관리자는 같은 회사의 요청도 확인할 수 있습니다.",
+    chapters: [1, 2, 3],
+  },
+  {
+    id: "operations",
+    title: "담당자",
+    audience: "staff",
+    description: "티켓을 처리하고 참여 프로젝트의 작업과 배포를 관리합니다. 본인의 요청은 내 요청에서 확인합니다.",
+    chapters: [4, 5, 6, 13, 8, 12, 16, 17, 7, 11, 15],
+  },
+  {
+    id: "administrators",
+    title: "관리자",
+    audience: "admin",
+    description: "사용자 권한과 고객사별 접수 프로젝트를 지정하고 운영 정책과 외부 알림을 관리합니다.",
+    chapters: [9, 10, 14],
+  },
 ];
 
-const PROJECT_TABS = [
-  ["개요", 7, "s2"], ["타임라인", 7, "s4"], ["칸반 보드", 7, "s3"], ["캘린더", 7, "s4"],
-  ["목록", 7, "s5"], ["개발", 7, "s5"], ["릴리즈", 11],
-];
-
-const SETTINGS_TABS = [
-  ["사용자", 9, "s2"], ["고객사", 9, "s4"], ["요청 양식", 9, "s6"], ["공개 양식", 9, "s7"],
-  ["수신 메일함", 9, "s7"], ["프로젝트·위젯", 9, "s7"], ["팀", 9, "s4"], ["기본 배정", 9, "s5"],
-  ["영업 캘린더", 10, "s1"], ["고객 SLA 정책", 10, "s2"], ["처리 정책", 10, "s3"],
-  ["연동", 9, "s7"], ["알림 채널", 14], ["모니터링 소스", 9, "s7"],
-  ["GitHub", 11, "s1"], ["조직", 10, "organization-settings"], ["자동화", 10, "s7"],
-];
-
-function lessonHref(number, section) {
-  const { file } = LESSONS.find((lesson) => lesson.no === number);
-  return `lessons/${file}${section ? `#${section}` : ""}`;
-}
-
-function menuDirectory() {
-  return `<nav class="menu-directory" aria-label="앱 메뉴별 사용법">
-${MENU_GROUPS.map(([group, items]) => `
-  <section class="menu-group">
-    <h2>${esc(group)}</h2>
-    <ul role="list">
-    ${items.map(([name, purpose, number, section]) => `<li><a href="${lessonHref(number, section)}"><span class="menu-name">${esc(name)}</span><small>${esc(purpose)}</small><span class="chapter-reference">${chapterLabel(number)}</span></a></li>`).join("\n    ")}
-    </ul>
-  </section>`).join("\n")}
+export function indexPage() {
+  const topics = TOPIC_GROUPS.flatMap(({ entries }) => entries);
+  const guides = ROLE_GUIDES.map(({ id, title, description, chapters, audience }) => forAudience(audience, `<section class="role-guide" aria-labelledby="${id}">
+    <div class="role-intro">
+      <h2 id="${id}">${esc(title)}</h2>
+      <p>${esc(description)}</p>
+    </div>
+    <ol role="list">
+      ${chapters.map((no) => {
+        const { file, label } = topics.find((topic) => topic.no === no);
+        return `<li><a href="lessons/${file}">${esc(label)}</a></li>`;
+      }).join("\n      ")}
+    </ol>
+  </section>`)).join("\n  ");
+  const body = `
+<h1>역할별로 읽는 순서</h1>
+<nav class="role-guides" id="chapters" aria-label="역할별 목차">
+  ${guides}
 </nav>`;
-}
-
-function tabGuide(title, tabs) {
-  return `<details class="tab-guide">
-  <summary>${esc(title)}</summary>
-  <ul role="list">${tabs.map(([label, no, section]) => `<li><a href="${lessonHref(no, section)}">${esc(label)}<span class="chapter-reference">${chapterLabel(no)}</span></a></li>`).join("")}</ul>
-</details>`;
-}
-
-function chapterList() {
-  return `<section class="chapter-index" id="chapters" aria-labelledby="chapters-heading">
-  <h2 id="chapters-heading">전체 장 목차</h2>
-  <ol role="list">
-    ${LESSONS.map(({ no, file, title, roles }) => `<li><a href="lessons/${file}"><span class="chapter-reference">${chapterLabel(no)}</span><span><strong>${esc(title)}</strong><small>${esc(roles.join(" · "))}</small></span></a></li>`).join("\n    ")}
-  </ol>
-</section>`;
+  return layout({ title: "역할별로 읽는 순서", current: "index", body });
 }
 
 // 요청 한 건이 지나는 다섯 단계. 각 단계 설명은 아래 패널에 실제 화면과 함께 나온다.
@@ -120,7 +83,7 @@ const STAGES = [
     img: "ops-conversation",
     alt: "대화와 답변 쓰기",
     text: `<p>담당자는 <b>공개 답변</b>으로 요청자와 이야기하고, <b>내부 메모</b>로 동료와 의논합니다. 요청자에게 물을 것이 있으면 <b>답변 요청</b>을 보내 ${S.wait}로 바꿉니다. 요청자가 답하면 다시 ${S.prog}입니다.</p>
-<p>개발이 필요하면 <a href="lessons/07-projects.html">프로젝트에 연결하고 하위 작업</a>을 만듭니다. 담당자는 분석·수정·검증 등에 실제로 쓴 시간을 티켓에 기록합니다.</p>`,
+<p>개발이 필요하면 프로젝트에 연결하고 하위 작업을 만듭니다. 담당자는 분석·수정·검증 등에 실제로 쓴 시간을 티켓에 기록합니다.</p>`,
     go: [6, "답변하고 해결까지 처리하기"],
   },
   {
@@ -149,63 +112,30 @@ const STAGES = [
   },
 ];
 
-export function indexPage() {
+export function workflowPage() {
   const stages = STAGES.map(
-    (s, i) => `<button type="button" class="stage" data-stage="${s.id}" aria-pressed="false"><span class="who">${i + 1}단계 · ${s.who}</span><b>${s.title}</b><span class="s">${s.sub}</span><br><span class="st">${s.status}</span></button>`,
+    (s, i) => `<button type="button" class="stage${i === 0 ? " on" : ""}" data-stage="${s.id}" aria-pressed="${i === 0}" aria-controls="panel-${s.id}"><span class="who">${i + 1}단계 · ${s.who}</span><b>${s.title}</b><span class="s">${s.sub}</span><span class="st">${s.status}</span></button>`,
   ).join("");
-  const panels = STAGES.map(
-    (s, i) => `<div class="detail" data-panel="${s.id}" hidden>${shot(s.img, s.alt, `${i + 1}단계 화면: ${s.alt}`, "", 0)}<div class="card"><p class="eyebrow">${i + 1}단계 · ${s.who}</p><h3>${s.title}</h3>${s.text}<p><a href="lessons/${LESSONS.find((x) => x.no === s.go[0]).file}">자세히: ${s.go[0]}장 ${s.go[1]} →</a></p></div></div>`,
-  ).join("");
+  const panels = STAGES.map((s, i) => {
+    const [number, title] = s.go;
+    const { file } = LESSONS.find((lesson) => lesson.no === number);
+    const link = forAudience(number > 3 ? "staff" : undefined, `<p><a href="lessons/${file}">${title} →</a></p>`);
+    return `<section class="detail" id="panel-${s.id}" data-panel="${s.id}"${i === 0 ? "" : " hidden"}>
+  <div class="card"><h2>${s.title}</h2>${s.text}${link}</div>
+  ${shot(s.img, s.alt, s.alt, "", 0)}
+</section>`;
+  }).join("\n");
   const body = `
-<h1>메뉴별 사용 안내</h1>
-<div class="manual-intro">
-  <p class="lead">앱의 왼쪽 메뉴 순서입니다. 하위 메뉴를 누르면 해당 장의 사용법을 엽니다.</p>
-  <a href="#chapters">전체 장 목차</a>
-</div>
-${menuDirectory()}
-<p class="menu-note">로그인 역할과 권한에 따라 앱에서 보이는 메뉴가 달라집니다.</p>
-
-<div class="menu-tabs">
-  ${tabGuide("개발·배포 → 프로젝트 탭", PROJECT_TABS)}
-  ${tabGuide("관리 → 운영 설정 탭", SETTINGS_TABS)}
-</div>
-
-<nav class="manual-shortcuts" aria-label="상단 도구 사용법">
-  <a href="lessons/01-login.html#s3">로그인·계정과 상단 도구</a>
-  <a href="lessons/01-login.html#s5">화면 테마</a>
-  <a href="lessons/03-follow.html#s2">내 알림</a>
-</nav>
-
-${chapterList()}
-
-<details class="reader-guide" id="workflow">
-<summary>요청이 접수부터 종료까지 가는 과정</summary>
-<div class="reader-guide-body">
-<p class="muted">단계를 누르면 그 단계의 화면과 설명을 볼 수 있습니다.</p>
+<h1>요청 처리 흐름</h1>
+<p class="lead">요청 한 건이 접수부터 종료까지 어떻게 이어지는지 살펴보세요. 단계를 누르면 실제 화면과 설명이 아래에 나옵니다.</p>
 <div class="flow"><svg aria-hidden="true"></svg><div class="flow-grid">${stages}</div></div>
 <div class="branch" role="group" aria-label="갈림길">
   <span>5 → 3 되돌아가기: 고객이 ‘아직 해결되지 않았어요’를 누르면 다시 처리 중</span>
-  <span>3단계에서 갈라짐: 개발이 필요하면 <a href="lessons/07-projects.html">프로젝트</a>로</span>
-  <span>3단계에서 갈라짐: 같은 장애가 되풀이되면 <a href="lessons/08-problems-knowledge.html">문제 관리</a>로</span>
+  ${forAudience("staff", '<span>3단계에서 갈라짐: 개발이 필요하면 <a href="lessons/07-projects.html">프로젝트</a>로</span>')}
+  ${forAudience("staff", '<span>3단계에서 갈라짐: 같은 장애가 되풀이되면 <a href="lessons/08-problems-knowledge.html">문제 관리</a>로</span>')}
 </div>
-${panels}
-
-</div>
-</details>
-
-<details class="reader-guide">
-<summary>역할별로 읽는 순서</summary>
-<div class="reader-guide-body">
-<p>처음 사용하는 경우 <a href="overview.html">시스템 개요</a>에서 티켓, 상태, SLA를 살펴보세요. 화면을 누르면 캡처를 확대할 수 있습니다.</p>
-<div class="roles">
-  <div class="role"><h3>고객 · 직원 요청자</h3><p>요청을 내고, 진행을 확인하고, 해결됐는지 알려 줍니다. 고객사 관리자는 같은 회사의 티켓을 모두 봅니다.</p><ol>${[1, 2, 3].map(link).join("")}</ol></div>
-  <div class="role"><h3>담당자</h3><p>들어온 티켓을 분류하고 맡아서 답변하고 해결합니다. 개발이 필요하면 프로젝트로 관리합니다.</p><ol>${[1, 4, 5, 6, 7, 8, 11, 12, 13, 16, 17].map(link).join("")}</ol></div>
-  <div class="role"><h3>관리자</h3><p>사람을 초대하고 팀, 배정 규칙, 시간 기준과 정책을 정합니다. 담당자 장도 함께 읽으세요. 처음 도입한다면 <a href="launch.html">도입하고 활용하기</a>부터 보세요.</p><ol>${[1, 9, 10, 14, 15].map(link).join("")}</ol></div>
-</div>
-
-</div>
-</details>`;
-  return layout({ title: "메뉴별 사용 안내", depth: 0, current: "index", body });
+${panels}`;
+  return layout({ title: "요청 처리 흐름", current: "workflow", body });
 }
 
 export function overviewPage() {

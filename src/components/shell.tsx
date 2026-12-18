@@ -67,6 +67,7 @@ const NAV: NavGroup[] = [
   },
   {
     id: "admin", label: "관리", items: [
+      { href: "/admin/access", label: "사용자·권한", icon: UserAvatar, roles: ADMIN },
       { href: "/admin/settings", label: "운영 설정", icon: Settings, roles: ADMIN },
       { href: "/admin/operations", label: "운영 점검", icon: Activity, roles: ADMIN },
       { href: "/admin/email-deliveries", label: "수신 기록", icon: Email, roles: ADMIN },

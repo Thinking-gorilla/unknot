@@ -6,6 +6,7 @@ import { PATCH as patchCalendar } from "@/app/api/v1/admin/calendars/[calendarId
 import { POST as createPolicy } from "@/app/api/v1/admin/sla-policies/route";
 import { PATCH as patchPolicy } from "@/app/api/v1/admin/sla-policies/[policyId]/route";
 import { POST as createProject } from "@/app/api/v1/projects/route";
+import { PUT as setMembers } from "@/app/api/v1/projects/[projectId]/members/route";
 import { GET as schedule } from "@/app/api/v1/projects/[projectId]/schedule/route";
 import { POST as createTask } from "@/app/api/v1/projects/[projectId]/tasks/route";
 import { GET as queueSummary } from "@/app/api/v1/queue-summary/route";
@@ -212,6 +213,9 @@ describe("AC-12 간트", () => {
     const project = await admin.call(createProject, "POST", "/api/v1/projects", { body: { name: "포털 개편" }, headers: { "idempotency-key": `sla-key-${++keyN}-${Date.now()}` } });
     expect(project.status).toBe(201);
     const pid = project.body.id;
+    expect((await admin.call(setMembers, "PUT", "/x", { params: { projectId: pid }, body: { members: [
+      { userId: u.admin.publicId, role: "owner" }, { userId: u.agent.publicId, role: "member" },
+    ] } })).status).toBe(200);
     const task = await admin.call(createTask, "POST", "/x", { params: { projectId: pid }, body: { title: "화면 설계" }, headers: { "idempotency-key": `sla-key-${++keyN}-${Date.now()}` } });
     expect(task.status).toBe(201);
     const range = "?from=2026-12-01&to=2027-01-31";

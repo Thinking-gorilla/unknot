@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Button, Checkbox, InlineNotification, Modal, ProgressBar, ProgressIndicator, ProgressStep, Select, SelectItem, SkeletonText, Stack, Tag, TextArea, TextInput, Toggle,
+  Button, InlineNotification, Modal, ProgressBar, ProgressIndicator, ProgressStep, Select, SelectItem, SkeletonText, Stack, Tag, TextArea, TextInput, Toggle,
 } from "@carbon/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -15,6 +15,7 @@ import {
   api, ApiFailure, CONFLICT_TEXT, dateTime, failureText, fieldText, isConflict, newKey, STAGE_NAMES, STATUS_NAMES, STATUS_TAGS, TASK_STATUS_NAMES,
 } from "@/lib/api";
 import { useTicketOptions } from "@/lib/options";
+import { MembersEdit } from "@/components/project-members-edit";
 import { DeploymentOverview } from "./deployment-overview";
 import { ClearReleaseModal, DeploymentHistory, GithubSettings, ReleaseModal, ReleaseText, type CycleRelease, type DeploymentRecord, type RepoRef } from "./deployments";
 import { RepositorySection, type RepoLink } from "./repositories";
@@ -883,63 +884,6 @@ function ProjectEdit({ project, onClose, run }: { project: ProjectView; onClose(
         <TextInput id="pe-release" type="date" labelText="운영 배포 예정일" value={form.releaseDate} onChange={(e) => set({ releaseDate: e.target.value })} />
         <TextArea id="pe-description" labelText="설명" rows={3} maxCount={2000} value={form.description} onChange={(e) => set({ description: e.target.value })} />
         <Toggle id="pe-active" labelText="상태" labelA="비활성" labelB="활성" toggled={form.isActive} onToggle={(checked) => set({ isActive: checked })} />
-      </Stack>
-    </Modal>
-  );
-}
-
-function MembersEdit({ project, onClose, run }: { project: ProjectView; onClose(): void; run: Run }) {
-  const { staff } = useTicketOptions();
-  const [members, setMembers] = useState<Record<string, "owner" | "member">>(Object.fromEntries(project.members.map((m) => [m.id, m.role])));
-  // 지금 구성원은 선택지에 없어도(비활성 등) 목록에 남긴다.
-  const people = [...staff.people, ...project.members.filter((m) => !staff.people.some((p) => p.id === m.id)).map((m) => ({ id: m.id, name: m.name, role: "" }))];
-  const hasOwner = Object.values(members).includes("owner");
-  return (
-    <Modal
-      open
-      modalHeading="구성원 편집"
-      primaryButtonText="저장"
-      secondaryButtonText="취소"
-      primaryButtonDisabled={!hasOwner}
-      onRequestClose={onClose}
-      onRequestSubmit={async () => {
-        const body = { members: Object.entries(members).map(([userId, role]) => ({ userId, role })) };
-        if (await run(() => api("PUT", `/projects/${project.id}/members`, { body }), "구성원을 저장했습니다.")) onClose();
-      }}
-    >
-      <Stack gap={4}>
-        <p className="text-sm">구성원은 작업과 티켓 연결, 주기 단계를 바꿀 수 있습니다. 담당자는 프로젝트 설정과 구성원, 주기 완료까지 할 수 있습니다. 담당자가 한 명 이상 있어야 합니다.</p>
-        {!hasOwner ? <InlineNotification kind="warning" lowContrast hideCloseButton title="담당자를 한 명 이상 정해 주세요." /> : null}
-        <ul>
-          {people.map((person) => {
-            const role = members[person.id];
-            return (
-              <li key={person.id} className="flex items-center justify-between gap-3 border-b border-(--cds-border-subtle-00) py-1">
-                <Checkbox
-                  id={`member-${person.id}`}
-                  labelText={person.name}
-                  checked={!!role}
-                  onChange={(_event, { checked }) =>
-                    setMembers((current) => {
-                      const next = { ...current };
-                      if (checked) next[person.id] = "member";
-                      else delete next[person.id];
-                      return next;
-                    })
-                  }
-                />
-                {role ? (
-                  <div className="w-36">
-                    <Select id={`member-role-${person.id}`} size="sm" labelText="역할" hideLabel value={role} onChange={(e) => setMembers((current) => ({ ...current, [person.id]: e.target.value as "owner" | "member" }))}>
-                      <SelectItem value="owner" text="담당자" />
-                      <SelectItem value="member" text="구성원" />
-                    </Select>
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
       </Stack>
     </Modal>
   );

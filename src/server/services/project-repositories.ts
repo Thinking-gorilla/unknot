@@ -27,7 +27,7 @@ import { PENDING, readinessOf, transferView, usableRepo, type Repo, type RepoLin
 import { notify } from "./notify";
 import { afterCursor, cursorTime, iso, pageOf } from "./paging";
 import { branchMapOf, releaseBranchColumns, releaseBranchesInput, verifyReleaseBranches } from "./release-branches";
-import { ticketScope } from "./scope";
+import { projectScope, ticketScope } from "./scope";
 import { linkView as taskIssueView } from "./task-issues";
 
 /** 프로젝트 다중 저장소와 저장소 담당자(API 명세 23장, 코드·상태 정의서 19장). */
@@ -56,7 +56,7 @@ export async function findProject(db: Db, actor: Actor, publicId: string, lock =
   const q = db
     .select()
     .from(projects)
-    .where(and(eq(projects.publicId, uuid.safeParse(publicId).data ?? NO_ID), eq(projects.organizationId, actor.organizationId)));
+    .where(and(eq(projects.publicId, uuid.safeParse(publicId).data ?? NO_ID), projectScope(actor)));
   const [row] = lock ? await q.for("update") : await q;
   if (!row) throw fail("RESOURCE_NOT_FOUND");
   return row;

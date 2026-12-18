@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>요청 처리 흐름 · unknot 사용 안내서</title>
+<meta name="color-scheme" content="light dark">
+<script src="assets/manual-appearance.js"></script>
+<link rel="stylesheet" href="assets/manual-theme.css">
+<link rel="stylesheet" href="assets/manual.css?v=3">
+</head>
+<body>
+<a class="skip-link" href="#main-content">본문으로 건너뛰기</a>
+<header class="top">
+  <div class="top-in">
+    <a class="brand" href="index.html"><img src="images/unknot-logo.png" width="96" height="32" alt="unknot"> <span>사용 안내서</span></a>
+    <nav aria-label="매뉴얼 메뉴"><a href="overview.html">시스템 개요</a><a href="workflow.html" aria-current="page">요청 처리 흐름</a><!-- manual:admin --><a href="launch.html">도입·활용</a><!-- /manual --></nav>
+  </div>
+</header>
+<main id="main-content" class="page" tabindex="-1">
+
+<h1>요청 처리 흐름</h1>
+<p class="lead">요청 한 건이 접수부터 종료까지 어떻게 이어지는지 살펴보세요. 단계를 누르면 실제 화면과 설명이 아래에 나옵니다.</p>
+<div class="flow"><svg aria-hidden="true"></svg><div class="flow-grid"><button type="button" class="stage on" data-stage="receive" aria-pressed="true" aria-controls="panel-receive"><span class="who">1단계 · 고객</span><b>요청 접수</b><span class="s">고객이 포털·공개 양식·메일 등으로 요청을 낸다</span><span class="st"><span class="status new">접수됨</span></span></button><button type="button" class="stage" data-stage="triage" aria-pressed="false" aria-controls="panel-triage"><span class="who">2단계 · 담당자</span><b>분류·배정</b><span class="s">얼마나 급한지 정하고 맡을 사람을 정한다</span><span class="st"><span class="status new">접수됨</span></span></button><button type="button" class="stage" data-stage="work" aria-pressed="false" aria-controls="panel-work"><span class="who">3단계 · 담당자 ↔ 고객</span><b>처리·대화</b><span class="s">답변을 주고받고 필요한 것을 묻는다</span><span class="st"><span class="status prog">처리 중</span> <span class="status wait">답변 대기</span></span></button><button type="button" class="stage" data-stage="resolve" aria-pressed="false" aria-controls="panel-resolve"><span class="who">4단계 · 담당자</span><b>해결 안내</b><span class="s">무엇을 고쳤고 어떻게 확인하는지 알린다</span><span class="st"><span class="status res">해결됨</span></span></button><button type="button" class="stage" data-stage="confirm" aria-pressed="false" aria-controls="panel-confirm"><span class="who">5단계 · 고객</span><b>확인·종료</b><span class="s">고객이 직접 확인하고 끝낸다</span><span class="st"><span class="status closed">종료</span></span></button></div></div>
+<div class="branch" role="group" aria-label="갈림길">
+  <span>5 → 3 되돌아가기: 고객이 ‘아직 해결되지 않았어요’를 누르면 다시 처리 중</span>
+  <!-- manual:staff --><span>3단계에서 갈라짐: 개발이 필요하면 <a href="lessons/07-projects.html">프로젝트</a>로</span><!-- /manual -->
+  <!-- manual:staff --><span>3단계에서 갈라짐: 같은 장애가 되풀이되면 <a href="lessons/08-problems-knowledge.html">문제 관리</a>로</span><!-- /manual -->
+</div>
+<section class="detail" id="panel-receive" data-panel="receive">
+  <div class="card"><h2>요청 접수</h2><p>고객이 유형을 고르고 제목과 내용을 적어 <b>접수</b>를 누르면 번호가 붙은 티켓이 생깁니다. 예: <b>TKT-1 주문 내역 화면에서 엑셀 다운로드가 안 됩니다</b>.</p>
+<p>기본 배정 규칙이 있으면 이 순간 담당 팀이 자동으로 정해집니다.</p><p><a href="lessons/02-request.html">요청 등록하기 →</a></p></div>
+  <figure class="shot "><button type="button" aria-label="요청 등록 화면 크게 보기"><img src="images/portal-new.jpg" width="1560" height="2330" alt="요청 등록 화면" loading="lazy" decoding="async"></button><figcaption>요청 등록 화면</figcaption></figure>
+</section>
+<section class="detail" id="panel-triage" data-panel="triage" hidden>
+  <div class="card"><h2>분류·배정</h2><p>담당자가 긴급도와 영향도를 고르면 우선순위(P1~P4)가 정해지고, 그에 맞는 SLA 기한이 붙습니다. 담당 팀과 담당자를 정하고 <b>저장</b>합니다.</p>
+<p>맡은 사람이 <b>처리 시작</b>을 누르면 다음 단계로 넘어갑니다.</p><!-- manual:staff --><p><a href="lessons/05-triage.html">티켓 받아서 분류하고 배정하기 →</a></p><!-- /manual --></div>
+  <figure class="shot "><button type="button" aria-label="분류·배정 상자 크게 보기"><img src="images/ops-classify.jpg" width="860" height="1100" alt="분류·배정 상자" loading="lazy" decoding="async"></button><figcaption>분류·배정 상자</figcaption></figure>
+</section>
+<section class="detail" id="panel-work" data-panel="work" hidden>
+  <div class="card"><h2>처리·대화</h2><p>담당자는 <b>공개 답변</b>으로 요청자와 이야기하고, <b>내부 메모</b>로 동료와 의논합니다. 요청자에게 물을 것이 있으면 <b>답변 요청</b>을 보내 <span class="status wait">답변 대기</span>로 바꿉니다. 요청자가 답하면 다시 <span class="status prog">처리 중</span>입니다.</p>
+<p>개발이 필요하면 프로젝트에 연결하고 하위 작업을 만듭니다. 담당자는 분석·수정·검증 등에 실제로 쓴 시간을 티켓에 기록합니다.</p><!-- manual:staff --><p><a href="lessons/06-handle.html">답변하고 해결까지 처리하기 →</a></p><!-- /manual --></div>
+  <figure class="shot "><button type="button" aria-label="대화와 답변 쓰기 크게 보기"><img src="images/ops-conversation.jpg" width="1940" height="1480" alt="대화와 답변 쓰기" loading="lazy" decoding="async"></button><figcaption>대화와 답변 쓰기</figcaption></figure>
+</section>
+<section class="detail" id="panel-resolve" data-panel="resolve" hidden>
+  <div class="card"><h2>해결 안내</h2><p>담당자가 <b>해결</b>을 누르고 해결 안내를 적어 보냅니다. 반영 버전(예: v2.4.2)을 적으면 요청자 화면과 메일에 함께 보입니다.</p>
+<p>이때 티켓은 <span class="status res">해결됨</span>이고, 끝내는 결정은 요청자에게 넘어갑니다.</p><!-- manual:staff --><p><a href="lessons/06-handle.html">답변하고 해결까지 처리하기 →</a></p><!-- /manual --></div>
+  <figure class="shot "><button type="button" aria-label="해결 안내 창 크게 보기"><img src="images/ops-resolve.jpg" width="1600" height="920" alt="해결 안내 창" loading="lazy" decoding="async"></button><figcaption>해결 안내 창</figcaption></figure>
+</section>
+<section class="detail" id="panel-confirm" data-panel="confirm" hidden>
+  <div class="card"><h2>확인·종료</h2><p>요청자가 <b>해결됐어요</b>를 누르면 <span class="status closed">종료</span>됩니다. <b>아직 해결되지 않았어요</b>를 누르면 이유가 대화에 남고 티켓이 다시 <span class="status prog">처리 중</span>이 됩니다.</p>
+<p>해결을 확인한 요청자는 만족도를 남길 수 있습니다. 티켓의 처리 및 투입 내역을 보거나 <a href="lessons/03-follow.html#s7">월간 투입 내역</a>에서 여러 티켓을 함께 볼 수 있습니다.</p><p><a href="lessons/03-follow.html">진행 확인하고 해결 확인하기 →</a></p></div>
+  <figure class="shot "><button type="button" aria-label="해결 안내를 받은 고객 화면 크게 보기"><img src="images/portal-resolved.jpg" width="2640" height="1200" alt="해결 안내를 받은 고객 화면" loading="lazy" decoding="async"></button><figcaption>해결 안내를 받은 고객 화면</figcaption></figure>
+</section>
+<footer class="foot">unknot 사용 안내서 · 화면은 연습용 예시 자료로 찍었습니다. 실제 회사·사람 이름과 관계없습니다.</footer>
+</main>
+<script src="assets/manual.js"></script>
+</body>
+</html>

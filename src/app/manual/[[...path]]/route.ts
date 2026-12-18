@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { getApp } from "@/server/app";
-import { resolveSession } from "@/server/auth/actor";
+import { isStaff, resolveSession } from "@/server/auth/actor";
 
 /**
  * 사용 안내서(docs/사용자매뉴얼)를 로그인한 사람에게만 내보낸다.
@@ -47,11 +47,17 @@ export async function GET(request: Request, { params }: { params: Promise<{ path
   } catch {
     return notFound();
   }
-  return new Response(new Uint8Array(body), {
+  const html = type.startsWith("text/html");
+  const content = html ? body.toString("utf8").replace(
+    /<!-- manual:(staff|admin) -->([\s\S]*?)<!-- \/manual -->/g,
+    (_marker, audience: string, section: string) =>
+      (audience === "admin" ? actor.role === "admin" : isStaff(actor.role)) ? section : "",
+  ) : new Uint8Array(body);
+  return new Response(content, {
     headers: {
       "Content-Type": type,
       // 로그인한 사람만 보는 내용이라 공유 캐시에 두지 않는다. 화면은 매번 새로 받아 로그아웃 뒤에는 열리지 않게 한다.
-      "Cache-Control": type.startsWith("text/html") ? "private, no-store" : "private, max-age=3600",
+      "Cache-Control": html ? "private, no-store" : "private, max-age=3600",
       "Content-Security-Policy": CSP,
       "X-Content-Type-Options": "nosniff",
     },

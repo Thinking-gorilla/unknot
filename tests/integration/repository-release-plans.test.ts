@@ -51,6 +51,7 @@ beforeAll(async () => {
   const password = "correct horse battery 9";
   let managerId = 0;
   let managerPublicId = "";
+  let readerId = "";
   for (const [session, name, role] of [[manager, "manager", "admin"], [repoOwner, "repo", "agent"], [reader, "reader", "agent"]] as const) {
     const email = `${name}@release.test`;
     const user = await createHumanUser(t.db, { organizationId: org.id, email, name, password, role, allCustomers: role === "agent" });
@@ -59,12 +60,15 @@ beforeAll(async () => {
       managerPublicId = user.publicId;
     }
     if (session === repoOwner) repoOwnerId = user.publicId;
+    if (session === reader) readerId = user.publicId;
     expect((await session.call(login, "POST", "/api/v1/auth/login", { body: { email, password } })).status).toBe(200);
   }
   projectId = (await manager.call(createProject, "POST", "/x", { body: { name: "릴리스 관리" } })).body.id;
   otherProjectId = (await manager.call(createProject, "POST", "/x", { body: { name: "다른 프로젝트" } })).body.id;
   expect((await manager.call(setMembers, "PUT", "/x", {
-    params: { projectId }, body: { members: [{ userId: managerPublicId, role: "owner" }, { userId: repoOwnerId, role: "member" }] },
+    params: { projectId }, body: { members: [
+      { userId: managerPublicId, role: "owner" }, { userId: repoOwnerId, role: "member" }, { userId: readerId, role: "member" },
+    ] },
   })).status).toBe(200);
 
   gh.installations.set(130, { accountLogin: "acme", repos: [
@@ -297,7 +301,8 @@ describe("저장소별 릴리스 계획", () => {
           releaseNotes: [expect.objectContaining({ notes: "운영 변경 사항" })] }),
       },
     }));
-    const other = await overview(otherProjectId);
+    expect((await overview(otherProjectId)).status).toBe(404);
+    const other = await manager.call(deploymentOverview, "GET", "/x", { params: { projectId: otherProjectId } });
     expect(other.body.items[0].environments.prod.releaseNotes).toEqual([]);
     const rollback = await deployment(130, "prod-previous", "success", sha("a"), true);
     const after = await overview();
