@@ -4,6 +4,7 @@ import {
   Button, ComboBox, ContentSwitcher, DismissibleTag, InlineNotification, Modal, Search, SkeletonText, Stack, Switch, Tag, TextArea,
 } from "@carbon/react";
 import Link from "next/link";
+import type { TicketRelease } from "@/lib/ticket-release";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AttachmentLinks, AttachmentPicker, useUploads, type AttachmentView, type UploadLimits } from "@/components/attachments";
 import { ResultToast, type ResultNotice } from "@/components/result-toast";
@@ -48,6 +49,7 @@ export type BaseDetail = {
   participants: Participant[];
   timeline: TimelineEvent[];
   closeReason: string | null;
+  releaseUpdate?: TicketRelease | null;
   can: string[];
   createdAt: string;
   updatedAt: string;

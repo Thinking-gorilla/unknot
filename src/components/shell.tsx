@@ -35,6 +35,7 @@ const NAV: NavGroup[] = [
   {
     id: "operations", label: "운영", items: [
       { href: "/ops/dashboard", label: "운영 현황", icon: Dashboard, roles: STAFF },
+      { href: "/ops/inbox", label: "접수함", icon: Email, roles: STAFF },
       { href: "/ops/tickets", label: "티켓", icon: Ticket, roles: STAFF },
       { href: "/ops/problems", label: "문제 관리", icon: WarningAlt, roles: STAFF },
       { href: "/ops/reports", label: "리포트", icon: ChartLine, roles: STAFF },

@@ -74,6 +74,14 @@ function WorkSummary({ ticket }: { ticket: PortalDetail }) {
           ))}
         </dl>
       ) : null}
+      {ticket.releaseUpdate ? (
+        <div className="mt-4 border-t border-app-border pt-3">
+          <h3 className="mb-1 text-sm font-semibold">운영 반영 안내 · {ticket.releaseUpdate.versionName}</h3>
+          <p className="whitespace-pre-wrap break-words text-sm">{ticket.releaseUpdate.summary}</p>
+          <p className="mt-2 text-xs text-(--cds-text-secondary)">운영 확인 {dateTime(ticket.releaseUpdate.verifiedAt)} · 공개 {dateTime(ticket.releaseUpdate.publishedAt)}</p>
+          {ticket.releaseUpdate.rolledBack ? <Tag type="red">운영 배포 롤백</Tag> : null}
+        </div>
+      ) : null}
       {resolved || closed ? (
         <div className="mt-4 border-t border-app-border pt-3">
           <h3 className="mb-1 text-sm font-semibold">완료 내역</h3>

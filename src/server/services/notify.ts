@@ -43,10 +43,11 @@ export type Notice = {
   detail: Record<string, unknown>;
   /** 계정 없는 요청자의 회신 이메일(공개 알림만). */
   replyEmail?: string | null;
+  dispatch?: boolean;
 };
 
 /** 받는 사람이 그 티켓을 볼 수 있는지. 조회 범위 규칙(scope.ts)을 그 사람 기준으로 다시 적용한다. */
-async function canSee(tx: Db, user: typeof users.$inferSelect, ticketId: number) {
+export async function canSee(tx: Db, user: typeof users.$inferSelect, ticketId: number) {
   const viewer = {
     userId: user.id,
     organizationId: user.organizationId,
@@ -99,7 +100,7 @@ export async function notify(app: App, tx: Db, notice: Notice) {
     await queueTicketMail(app, tx, notice, notice.replyEmail, { ...detail, audience: "guest" });
   }
   // 외부 알림 채널(코드·상태 정의서 20.3). 저장소 배포는 기록마다 한 번만 보내야 해서 부르는 쪽이 직접 보낸다.
-  if (notice.kind !== "repository_deployment") await dispatchChannels(app, tx, notice);
+  if (notice.dispatch !== false && notice.kind !== "repository_deployment") await dispatchChannels(app, tx, notice);
 }
 
 async function queueTicketMail(app: App, tx: Db, notice: Notice, toEmail: string, detail: Record<string, unknown>) {

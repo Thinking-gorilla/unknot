@@ -44,6 +44,8 @@ import { defaultAssignment, PRIORITIES } from "./triage";
 import { developmentOf, TRANSFER_ATTENTION } from "./development";
 import { autoTriage } from "./triage-run";
 import { assertApproved, canAccessApproval, ensureApproval } from "./approvals";
+import { canWriteProject } from "./development";
+import { publishedReleaseOf } from "./ticket-release-updates";
 import { primaryOf } from "./relations";
 import { syncOla } from "./ola";
 import { attachDeadlines } from "./sla";
@@ -470,7 +472,22 @@ export type StaffFilters = {
   reopenRequested?: boolean;
   transfer?: string | null;
   sla?: string | null;
+  intake?: string | null;
 };
+
+/** 아직 직원이 공개 답변을 보내지 않은 요청자·참여자의 마지막 답변. */
+export const REQUESTER_REPLY_PENDING = sql`exists (
+  select 1 from ticket_messages m
+  where m.ticket_id = ${tickets.id} and m.visibility = 'public' and m.purpose = 'reply'
+    and (m.author_user_id is null and m.via = 'email' or exists (
+      select 1 from users u where u.id = m.author_user_id and u.role in ('customer', 'customer_admin', 'member')
+    ))
+    and not exists (
+      select 1 from ticket_messages staff_message join users u on u.id = staff_message.author_user_id
+      where staff_message.ticket_id = m.ticket_id and staff_message.visibility = 'public'
+        and u.role in ('admin', 'agent') and staff_message.id > m.id
+    )
+)`;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -479,6 +496,9 @@ export async function staffConditions(app: App, actor: Actor, f: StaffFilters) {
   const out: SQL[] = [];
   const orgId = actor.organizationId;
   if (f.open) out.push(OPEN);
+  if (f.intake === "pending") out.push(isNull(tickets.intakeReviewedAt));
+  else if (f.intake === "replied") out.push(REQUESTER_REPLY_PENDING);
+  else if (f.intake) throw invalid("intake", "NOT_ALLOWED");
   if (f.type?.length) {
     if (f.type.some((v) => !(TICKET_TYPES as readonly string[]).includes(v))) throw invalid("type", "NOT_ALLOWED");
     out.push(inArray(tickets.type, f.type as TicketType[]));
@@ -633,6 +653,7 @@ export async function listTickets(
             waitingSince: iso(ticket.waitingSince),
             reopenRequested: !!ticket.reopenRequestedAt,
             pendingDrafts,
+            intakeReviewedAt: iso(ticket.intakeReviewedAt),
           }
         : {}),
       createdAt: iso(ticket.createdAt),
@@ -783,6 +804,7 @@ export async function detailOf(app: App, actor: Actor, ticket: Ticket) {
     if (!staff && (role === "admin" || role === "agent")) return { name: STAFF_NAME_FOR_CUSTOMERS, isMe };
     return { name, isMe };
   };
+  const publishedRelease = await publishedReleaseOf(app.db, ticket.id);
   const base = {
     id: ticket.publicId,
     number: ticketNumber(ticket.number),
@@ -834,6 +856,7 @@ export async function detailOf(app: App, actor: Actor, ticket: Ticket) {
     })),
     closeReason: ticket.closeReason,
     releasedVersion: ticket.releasedVersion,
+    releaseUpdate: publishedRelease?.publicUpdate ?? null,
     can: actionsFor(actor, ticket, { requesterSide, reopenWindowOpen }),
     ...(canSurvey || staff ? { satisfaction: satisfaction ?? null } : {}),
     createdAt: iso(ticket.createdAt),
@@ -883,9 +906,13 @@ export async function detailOf(app: App, actor: Actor, ticket: Ticket) {
     () => true,
   );
   const duplicate = !!(await primaryOf(app.db, ticket.id));
+  const canPublish = isOwner(actor, ticket) && !approvalBlocked && !duplicate && development.changeSet?.ready.deploy;
   const can = [
     ...base.can.filter((a) => !(a === "resolve" && blocked) && !(a === "start" && approvalBlocked)),
     ...(canTransfer && !approvalBlocked && !duplicate ? ["transfer"] : []),
+    ...(canPublish ? ["publish_release"] : []),
+    ...(canPublish && publishedRelease?.changeSetVersion === ticket.changeSetVersion ? ["edit_release"] : []),
+    ...(project?.isActive && base.can.includes("edit") && await canWriteProject(app.db, actor, project.id) ? ["link_project_work"] : []),
   ];
   const [lastDisposition] = await app.db
     .select({ row: ticketDispositions, name: users.name })
@@ -908,9 +935,10 @@ export async function detailOf(app: App, actor: Actor, ticket: Ticket) {
     assignee: assigneeUser ? { id: assigneeUser.publicId, name: assigneeUser.name } : null,
     project: project ? { id: project.publicId, name: project.name } : null,
     cycle: cycle ? { id: cycle.publicId, number: cycle.number, status: cycle.status } : null,
-    task: task ? { id: task.publicId, title: task.title } : null,
+    task: task ? { id: task.publicId, title: task.title, status: task.status } : null,
     childTasks,
     estimatedMinutes: ticket.estimatedMinutes,
+    intakeReviewedAt: iso(ticket.intakeReviewedAt),
     times: {
       firstAssignedAt: iso(ticket.firstAssignedAt),
       startedAt: iso(ticket.startedAt),

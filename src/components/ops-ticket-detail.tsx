@@ -18,7 +18,7 @@ import { SlaPanel } from "@/components/ticket-sla";
 import { TriagePanel } from "@/components/ticket-triage";
 import { DevelopmentSection, missingOf, missingText, transferMoving, VerificationSection, type Development } from "@/components/ticket-development";
 import {
-  api, ApiFailure, CHANNEL_NAMES, dateTime, DISPOSITION_CATEGORY_NAMES, DISPOSITION_NAMES, duration, IMPACT_NAMES, minutesText, PRIORITY_NAMES, PRIORITY_TAGS, priorityOf, STATUS_NAMES, STATUS_TAGS, TASK_STATUS_NAMES, today,
+  api, ApiFailure, CHANNEL_NAMES, dateTime, DISPOSITION_CATEGORY_NAMES, DISPOSITION_NAMES, duration, IMPACT_NAMES, minutesText, newKey, PRIORITY_NAMES, PRIORITY_TAGS, priorityOf, STATUS_NAMES, STATUS_TAGS, TASK_STATUS_NAMES, today,
   TYPE_NAMES, URGENCY_NAMES,
 } from "@/lib/api";
 import { useTicketOptions, type StaffOptions, type TicketOptionsView } from "@/lib/options";
@@ -37,7 +37,8 @@ type OpsDetail = BaseDetail & {
   assignee: Ref;
   project: Ref;
   cycle: { id: string; number: number; status: string } | null;
-  task: { id: string; title: string } | null;
+  task: { id: string; title: string; status: string } | null;
+  intakeReviewedAt: string | null;
   childTasks: { id: string; title: string; status: string }[];
   estimatedMinutes: number | null;
   satisfaction?: { rating: number; comment: string | null } | null;
@@ -77,6 +78,10 @@ const ACTIONS: Record<string, ActionSpec> = {
     submit: "답변 대기로 바꾸기",
     done: "답변 대기로 바꿨습니다.",
   },
+  request_reply: {
+    label: "추가 정보 요청", kind: "tertiary", heading: "요청자에게 추가 정보 요청", field: "요청자에게 보낼 내용",
+    helper: "티켓 대화에 공개 답변을 남기고 요청자에게 알립니다.", submit: "요청 보내기", done: "추가 정보를 요청했습니다.",
+  },
   resolve: { label: "해결", kind: "primary", heading: "해결 안내", field: "해결 안내", helper: "공개 답변으로 남고 요청자에게 해결을 알립니다. 요청자가 확인하면 종료됩니다.", submit: "해결로 바꾸기", done: "해결로 바꿨습니다." },
   close: { label: "종료", kind: "secondary", heading: "티켓 종료", helper: "종료하면 요청자가 확인하지 않아도 끝납니다. 종료 뒤 정해진 기간 안에는 요청자가 재오픈을 요청할 수 있습니다.", submit: "종료", done: "종료했습니다." },
   reopen: { label: "재오픈", kind: "tertiary", heading: "재오픈", field: "재오픈 사유", helper: "내부 메모로 남습니다. 요청자에게는 처리 중으로 보입니다.", submit: "재오픈", done: "다시 처리 중으로 바꿨습니다." },
@@ -93,11 +98,12 @@ const ACTIONS: Record<string, ActionSpec> = {
 const ACTION_ORDER = ["start", "resume", "wait", "resolve", "close", "reopen", "dismiss_reopen_request"];
 
 /** SCR-12 담당자 티켓 상세. 보이는 버튼은 서버가 준 can 으로 고른다. */
-export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
+export function OpsTicketDetail({ ticketId, intake = false, onIntakeChanged }: { ticketId: string; intake?: boolean; onIntakeChanged?: () => void }) {
   const { ticket, setTicket, error, reload, run, toast } = useTicket<OpsDetail>(ticketId);
   const { options, staff } = useTicketOptions();
   const [action, setAction] = useState<string | null>(null);
   const [disposing, setDisposing] = useState(false);
+  const [editor, setEditor] = useState<"task" | "release" | null>(null);
   const [me, setMe] = useState<Session["user"] | null>(null);
   const [analysisDraft, setAnalysisDraft] = useState<AnalysisDraft | null>(null);
   const { relations, setRelations, reload: reloadRelations } = useRelations(ticketId, ticket?.version ?? 0);
@@ -117,7 +123,7 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
     return () => clearInterval(timer);
   }, [transferStatus, ticketId, setTicket]);
 
-  if (error) return <TicketLoadError error={error} backHref="/ops/tickets" />;
+  if (error) return <TicketLoadError error={error} backHref={intake ? "/ops/inbox" : "/ops/tickets"} />;
   if (!ticket) return <TicketSkeleton />;
   const can = ticket.can;
   const spec = action ? ACTIONS[action] : null;
@@ -146,16 +152,27 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
           ? `코드 변경 티켓이라 ${missingText(missingOf(dev.changeSet.ready))}이 있어야 해결할 수 있습니다. 아래 QA·운영 배포 확인에서 기록하세요.`
           : null;
 
+  const reviewable = intake && (working || ticket.status === "new");
+  async function saveClassification(body: Record<string, unknown>, done: string, reviewed?: boolean) {
+    if (!ticket) return false;
+    const ok = await run(() => api<OpsDetail>("PATCH", `/tickets/${ticket.id}${reviewed === undefined ? "" : "/intake-review"}`, {
+      body: { ...body, ...(reviewed === undefined ? {} : { reviewed }), expectedVersion: ticket.version },
+    }), done);
+    if (ok) onIntakeChanged?.();
+    return ok;
+  }
+
   return (
     <article>
-      <Link className="cds--link text-sm" href="/ops/tickets">
-        ← 티켓 목록으로
+      <Link className="cds--link text-sm" href={intake ? `/ops/tickets/${ticket.id}` : "/ops/tickets"}>
+        {intake ? "티켓 상세 열기" : "← 티켓 목록으로"}
       </Link>
       <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-sm text-(--cds-text-secondary)">{ticket.number}</span>
             <Tag type={STATUS_TAGS[ticket.status]}>{STATUS_NAMES[ticket.status]}</Tag>
+            {intake ? <Tag type={ticket.intakeReviewedAt ? "green" : "gray"}>{ticket.intakeReviewedAt ? "분류 완료" : "분류 대기"}</Tag> : null}
             <Tag type={PRIORITY_TAGS[ticket.classification.priority]}>{PRIORITY_NAMES[ticket.classification.priority]}</Tag>
             {ticket.reopenRequestedAt ? <Tag type="red">재오픈 요청</Tag> : null}
             {ticket.drafts.length ? <Tag type="purple">초안 {ticket.drafts.length}건</Tag> : null}
@@ -174,6 +191,9 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
               {ACTIONS[name].label}
             </Button>
           ))}
+          {intake && can.includes("reply") && !can.includes("wait") ? (
+            <Button kind="tertiary" size="md" onClick={() => setAction("request_reply")}>추가 정보 요청</Button>
+          ) : null}
           {canDispose ? (
             <Button kind="tertiary" size="md" onClick={() => setDisposing(true)}>
               처분
@@ -200,11 +220,21 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
 
       <ApprovalSection ticketId={ticket.id} version={ticket.version} staff onChanged={() => void reload()} />
 
-      <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className={intake ? "mt-6 grid gap-8" : "mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]"}>
         <div className="min-w-0">
+          {intake ? <nav aria-label="접수 검토 항목" className="mb-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+            <a className="cds--link" href="#intake-classification">분류·배정</a>
+            <a className="cds--link" href="#ticket-conversation">대화</a>
+            <a className="cds--link" href="#intake-relations">중복 확인</a>
+            <a className="cds--link" href="#ticket-triage">AI 분석</a>
+          </nav> : null}
           <RequestBody ticket={ticket} />
+          {intake ? <details id="intake-classification" className="mt-4 scroll-mt-20 rounded-md border border-app-border">
+            <summary className="cursor-pointer p-3 text-sm font-medium">분류, 배정 및 접수 검토</summary>
+            <Classification ticket={ticket} options={options} staff={staff} onSave={saveClassification} reviewable={reviewable} />
+          </details> : null}
 
-          <section className="mt-8">
+          <section id="ticket-conversation" className="mt-8 scroll-mt-20">
             <h2 className="mb-3 text-lg font-semibold">대화</h2>
             <Conversation messages={ticket.messages} staff />
           </section>
@@ -222,11 +252,12 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
                 allowDraft
                 templates
                 notice={ticket.status === "closed" ? <p className="text-sm text-(--cds-text-secondary)">종료된 티켓에는 내부 메모만 남길 수 있습니다.</p> : null}
-                onSent={(next, text) => void run(async () => (next as OpsDetail | null) ?? undefined, text || undefined)}
+                onSent={(next, text) => { void run(async () => (next as OpsDetail | null) ?? undefined, text || undefined); onIntakeChanged?.(); }}
               />
             </section>
           ) : null}
 
+          <div id="intake-relations" className="scroll-mt-20">
           <RelationsSection
             ticketId={ticket.id}
             number={ticket.number}
@@ -237,8 +268,9 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
               void run(async () => undefined, text);
             }}
           />
+          </div>
 
-          <div className="mt-8">
+          <div id="ticket-triage" className="mt-8 scroll-mt-20">
             <TriagePanel
               ticket={ticket}
               teams={staff.teams}
@@ -263,15 +295,33 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
 
           {ticket.project ? <section className="mt-8" aria-labelledby="child-tasks-heading">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h2 id="child-tasks-heading" className="text-lg font-semibold">하위 작업</h2>
-              <Link className="cds--link text-sm" href={`/ops/projects/${ticket.project.id}?tab=board&parentTicket=${ticket.id}`}>하위 작업 등록</Link>
+              <h2 id="child-tasks-heading" className="text-lg font-semibold">연결된 프로젝트 작업</h2>
+              {can.includes("link_project_work") ? <Button size="sm" kind="tertiary" onClick={() => setEditor("task")}>하위 작업 등록</Button> : null}
             </div>
+            {ticket.task ? <p className="mb-2 flex flex-wrap items-center gap-3 text-sm">
+              <span>대표 작업</span>
+              <Link className="cds--link" href={`/ops/projects/${ticket.project.id}?tab=board&task=${ticket.task.id}`}>{ticket.task.title}</Link>
+              <span>{TASK_STATUS_NAMES[ticket.task.status]}</span>
+            </p> : can.includes("link_project_work") ? <p className="mb-2 text-sm text-(--cds-text-secondary)">기존 작업은 분류·배정의 작업 항목에서 연결할 수 있습니다.</p> : null}
             {ticket.childTasks.length ? <ul className="divide-y divide-app-border">
               {ticket.childTasks.map((task) => <li key={task.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
                 <Link className="cds--link" href={`/ops/projects/${ticket.project!.id}?tab=board&task=${task.id}`}>{task.title}</Link>
                 <span>{TASK_STATUS_NAMES[task.status]}</span>
               </li>)}
             </ul> : <p className="text-sm text-(--cds-text-secondary)">연결된 하위 작업이 없습니다.</p>}
+          </section> : null}
+          {ticket.releaseUpdate || can.includes("publish_release") ? <section className="mt-8" aria-labelledby="release-update-heading">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h2 id="release-update-heading" className="text-lg font-semibold">요청자용 운영 반영 안내</h2>
+              {can.includes("publish_release") ? <Button size="sm" kind="tertiary" onClick={() => setEditor("release")}>
+                {can.includes("edit_release") ? "안내 수정·공개" : "안내 작성"}
+              </Button> : null}
+            </div>
+            {ticket.releaseUpdate ? <>
+              <p className="text-sm font-medium">{ticket.releaseUpdate.versionName} · 공개 {dateTime(ticket.releaseUpdate.publishedAt)}</p>
+              <p className="mt-2 whitespace-pre-wrap break-words text-sm">{ticket.releaseUpdate.summary}</p>
+              {ticket.releaseUpdate.rolledBack ? <Tag type="red">운영 배포 롤백</Tag> : null}
+            </> : <p className="text-sm text-(--cds-text-secondary)">검증을 통과한 운영 반영 내용을 요청자에게 공개할 수 있습니다.</p>}
           </section> : null}
           <TimeEntries ticket={ticket} run={run} />
           {ticket.satisfaction ? <section className="mt-8">
@@ -289,7 +339,7 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
         <aside className="flex flex-col gap-4">
           <SlaPanel ticketId={ticket.id} version={ticket.version} />
           <OlaPanel ticketId={ticket.id} version={ticket.version} />
-          <Classification ticket={ticket} options={options} staff={staff} onSave={(body, done) => run(() => api<OpsDetail>("PATCH", `/tickets/${ticket.id}`, { body: { ...body, expectedVersion: ticket.version } }), done)} />
+          {!intake ? <Classification ticket={ticket} options={options} staff={staff} onSave={saveClassification} /> : null}
           <TimesPanel ticket={ticket} />
           <KnowledgeLinks ticketId={ticket.id} staff />
           <Panel title="접수 정보">
@@ -308,6 +358,15 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
         </aside>
       </div>
 
+      {editor && (editor === "release" || ticket.project) ? <DeliveryEditor kind={editor} ticket={ticket} onClose={() => setEditor(null)} onSave={(value, summary, key) =>
+        editor === "release"
+          ? run(() => api<OpsDetail>("POST", `/tickets/${ticket.id}/release-update`, { body: { versionName: value, summary, expectedVersion: ticket.version } }), "운영 반영 안내를 공개했습니다.")
+          : run(async () => {
+            await api("POST", `/projects/${ticket.project!.id}/tasks`, { idempotencyKey: key, body: {
+              title: value, parentTicketId: ticket.id, cycleId: ticket.cycle?.status === "open" ? ticket.cycle.id : null,
+            } });
+          }, "하위 작업을 등록했습니다.")
+      } /> : null}
       {action === "resolve" ? (
         <ResolveModal
           ticket={ticket}
@@ -330,8 +389,10 @@ export function OpsTicketDetail({ ticketId }: { ticketId: string }) {
           danger={action === "dismiss_reopen_request"}
           onClose={() => setAction(null)}
           onSubmit={async (text) => {
-            const ok = await transition(action, spec.field ? text : undefined);
-            if (ok) setAction(null);
+            const ok = action === "request_reply"
+              ? await run(async () => (await api<{ ticket: OpsDetail }>("POST", `/tickets/${ticket.id}/messages`, { body: { visibility: "public", body: text }, idempotencyKey: newKey() })).ticket, spec.done)
+              : await transition(action, spec.field ? text : undefined);
+            if (ok) { setAction(null); onIntakeChanged?.(); }
             return ok;
           }}
         />
@@ -367,11 +428,13 @@ function Classification({
   options,
   staff,
   onSave,
+  reviewable = false,
 }: {
   ticket: OpsDetail;
   options: TicketOptionsView | null;
   staff: StaffOptions;
-  onSave(body: Record<string, unknown>, done: string): Promise<boolean>;
+  onSave(body: Record<string, unknown>, done: string, reviewed?: boolean): Promise<boolean>;
+  reviewable?: boolean;
 }) {
   const initial: ClassForm = {
     type: ticket.type,
@@ -422,7 +485,7 @@ function Classification({
   const changed = (Object.keys(initial) as (keyof ClassForm)[]).filter((key) => form[key] !== initial[key] && !(key === "subtype" && form.type !== "service_request"));
   const nextPriority = priorityOf(form.urgency, form.impact);
 
-  async function save() {
+  async function save(reviewed?: boolean) {
     const body: Record<string, unknown> = {};
     const id = (value: string) => value || null;
     if (changed.includes("type") || (changed.includes("subtype") && form.type === "service_request")) {
@@ -436,7 +499,8 @@ function Classification({
     if (form.projectId && (changed.includes("projectId") || changed.includes("cycleId"))) body.cycleId = id(form.cycleId);
     if (form.projectId && (changed.includes("projectId") || changed.includes("taskId"))) body.taskId = id(form.taskId);
     setBusy(true);
-    if (await onSave(body, "분류와 배정을 저장했습니다.")) setEdits({});
+    const done = reviewed === undefined ? "분류와 배정을 저장했습니다." : reviewed ? "접수 검토를 완료했습니다." : "분류 대기로 되돌렸습니다.";
+    if (await onSave(reviewed === false ? {} : body, done, reviewed) && reviewed !== false) setEdits({});
     setBusy(false);
   }
 
@@ -535,7 +599,10 @@ function Classification({
           </>
         ) : null}
         {editable ? (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {reviewable ? <Button size="sm" kind="tertiary" disabled={busy} onClick={() => void save(!ticket.intakeReviewedAt)}>
+              {ticket.intakeReviewedAt ? "분류 대기로 되돌리기" : "저장하고 분류 완료"}
+            </Button> : null}
             <Button size="sm" disabled={busy || changed.length === 0} onClick={() => void save()}>
               저장
             </Button>
@@ -549,6 +616,36 @@ function Classification({
       </Stack>
     </Panel>
   );
+}
+
+function DeliveryEditor({ kind, ticket, onClose, onSave }: {
+  kind: "release" | "task"; ticket: OpsDetail; onClose(): void;
+  onSave(value: string, summary: string, key: string): Promise<boolean>;
+}) {
+  const release = kind === "release";
+  const previous = release && ticket.can.includes("edit_release") ? ticket.releaseUpdate : null;
+  const [value, setValue] = useState(previous?.versionName ?? "");
+  const [summary, setSummary] = useState(previous?.summary ?? "");
+  const [busy, setBusy] = useState(false);
+  const [key, setKey] = useState(newKey);
+  return <Modal open modalHeading={release ? "요청자용 운영 반영 안내" : "하위 작업 등록"}
+    primaryButtonText={release ? "요청자에게 공개" : "작업 등록"} secondaryButtonText="취소"
+    primaryButtonDisabled={busy || !value.trim() || (release && !summary.trim())}
+    onRequestClose={() => { if (!busy) onClose(); }}
+    onRequestSubmit={async () => {
+      if (busy) return;
+      setBusy(true);
+      if (await onSave(value.trim(), summary.trim(), key)) onClose();
+      else setBusy(false);
+    }}>
+    <Stack gap={5}>
+      {release ? <p className="text-sm">포털과 월간 리포트에 표시됩니다. 요청자에게 전달할 내용만 입력하세요.</p> : null}
+      <TextInput id="delivery-title" labelText={release ? "공개 버전" : "작업 제목"} maxLength={release ? 100 : 200}
+        value={value} onChange={(event) => { setValue(event.target.value); setKey(newKey()); }} />
+      {release ? <TextArea id="delivery-summary" labelText="공개 내용" rows={5} maxLength={2000} value={summary}
+        onChange={(event) => setSummary(event.target.value)} /> : null}
+    </Stack>
+  </Modal>;
 }
 
 // ── 시간 ────────────────────────────────────────────────────────

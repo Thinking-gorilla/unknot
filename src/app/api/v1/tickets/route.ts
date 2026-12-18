@@ -28,6 +28,7 @@ export const GET = route({ access: { kind: "session", token: ["tickets:read"] } 
         reopenRequested: query.get("reopenRequested") === "true",
         transfer: query.get("transfer"),
         sla: query.get("sla"),
+        intake: query.get("intake"),
       },
     }),
   ),

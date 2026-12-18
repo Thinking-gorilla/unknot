@@ -1,4 +1,5 @@
 import { csvBody } from "@/lib/csv";
+import type { TicketRelease } from "@/lib/ticket-release";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { TICKET_WORK_PHASE_NAMES, type TicketWorkPhase } from "@/lib/ticket-work";
 import type { App } from "../app";
@@ -16,6 +17,8 @@ type ReportRow = {
   created: boolean; resolved: boolean; recorded: boolean;
   minutes: number; phases: { phase: TicketWorkPhase | null; minutes: number }[];
   ratings: number; rating_sum: number;
+  release: TicketRelease | null;
+  qa_minutes: number | null; deploy_minutes: number | null;
 };
 
 export async function workReport(app: App, actor: Actor, query: URLSearchParams) {
@@ -72,11 +75,42 @@ export async function workReport(app: App, actor: Actor, query: URLSearchParams)
       (created_at >= period.entered_from AND created_at < period.entered_to) AS created,
       resolutions.ticket_id IS NOT NULL AS resolved, time_spent_minutes > 0 AS recorded,
       coalesce(effort.minutes, 0) AS minutes, coalesce(effort.phases, '[]'::jsonb) AS phases,
-      coalesce(feedback.ratings, 0) AS ratings, coalesce(feedback.rating_sum, 0) AS rating_sum
+      coalesce(feedback.ratings, 0) AS ratings, coalesce(feedback.rating_sum, 0) AS rating_sum,
+      CASE WHEN published.ticket_id IS NULL THEN NULL ELSE jsonb_build_object(
+        'versionName', published.version_name, 'summary', published.summary, 'verifiedAt', published.verified_at,
+        'publishedAt', published.published_at, 'rolledBack', exists (
+          SELECT 1 FROM deployment_records WHERE id = any(published.deployment_ids) AND rolled_back_at IS NOT NULL
+        )
+      ) END AS release,
+      ${own ? sql`NULL::int AS qa_minutes, NULL::int AS deploy_minutes` : sql`
+      CASE WHEN qa.recorded_at >= changed.occurred_at THEN round(extract(epoch from (qa.recorded_at - changed.occurred_at)) / 60)::int END AS qa_minutes,
+      CASE WHEN published.verified_at >= release_qa.recorded_at THEN round(extract(epoch from (published.verified_at - release_qa.recorded_at)) / 60)::int END AS deploy_minutes`}
     FROM visible CROSS JOIN period LEFT JOIN effort ON effort.ticket_id = visible.internal_id
     LEFT JOIN resolutions ON resolutions.ticket_id = visible.internal_id LEFT JOIN feedback ON feedback.ticket_id = visible.internal_id
+    LEFT JOIN LATERAL (
+      SELECT release.* FROM ticket_release_updates release
+      WHERE release.ticket_id = visible.internal_id AND release.published_at >= period.entered_from AND release.published_at < period.entered_to
+      ORDER BY release.published_at DESC, release.change_set_version DESC LIMIT 1
+    ) published ON true
+    ${own ? sql`` : sql`
+    LEFT JOIN LATERAL (
+      SELECT q.recorded_at, q.change_set_version FROM qa_results q WHERE q.ticket_id = visible.internal_id AND q.result = 'passed'
+        AND q.recorded_at >= period.entered_from AND q.recorded_at < period.entered_to
+      ORDER BY q.recorded_at DESC, q.id DESC LIMIT 1
+    ) qa ON true
+    LEFT JOIN LATERAL (
+      SELECT event.occurred_at FROM ticket_events event WHERE event.ticket_id = visible.internal_id
+        AND event.kind = 'change_set_changed' AND event.detail->>'version' = qa.change_set_version::text
+      ORDER BY event.id DESC LIMIT 1
+    ) changed ON true
+    LEFT JOIN LATERAL (
+      SELECT q.recorded_at FROM qa_results q WHERE q.ticket_id = visible.internal_id AND q.change_set_version = published.change_set_version
+        AND q.result = 'passed' AND q.recorded_at <= published.verified_at
+      ORDER BY q.recorded_at DESC, q.id DESC LIMIT 1
+    ) release_qa ON true`}
     WHERE (created_at >= period.entered_from AND created_at < period.entered_to) OR effort.ticket_id IS NOT NULL
-      OR resolutions.ticket_id IS NOT NULL OR feedback.ticket_id IS NOT NULL
+      OR resolutions.ticket_id IS NOT NULL OR feedback.ticket_id IS NOT NULL OR published.ticket_id IS NOT NULL
+      ${own ? sql`` : sql`OR qa.recorded_at IS NOT NULL`}
     ORDER BY visible.number DESC
   `);
   const initial = () => ({ created: 0, resolved: 0, recordedResolved: 0, minutes: 0, ratings: 0, ratingSum: 0 });
@@ -101,7 +135,8 @@ export async function workReport(app: App, actor: Actor, query: URLSearchParams)
     count(group.totals, row);
     for (const phase of row.phases) phases.set(phase.phase, (phases.get(phase.phase) ?? 0) + phase.minutes);
     return { id: row.id, number: ticketNumber(row.number), title: row.title, created: row.created, resolved: row.resolved,
-      minutes: row.minutes, department: row.department_name, departmentId: row.department_id, phases: row.phases, recorded: row.recorded };
+      minutes: row.minutes, department: row.department_name, departmentId: row.department_id, phases: row.phases, recorded: row.recorded,
+      release: row.release, ...(!own ? { wait: { qaMinutes: row.qa_minutes, deployMinutes: row.deploy_minutes } } : {}) };
   });
   return {
     month, timezone: organization.timezone, totals, groups: [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, "ko")), items,

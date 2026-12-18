@@ -39,6 +39,7 @@ export const ticketSummary = z.strictObject({
   waitingSince: time.nullable().optional().describe(staffOnly),
   reopenRequested: z.boolean().optional().describe(staffOnly),
   pendingDrafts: z.number().int().optional().describe(staffOnly),
+  intakeReviewedAt: time.nullable().optional().describe(staffOnly),
   createdAt: time,
   updatedAt: time,
 });
@@ -97,6 +98,7 @@ export const ticketDetail = z.strictObject({
     z.strictObject({ kind: z.string(), occurredAt: time, actor: author, detail: z.unknown().optional().describe("담당자에게는 전후 값, 고객에게는 상태 변경의 고객용 상태") }),
   ),
   closeReason: z.enum(["confirmed", "staff_closed", "no_response"]).nullable(),
+  releaseUpdate: z.strictObject({ versionName: z.string(), summary: z.string(), verifiedAt: time, publishedAt: time, rolledBack: z.boolean() }).nullable(),
   releasedVersion: z.string().nullable().describe("해결 때 기록한 고객용 반영 버전"),
   satisfaction: z.strictObject({ rating: z.number().int().min(1).max(5), comment: z.string().nullable() }).nullable().optional(),
   closeReasonText: z.string().nullable().optional().describe("고객 계정에만"),
@@ -114,7 +116,8 @@ export const ticketDetail = z.strictObject({
   assignee: named.nullable().optional().describe(staffOnly),
   project: named.nullable().optional().describe(staffOnly),
   cycle: z.strictObject({ id: uuid, number: z.number().int(), status: z.enum(["open", "completed"]) }).nullable().optional().describe(staffOnly),
-  task: z.strictObject({ id: uuid, title: z.string() }).nullable().optional().describe(staffOnly),
+  task: z.strictObject({ id: uuid, title: z.string(), status: z.string() }).nullable().optional().describe(staffOnly),
+  intakeReviewedAt: time.nullable().optional().describe(staffOnly),
   childTasks: z.array(z.strictObject({ id: uuid, title: z.string(), status: z.string() })).optional().describe(staffOnly),
   estimatedMinutes: z.number().int().positive().nullable().optional().describe(staffOnly),
   times: z
@@ -417,6 +420,7 @@ export const OPERATIONS: Operation[] = [
       { name: "scope", description: "mine(기본): 참여한 티켓, company: 내 고객사 전체(고객사 관리자), all: 조회 범위 전체(담당자·관리자)", schema: z.enum(["mine", "company", "all"]) },
       { name: "status", description: "쉼표로 여러 개", schema: z.string() },
       { name: "channel", description: "쉼표로 여러 개. scope=all 일 때만", schema: z.string() },
+      { name: "intake", description: "scope=all에서 분류 대기(pending) 또는 미응답 요청자 답변(replied)", schema: z.enum(["pending", "replied"]) },
       { name: "query", description: "제목의 일부 또는 번호. 2자 이상", schema: z.string().min(2) },
       { name: "limit", description: "1 ~ 100, 기본 20", schema: z.number().int().min(1).max(100) },
       { name: "cursor", description: "앞 응답의 nextCursor", schema: z.string() },

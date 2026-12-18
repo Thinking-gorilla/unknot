@@ -479,6 +479,7 @@ export const tickets = pgTable(
     cycleId: ref("cycle_id"),
     taskId: ref("task_id"),
     firstAssignedAt: at("first_assigned_at"),
+    intakeReviewedAt: at("intake_reviewed_at"),
     startedAt: at("started_at"),
     firstResponseAt: at("first_response_at"),
     resolvedAt: at("resolved_at"),
@@ -516,6 +517,7 @@ export const tickets = pgTable(
     foreignKey({ columns: [t.projectId, t.taskId], foreignColumns: [tasks.projectId, tasks.id] }),
     index("tickets_assignee_idx").on(t.assigneeUserId).where(sql`assignee_user_id IS NOT NULL AND status NOT IN ('resolved', 'closed')`),
     index("tickets_open_idx").on(t.organizationId, t.createdAt).where(sql`status NOT IN ('resolved', 'closed')`),
+    index("tickets_intake_pending_idx").on(t.organizationId, t.createdAt).where(sql`intake_reviewed_at IS NULL AND status NOT IN ('resolved', 'closed')`),
     index("tickets_waiting_idx").on(t.waitingSince).where(sql`status = 'waiting_for_requester'`),
     index("tickets_created_idx").on(t.organizationId, t.createdAt),
     index("tickets_resolved_idx").on(t.organizationId, t.resolvedAt).where(sql`resolved_at IS NOT NULL`),
@@ -2200,6 +2202,51 @@ export const projectAutomationRuns = pgTable("project_automation_runs", {
   revision: text("revision").notNull(),
   createdAt: now("created_at"),
 }, (t) => [primaryKey({ columns: [t.ticketId, t.event, t.revision] })]);
+
+export const ticketReleaseUpdates = pgTable("ticket_release_updates", {
+  ticketId: ref("ticket_id").notNull().references(() => tickets.id),
+  changeSetVersion: integer("change_set_version").notNull(),
+  versionName: text("version_name").notNull(),
+  summary: text("summary").notNull(),
+  verifiedAt: at("verified_at").notNull(),
+  publishedAt: now("published_at"),
+  publishedBy: ref("published_by").notNull().references(() => users.id),
+  deploymentIds: ref("deployment_ids").array().notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.ticketId, t.changeSetVersion] }),
+  index("ticket_release_updates_published_idx").on(t.ticketId, t.publishedAt.desc()),
+  check("ticket_release_updates_text_ck", sql`char_length(version_name) BETWEEN 1 AND 100 AND char_length(summary) BETWEEN 1 AND 2000`),
+]);
+
+export const opsAutomationRules = pgTable("ops_automation_rules", {
+  id: id(),
+  publicId: publicId(),
+  organizationId: ref("organization_id").notNull().references(() => organizations.id),
+  projectId: ref("project_id").references(() => projects.id),
+  recipientId: ref("recipient_id").notNull().references(() => users.id),
+  name: text("name").notNull(),
+  trigger: text("trigger").$type<"sla_unassigned" | "ready_for_qa">().notNull(),
+  isActive: boolean("is_active").notNull().default(true),
+  version: integer("version").notNull().default(1),
+  createdAt: now("created_at"),
+}, (t) => [
+  index("ops_automation_rules_org_idx").on(t.organizationId),
+  check("ops_automation_rules_trigger_ck", sql`trigger IN ('sla_unassigned', 'ready_for_qa')`),
+  check("ops_automation_rules_name_ck", sql`char_length(name) BETWEEN 1 AND 80`),
+]);
+
+export const opsAutomationRuns = pgTable("ops_automation_runs", {
+  ruleId: ref("rule_id").notNull().references(() => opsAutomationRules.id),
+  ticketId: ref("ticket_id").notNull().references(() => tickets.id),
+  revision: text("revision").notNull(),
+  status: text("status").$type<"sent" | "skipped" | "failed">().notNull(),
+  reason: text("reason"),
+  occurredAt: now("occurred_at"),
+}, (t) => [
+  primaryKey({ columns: [t.ruleId, t.ticketId, t.revision] }),
+  index("ops_automation_runs_rule_time_idx").on(t.ruleId, t.occurredAt.desc()),
+  check("ops_automation_runs_status_ck", sql`status IN ('sent', 'skipped', 'failed')`),
+]);
 
 export const ticketViews = pgTable(
   "ticket_views",

@@ -1,6 +1,8 @@
 "use client";
 
 import { ScrollableRegion } from "@/components/scrollable-region";
+import { OpsAutomationSettings } from "@/components/ops-automation-settings";
+
 import {
   Button, Checkbox, CodeSnippet, InlineNotification, Modal, Select, SelectItem, Stack, Tab, TabList, TabPanel, TabPanels, Table, TableBody, TableCell, TableHead,
   TableHeader, TableRow, Tabs, Tag, TextArea, TextInput, Toggle,
@@ -1375,7 +1377,7 @@ function GitHubTab({ guarded, returned }: { guarded: Guard; returned?: GitHubRet
   );
 }
 
-const TAB_KEYS = ["users", "customers", "request-config", "forms", "mailboxes", "projects", "teams", "rules", "calendars", "sla", "policies", "integrations", "channels", "monitoring", "github", "organization"];
+const TAB_KEYS = ["users", "customers", "request-config", "forms", "mailboxes", "projects", "teams", "rules", "calendars", "sla", "policies", "integrations", "channels", "monitoring", "github", "organization", "automation"];
 
 export function Settings({ tab, githubReturn }: { tab?: string; githubReturn?: GitHubReturn } = {}) {
   const { guarded, dialog } = useReauth();
@@ -1401,6 +1403,7 @@ export function Settings({ tab, githubReturn }: { tab?: string; githubReturn?: G
     <MonitoringTab key="monitoring" customers={active} guarded={guarded} />,
     <GitHubTab key="github" guarded={guarded} returned={githubReturn} />,
     <OrganizationTab key="organization" guarded={guarded} />,
+    <OpsAutomationSettings key="automation" />,
   ];
   return (
     <>
@@ -1422,6 +1425,7 @@ export function Settings({ tab, githubReturn }: { tab?: string; githubReturn?: G
           <Tab>모니터링 소스</Tab>
           <Tab>GitHub</Tab>
           <Tab>조직</Tab>
+          <Tab>자동화</Tab>
         </TabList>
         <TabPanels>
           {panels.map((panel, index) => (

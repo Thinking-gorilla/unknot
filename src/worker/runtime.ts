@@ -36,6 +36,7 @@ import { sweepResolved, sweepWaiting } from "@/server/services/ticket-ops";
 import { processTriage } from "@/server/services/ai-triage";
 import { processInbound } from "@/server/services/inbound-mail";
 import { sweepSla } from "@/server/services/sla";
+import { sweepOpsAutomation } from "@/server/services/ops-automation";
 import { processProjectItem } from "@/server/services/deployments";
 import { processIssueImport, processTaskIssue } from "@/server/services/task-issues";
 import type { TriageModel } from "@/server/integrations/ai";
@@ -43,6 +44,7 @@ import type { Storage } from "@/server/integrations/storage";
 import { cleanupExpired, cleanupUploads, deliverMail, type MailMessage } from "@/server/services/mail";
 
 export const PING_QUEUE = "system.ping";
+const OPS_AUTOMATION_QUEUE = "tickets.ops_automation";
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 
 export type WorkerOptions = {
@@ -155,6 +157,9 @@ export async function startWorker(options: WorkerOptions) {
   await boss.createQueue(SLA_SWEEP_QUEUE);
   await boss.work(SLA_SWEEP_QUEUE, async () => void (await sweepSla(sweepApp)));
   await boss.schedule(SLA_SWEEP_QUEUE, "*/5 * * * *");
+  await boss.createQueue(OPS_AUTOMATION_QUEUE);
+  await boss.work(OPS_AUTOMATION_QUEUE, async () => void (await sweepOpsAutomation(sweepApp)));
+  await boss.schedule(OPS_AUTOMATION_QUEUE, "*/5 * * * *");
 
   // 외부 알림 채널 발송(코드·상태 정의서 20.3). 일시 오류는 던져서 다시 시도한다.
   await boss.createQueue(CHANNEL_QUEUE);
