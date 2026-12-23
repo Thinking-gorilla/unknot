@@ -1,0 +1,54 @@
+type Credentials = { JIRA_URL?: string; JIRA_EMAIL?: string; JIRA_TOKEN?: string };
+type Issue = { key: string; fields: { summary: string } };
+
+export function jiraClient({ JIRA_URL, JIRA_EMAIL, JIRA_TOKEN }: Credentials | NodeJS.ProcessEnv) {
+  if (!JIRA_URL || !JIRA_EMAIL || !JIRA_TOKEN) throw Error("JIRA_URL, JIRA_EMAIL, JIRA_TOKEN이 필요합니다.");
+  const site = new URL(JIRA_URL);
+  if (site.protocol !== "https:" || site.username || site.password || site.pathname !== "/" || site.search || site.hash) {
+    throw Error("JIRA_URL에 Jira 사이트의 HTTPS 주소를 입력하세요.");
+  }
+  const auth = Buffer.from(JIRA_EMAIL + ":" + JIRA_TOKEN).toString("base64");
+  async function request<T>(path: string, data?: unknown): Promise<T> {
+    const response = await fetch(site.origin + "/rest/api/3/" + path, {
+      method: data ? "POST" : "GET", redirect: "error", signal: AbortSignal.timeout(15000),
+      headers: { authorization: "Basic " + auth, "Content-Type": "application/json" },
+      body: data ? JSON.stringify(data) : undefined,
+    });
+    if (!response.ok) throw Error("Jira 요청 실패 HTTP " + response.status);
+    return await response.json() as T;
+  }
+  const source = (issue: Issue) => ({ url: site.origin + "/browse/" + issue.key, title: issue.fields.summary.slice(0, 500) });
+  function keyOf(url: string) {
+    const key = url.match(/\/browse\/([A-Z][A-Z0-9_]*-[1-9]\d*)$/)?.[1];
+    if (!key || url !== site.origin + "/browse/" + key) throw Error("등록한 Jira 사이트의 이슈 주소가 필요합니다.");
+    return key;
+  }
+  return {
+    keyOf,
+    async search(jql: string, limit = Infinity) {
+      const results = [];
+      let cursor: string | undefined;
+      do {
+        const query = new URLSearchParams({ jql, fields: "summary", maxResults: "100" });
+        if (cursor) query.set("nextPageToken", cursor);
+        const page = await request<{ issues: Issue[]; nextPageToken?: string }>("search/jql?" + query);
+        results.push(...page.issues.map(source));
+        cursor = page.nextPageToken;
+      } while (cursor && results.length < limit);
+      return results.slice(0, limit);
+    },
+    async get(url: string) {
+      return source(await request<Issue>("issue/" + keyOf(url) + "?fields=summary"));
+    },
+    async post(url: string, note: string, minutes?: number, createdAt?: string) {
+      const content = { type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text: note }] }] };
+      const path = "issue/" + keyOf(url);
+      const response = minutes
+        ? await request<{ id: string }>(path + "/worklog?adjustEstimate=leave", {
+            timeSpentSeconds: minutes * 60, started: createdAt?.replace("Z", "+0000"), comment: content,
+          })
+        : await request<{ id: string }>(path + "/comment", { body: content });
+      return response.id;
+    },
+  };
+}

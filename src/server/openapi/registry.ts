@@ -2,6 +2,7 @@ import { z } from "zod";
 import { TICKET_WORK_PHASES } from "@/lib/ticket-work";
 import type { TokenScope } from "../db/schema";
 import { uuid } from "../http/input";
+import { workInput, reviewSnapshot, sourceInput } from "@/lib/task-work";
 import { taskInput, taskPatch } from "../services/projects";
 import { draftInput, messageInput, timeEntryInput, transitionInput, updateTicketInput } from "../services/ticket-ops";
 import { CHANNELS, CONTENT_TYPES, MAX_FILE_BYTES, portalTicketInput, TICKET_STATUSES, TICKET_TYPES, uploadInput } from "../services/tickets";
@@ -331,6 +332,11 @@ const task = z.strictObject({
   updatedAt: time,
 });
 const taskDetail = task.extend({
+  work: z.object({
+    sources: z.array(sourceInput), viewer: uuid, repositories: z.array(z.string()), missing: z.array(z.string()),
+    events: z.array(z.object({ id: uuid, author: z.string(), createdAt: time, action: workInput,
+      review: reviewSnapshot.optional(), recipient: z.string().optional() })),
+  }),
   tickets: z.array(z.strictObject({ id: uuid, number: z.string(), title: z.string(), status: z.enum(TICKET_STATUSES) })).describe("조회 범위 안의 연결된 티켓"),
 });
 

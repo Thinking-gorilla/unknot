@@ -66,6 +66,8 @@ function PasswordCard() {
 const SCOPES = [
   { value: "tickets:read", label: "티켓 읽기" },
   { value: "tickets:write", label: "티켓 접수" },
+  { value: "projects:read", label: "프로젝트 읽기" },
+  { value: "projects:write", label: "프로젝트 쓰기" },
 ];
 
 function TokensCard() {
@@ -73,6 +75,7 @@ function TokensCard() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<string[]>(["tickets:read"]);
+  const [allowMcp, setAllowMcp] = useState(true);
   const [days, setDays] = useState("90");
   const [password, setPassword] = useState("");
   const [created, setCreated] = useState<string | null>(null);
@@ -86,7 +89,7 @@ function TokensCard() {
     setError("");
     try {
       const expiresAt = new Date(Date.now() + Math.min(365, Math.max(1, Number(days) || 90)) * 24 * 3600_000).toISOString();
-      const reply = await api<{ token: string }>("POST", "/auth/api-tokens", { body: { name, scopes, expiresAt, currentPassword: password } });
+      const reply = await api<{ token: string }>("POST", "/auth/api-tokens", { body: { name, scopes, expiresAt, allowMcp, currentPassword: password } });
       setCreated(reply.token);
       setOpen(false);
       setName("");
@@ -187,6 +190,8 @@ function TokensCard() {
               />
             ))}
           </fieldset>
+          <Checkbox id="allow-mcp" labelText="MCP 사용 허용" checked={allowMcp} onChange={(_, { checked }) => setAllowMcp(checked)} />
+          <p className="text-sm">로컬 에이전트는 프로젝트 읽기·쓰기와 MCP 사용 허용이 필요합니다.</p>
           <TextInput id="token-days" labelText="유효 기간(일)" helperText="1 ~ 365일" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
           <PasswordInput id="token-password" labelText="현재 비밀번호" helperText="토큰을 만들 때마다 다시 확인합니다." autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </Stack>

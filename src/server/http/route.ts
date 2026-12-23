@@ -86,7 +86,11 @@ export function route<A extends Access, S extends z.ZodType | undefined = undefi
   options: { access: A; body?: S; app?: () => App },
   handler: (ctx: Context<S extends z.ZodType ? z.infer<S> : undefined, A>) => Promise<Result>,
 ) {
-  const handle = async (req: Request, segment?: { params: Promise<Record<string, string>> }) => {
+  type Segment = { params: Promise<Record<string, string>> };
+  // 직접 호출할 때는 경로 변수가 없을 수 있다. Next의 라우트 검사에는 두 인수 서명을 제공한다.
+  function handle(req: Request, segment?: Segment): Promise<Response>;
+  function handle(req: Request, segment: Segment): Promise<Response>;
+  async function handle(req: Request, segment?: Segment) {
     const requestId = `req_${randomBytes(6).toString("hex")}`;
     const respond = (result: Result) => {
       if (result instanceof Response) {
@@ -132,7 +136,7 @@ export function route<A extends Access, S extends z.ZodType | undefined = undefi
       console.error(`[api] ${requestId}`, error);
       return respond(json(errorBody(new ApiError("INTERNAL_ERROR"), requestId), 500));
     }
-  };
+  }
   // 외부용 문서의 일치 확인이 읽는다: 어느 경로가 토큰을 허용하는지는 여기 선언이 기준이다.
   return Object.assign(handle, { access: options.access as Access });
 }

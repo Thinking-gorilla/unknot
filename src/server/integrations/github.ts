@@ -32,6 +32,8 @@ export type GitHubReleasePull = {
 };
 
 export type GitHub = {
+  taskCode?(installationId: number, fullName: string, paths: string[]): Promise<{ sha: string; files: string[] }>;
+  taskReview?(installationId: number, fullName: string, number: number): Promise<import("@/lib/task-work").ReviewSnapshot>;
   installUrl(state: string): string;
   /** 설치 복귀의 code 로 사용자 인증을 하고, 그 사용자가 이 설치에 접근할 수 있는지 확인한다. */
   verifyInstallation(code: string, installationId: number): Promise<{ accountLogin: string; accountType: "Organization" | "User" } | null>;
@@ -40,7 +42,7 @@ export type GitHub = {
   /** 이 앱이 만든 이슈 가운데 본문에 식별표가 있는 것. */
   findIssuesByMarker(installationId: number, fullName: string, marker: string): Promise<GitHubIssue[]>;
   getIssue(installationId: number, fullName: string, number: number): Promise<GitHubIssue | null>;
-  comment(installationId: number, fullName: string, number: number, body: string): Promise<void>;
+  comment(installationId: number, fullName: string, number: number, body: string): Promise<string | void>;
   /** GitHub가 이 이슈를 닫는다고 확인한 PR(연결된 PR). */
   linkedPullRequests(installationId: number, fullName: string, issueNumber: number): Promise<GitHubPull[]>;
   /** 이 PR이 닫는 이슈 번호(같은 저장소). */
@@ -264,7 +266,59 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
       }
     },
     async comment(installationId, fullName, number, body) {
-      await request(`/repos/${fullName}/issues/${number}/comments`, { method: "POST", auth: await as(installationId), body: JSON.stringify({ body }) });
+      const result = await request(`/repos/${fullName}/issues/${number}/comments`, { method: "POST", auth: await as(installationId), body: JSON.stringify({ body }) }) as { id: number };
+      return String(result.id);
+    },
+    async taskCode(installationId, fullName, paths) {
+      const ref = await releaseQuery<{ defaultBranchRef: { target: { oid: string } } }>(installationId, fullName,
+        "query($owner:String!, $name:String!) { repository(owner:$owner,name:$name) { defaultBranchRef { target { oid } } } }", {});
+      const sha = ref.defaultBranchRef.target.oid;
+      const files = await Promise.all(paths.map(async (path) => {
+        const { object } = await releaseQuery<{ object: { text: string | null; isTruncated: boolean } }>(installationId, fullName,
+          "query($owner:String!, $name:String!, $expression:String!) { repository(owner:$owner,name:$name) { object(expression:$expression) { ... on Blob { text isTruncated } } } }",
+          { expression: sha + ":" + path });
+        if (!object?.text || object.isTruncated || object.text.length > 50000) throw new GitHubError("rejected", "파일 크기 또는 형식 오류");
+        return object.text;
+      }));
+      return { sha, files };
+    },
+    async taskReview(installationId, fullName, number) {
+      type Review = { author: { login: string } | null; state: string; body: string; commit: { oid: string } | null };
+      type Pull = {
+        headRefOid: string; baseRefOid: string; merged: boolean; closed: boolean; reviewDecision: string | null;
+        latestOpinionatedReviews: { nodes: Review[]; pageInfo: { hasNextPage: boolean } };
+        reviews: { nodes: (Review & { comments: { nodes: { path: string; line: number | null; body: string }[] } })[] };
+        commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
+      };
+      const query = `query($owner:String!, $name:String!, $number:Int!) {
+        repository(owner:$owner, name:$name) {
+          pullRequest(number:$number) {
+            headRefOid baseRefOid merged closed reviewDecision
+            latestOpinionatedReviews(first:100) {
+              nodes { state author { login } commit { oid } }
+              pageInfo { hasNextPage }
+            }
+            reviews(last:30) { nodes { author { login } state body comments(first:10) { nodes { path line body } } } }
+            commits(last:1) { nodes { commit { statusCheckRollup { state } } } }
+          }
+        }
+      }`;
+      const { pullRequest: pull } = await releaseQuery<{ pullRequest: Pull }>(installationId, fullName, query, { number });
+      if (!pull) throw new GitHubError("unknown", "PR을 찾을 수 없습니다.");
+      const latest = pull.latestOpinionatedReviews;
+      const approved = latest.nodes.some((r) => r.state === "APPROVED" && r.commit?.oid === pull.headRefOid)
+        && !latest.nodes.some((r) => r.state === "CHANGES_REQUESTED") && !latest.pageInfo.hasNextPage
+        && (!pull.reviewDecision || pull.reviewDecision === "APPROVED");
+      const checks = pull.commits.nodes[0]?.commit.statusCheckRollup;
+      return {
+        sha: pull.headRefOid, base: pull.baseRefOid, merged: pull.merged, closed: pull.closed, approved,
+        checksOk: !checks || checks.state === "SUCCESS",
+        reviews: pull.reviews.nodes.map((r) => ({
+          author: r.author?.login ?? "—", state: r.state,
+          body: [r.body, ...r.comments.nodes.map((c) => c.path + (c.line ? ":" + c.line : "") + " " + c.body)]
+            .filter(Boolean).join("\n").slice(0, 3000),
+        })),
+      };
     },
     async linkedPullRequests(installationId, fullName, issueNumber) {
       const [owner, name] = fullName.split("/");

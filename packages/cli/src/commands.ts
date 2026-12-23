@@ -1,3 +1,4 @@
+import { runWork } from "./work.js";
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
@@ -38,12 +39,30 @@ const HELP = `unknot — unknot 연동 API 명령
   unknot tasks create --project ID --title 제목 [--assignee ID] [--due YYYY-MM-DD] [--cycle ID]
   unknot tasks update <작업ID> [--status S] [--progress N] [--title] [--assignee ID|none] [--due]
 
+  unknot work search [--query JQL]
+  unknot work collect --project ID --source URL [--source URL ...] [--title 제목]
+  unknot work show|analyze|edit ID
+  unknot work prepare ID --output 폴더
+  unknot work commit ID --note 설명 -- 파일 ...
+  unknot work verify ID -- 명령 인수 ...
+  unknot work publish ID --base 브랜치 [--confirm]
+  unknot work review ID --pr 번호
+  unknot work qa ID --plan 시나리오.json [--output 폴더]
+  unknot work post ID --source URL --entry 기록ID [--confirm]
+  unknot work reconcile ID 외부기록ID|not-sent --source URL --entry 기록ID --confirm
+
 공통: --json (API 응답을 그대로), --idempotency-key KEY (등록 명령. 네트워크 오류로 다시 보낼 때 같은 키를 쓴다.
       첨부가 있는 접수는 첨부를 새로 올리므로 같은 키로 다시 보내면 409 다. 그때는 "tickets list"로 접수 여부를 먼저 확인한다)
 환경 변수: UNKNOT_SERVER, UNKNOT_TOKEN
 종료 코드: 0 성공, 1 요청 오류, 2 인증 실패, 3 요청 한도, 4 네트워크·서버 오류`;
 
 const OPTIONS = {
+  source: { type: "string", multiple: true },
+  confirm: { type: "boolean" },
+  entry: { type: "string" },
+  base: { type: "string" },
+  pr: { type: "string" },
+  plan: { type: "string" },
   server: { type: "string" },
   json: { type: "boolean" },
   status: { type: "string" },
@@ -122,6 +141,10 @@ export async function run(argv: string[], io: Io): Promise<number> {
     const token = loadToken(server);
     if (!token) throw new CliError("로그인하지 않았습니다. `unknot login`을 실행하세요.", EXIT.auth);
     const api = createApi({ server, token, fetch: io.fetch });
+    if (group === "work") {
+      await runWork(api, action, rest, o, io.out);
+      return EXIT.ok;
+    }
     const key = () => o["idempotency-key"] ?? `cli-${randomUUID()}`;
 
     switch (`${group} ${action ?? ""}`.trim()) {

@@ -3012,3 +3012,49 @@ export const directMessages = pgTable("direct_messages", {
   }),
   check("direct_messages_body_ck", sql`char_length(body) BETWEEN 1 AND 4000`),
 ]);
+
+export const taskSources = pgTable("task_sources", {
+  projectId: ref("project_id").notNull(),
+  taskId: ref("task_id").notNull(),
+  url: text("url").notNull(),
+  title: text("title").notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.projectId, t.url] }),
+  foreignKey({ columns: [t.projectId, t.taskId], foreignColumns: [tasks.projectId, tasks.id] }),
+  index("task_sources_task_idx").on(t.taskId),
+]);
+
+export const taskWorkEvents = pgTable("task_work_events", {
+  id: id(),
+  publicId: publicId(),
+  taskId: ref("task_id").notNull().references(() => tasks.id),
+  actorId: ref("actor_id").notNull().references(() => users.id),
+  detail: jsonb("detail").$type<Pick<import("@/lib/task-work").WorkRecord, "action" | "review" | "recipient">>().notNull(),
+  createdAt: now("created_at"),
+}, (t) => [index("task_work_events_task_idx").on(t.taskId, t.id)]);
+
+export const localAgents = pgTable("local_agents", {
+  id: id(),
+  publicId: publicId(),
+  userId: ref("user_id").notNull().references(() => users.id),
+  tokenId: ref("token_id").notNull().references(() => apiTokens.id),
+  info: jsonb("info").$type<import("@/lib/agent").Identity>().notNull(),
+  seenAt: now("seen_at"),
+}, (t) => [index("local_agents_user_idx").on(t.userId, t.seenAt)]);
+
+export const agentJobs = pgTable("agent_jobs", {
+  id: id(),
+  publicId: publicId(),
+  agentId: ref("agent_id").notNull().references(() => localAgents.id),
+  taskId: ref("task_id").notNull().references(() => tasks.id),
+  version: integer("version").notNull(),
+  spec: jsonb("spec").$type<import("@/lib/agent").Spec>().notNull(),
+  state: text("state").$type<import("@/lib/agent").Job["state"]>().notNull(),
+  report: jsonb("report").$type<import("@/lib/agent").Report>(),
+  createdAt: now("created_at"),
+  updatedAt: now("updated_at"),
+}, (t) => [
+  index("agent_jobs_task_idx").on(t.taskId, t.id),
+  index("agent_jobs_agent_idx").on(t.agentId, t.state),
+  uniqueIndex("agent_jobs_busy").on(t.agentId).where(sql`state IN ('queued','running','stopping')`),
+]);

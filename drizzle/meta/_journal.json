@@ -8,6 +8,20 @@
       "when": 1797581114427,
       "tag": "0000_initial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798005876636,
+      "tag": "0001_task_work",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798068082931,
+      "tag": "0002_local_agent",
+      "breakpoints": true
     }
   ]
 }

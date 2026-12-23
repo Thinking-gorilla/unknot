@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { completionGaps } from "@/lib/task-work";
+import { workHistory } from "./task-work";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { App } from "../app";
@@ -11,6 +13,7 @@ import {
   projectRepositories,
   projects,
   taskIssueLinks,
+  taskSources,
   tasks,
   users,
   type TaskIssueStatus,
@@ -114,7 +117,7 @@ export async function assertTaskEditable(db: Db, task: Task, change: { title?: s
   const link = await activeLink(db, task.id);
   if (!link || link.status !== "linked") return;
   if (change.title !== undefined && change.title !== task.title) throw invalid("title", "NOT_ALLOWED");
-  if (change.status === "done" && task.status !== "done") throw invalid("status", "NOT_ALLOWED");
+  if (change.status === "done" && task.status !== "done" && link.issueState !== "closed") throw invalid("status", "NOT_ALLOWED");
 }
 
 // ── 만들기 ─────────────────────────────────────────────────────
@@ -184,9 +187,14 @@ async function assigneeOf(db: Db, organizationId: number, issue: GitHubIssue) {
 async function applyIssue(app: App, tx: Db, link: Link, issue: GitHubIssue) {
   const [task] = await tx.select().from(tasks).where(eq(tasks.id, link.taskId)).for("update");
   const who = await assigneeOf(tx, link.organizationId, issue);
-  const set: Partial<Task> = { title: (issue.title || task.title).slice(0, 200), assigneeUserId: who.userId };
-  if (issue.state === "closed") Object.assign(set, { status: "done", progress: 100 });
-  else if (task.status === "done") Object.assign(set, { status: "in_progress", progress: Math.min(task.progress, 99) });
+  const events = await workHistory(tx, task.id);
+  const set: Partial<Task> = { title: (issue.title || task.title).slice(0, 200) };
+  const full = new Set(events.flatMap(({ id, action }) => action.kind === "handoff" && !action.repo ? [id] : []));
+  const transferred = events.some(({ action }) => action.kind === "decision" && action.accepted && full.has(action.request));
+  if (!transferred || who.login !== link.assigneeLogin) set.assigneeUserId = who.userId;
+  if (issue.state === "closed" && !completionGaps(events).length) {
+    Object.assign(set, { status: "done", progress: 100 });
+  } else if (task.status === "done") Object.assign(set, { status: "in_progress", progress: Math.min(task.progress, 99) });
   const changed = (Object.keys(set) as (keyof Task)[]).some((k) => set[k] !== task[k]);
   if (changed) await tx.update(tasks).set({ ...set, version: task.version + 1, updatedAt: app.now() }).where(eq(tasks.id, task.id));
   await tx
@@ -254,6 +262,9 @@ async function importIssue(app: App, project: Project, scope: Scope, repositoryI
       .from(taskIssueLinks)
       .where(and(eq(taskIssueLinks.repositoryId, repositoryId), eq(taskIssueLinks.issueNumber, issue.number), ne(taskIssueLinks.status, "not_created")));
     if (taken) return false;
+    const [collected] = await tx.select().from(taskSources)
+      .where(and(eq(taskSources.projectId, project.id), eq(taskSources.url, issue.url.toLowerCase())));
+    if (collected) return false;
     const who = await assigneeOf(tx, project.organizationId, issue);
     const [task] = await tx
       .insert(tasks)

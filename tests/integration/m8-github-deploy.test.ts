@@ -362,6 +362,20 @@ describe("AC-24 작업과 GitHub 이슈", () => {
     expect((await agent.call(getTaskIssue, "GET", "/x", { params: { taskId } })).body.assignee).toEqual({ login: "ghost", user: null });
   });
 
+  it("개발 중에는 GitHub가 이슈를 닫아도 검증과 리뷰, QA를 건너뛰지 않는다", async () => {
+    const params = { taskId };
+    const task = (await agent.call(getTask, "GET", "/x", { params })).body;
+    const work = { kind: "change", sha: "a".repeat(40), repo: REPO, note: "결제 모듈 개선" };
+    expect((await agent.call(patchTask, "PATCH", "/x", { params, body: { expectedVersion: task.version, work } })).status).toBe(200);
+    const issue = gh.issues(REPO).find((i) => i.number === task.github.issueNumber)!;
+    issue.state = "closed";
+    await hook("issues", { action: "closed", issue: { number: issue.number } });
+    const current = (await agent.call(getTask, "GET", "/x", { params })).body;
+    expect(current.github.issueState).toBe("closed");
+    expect(current.status).toBe("in_progress");
+    expect(current.work.missing.join()).toContain("코드 검증");
+  });
+
   it("라벨 범위 가져오기는 범위 안 이슈만 할 일 작업으로 한 번 만들고, PR·범위 밖·이관 이슈는 빼다", async () => {
     const inScope = gh.addIssue(REPO, "범위 안 이슈");
     inScope.labels = ["unknot"];

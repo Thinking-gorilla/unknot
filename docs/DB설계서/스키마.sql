@@ -2476,3 +2476,69 @@ CREATE INDEX "ops_automation_runs_rule_time_idx" ON "ops_automation_runs" USING 
 CREATE INDEX "ticket_release_updates_published_idx" ON "ticket_release_updates" USING btree ("ticket_id","published_at" DESC NULLS LAST);
 
 CREATE INDEX "tickets_intake_pending_idx" ON "tickets" USING btree ("organization_id","created_at") WHERE intake_reviewed_at IS NULL AND status NOT IN ('resolved', 'closed');
+
+CREATE TABLE "task_sources" (
+	"project_id" bigint NOT NULL,
+	"task_id" bigint NOT NULL,
+	"url" text NOT NULL,
+	"title" text NOT NULL,
+	CONSTRAINT "task_sources_project_id_url_pk" PRIMARY KEY("project_id","url")
+);
+
+CREATE TABLE "task_work_events" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "task_work_events_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"public_id" uuid DEFAULT gen_random_uuid() NOT NULL,
+	"task_id" bigint NOT NULL,
+	"actor_id" bigint NOT NULL,
+	"detail" jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "task_work_events_public_id_unique" UNIQUE("public_id")
+);
+
+ALTER TABLE "task_sources" ADD CONSTRAINT "task_sources_project_id_task_id_tasks_project_id_id_fk" FOREIGN KEY ("project_id","task_id") REFERENCES "public"."tasks"("project_id","id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "task_work_events" ADD CONSTRAINT "task_work_events_task_id_tasks_id_fk" FOREIGN KEY ("task_id") REFERENCES "public"."tasks"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "task_work_events" ADD CONSTRAINT "task_work_events_actor_id_users_id_fk" FOREIGN KEY ("actor_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
+CREATE INDEX "task_sources_task_idx" ON "task_sources" USING btree ("task_id");
+CREATE INDEX "task_work_events_task_idx" ON "task_work_events" USING btree ("task_id","id");
+
+CREATE TABLE "customer_projects" (
+	"organization_id" bigint NOT NULL,
+	"customer_id" bigint NOT NULL,
+	"project_id" bigint NOT NULL,
+	CONSTRAINT "customer_projects_customer_id_project_id_pk" PRIMARY KEY("customer_id","project_id")
+);
+ALTER TABLE "customer_projects" ADD CONSTRAINT "customer_projects_organization_id_customer_id_customers_organization_id_id_fk" FOREIGN KEY ("organization_id","customer_id") REFERENCES "public"."customers"("organization_id","id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "customer_projects" ADD CONSTRAINT "customer_projects_organization_id_project_id_projects_organization_id_id_fk" FOREIGN KEY ("organization_id","project_id") REFERENCES "public"."projects"("organization_id","id") ON DELETE no action ON UPDATE no action;
+
+CREATE TABLE "agent_jobs" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "agent_jobs_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"public_id" uuid DEFAULT gen_random_uuid() NOT NULL,
+	"agent_id" bigint NOT NULL,
+	"task_id" bigint NOT NULL,
+	"version" integer NOT NULL,
+	"spec" jsonb NOT NULL,
+	"state" text NOT NULL,
+	"report" jsonb,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "agent_jobs_public_id_unique" UNIQUE("public_id")
+);
+
+CREATE TABLE "local_agents" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "local_agents_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"public_id" uuid DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" bigint NOT NULL,
+	"token_id" bigint NOT NULL,
+	"info" jsonb NOT NULL,
+	"seen_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "local_agents_public_id_unique" UNIQUE("public_id")
+);
+
+ALTER TABLE "agent_jobs" ADD CONSTRAINT "agent_jobs_agent_id_local_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."local_agents"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "agent_jobs" ADD CONSTRAINT "agent_jobs_task_id_tasks_id_fk" FOREIGN KEY ("task_id") REFERENCES "public"."tasks"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "local_agents" ADD CONSTRAINT "local_agents_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "local_agents" ADD CONSTRAINT "local_agents_token_id_api_tokens_id_fk" FOREIGN KEY ("token_id") REFERENCES "public"."api_tokens"("id") ON DELETE no action ON UPDATE no action;
+CREATE INDEX "agent_jobs_task_idx" ON "agent_jobs" USING btree ("task_id","id");
+CREATE INDEX "agent_jobs_agent_idx" ON "agent_jobs" USING btree ("agent_id","state");
+CREATE UNIQUE INDEX "agent_jobs_busy" ON "agent_jobs" USING btree ("agent_id") WHERE state IN ('queued','running','stopping');
+CREATE INDEX "local_agents_user_idx" ON "local_agents" USING btree ("user_id","seen_at");

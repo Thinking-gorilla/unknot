@@ -33,6 +33,8 @@ import { activeLinks, codeTicketsOf, labelsOf, projectRepositoryView } from "./d
 import { clearOwners, findProject, linkViews } from "./project-repositories";
 import { enqueueProjectItem, recordView } from "./deployments";
 import { afterCursor, cursorTime, pageOf } from "./paging";
+import { completionGaps, sourceInput, workInput } from "@/lib/task-work";
+import { addSource, recordWork, taskWork, workHistory } from "./task-work";
 import { assertTaskEditable, taskIssueSummary } from "./task-issues";
 
 type Project = typeof projects.$inferSelect;
@@ -76,8 +78,8 @@ const taskShape = {
   parentTicketId: uuid.nullable().optional(),
   predecessorId: uuid.nullable().optional(),
 };
-export const taskInput = z.strictObject(taskShape);
-export const taskPatch = z.strictObject({ expectedVersion: z.number().int().min(1), ...taskShape, title: text(200).optional() });
+export const taskInput = z.strictObject({ ...taskShape, sources: z.array(sourceInput).max(50).optional() });
+export const taskPatch = z.strictObject({ expectedVersion: z.number().int().min(1), ...taskShape, title: text(200).optional(), work: workInput.optional() });
 export const reasonInput = z.strictObject({ reason: text(500) });
 export const confirmationInput = z.strictObject({ stage: z.enum(["qa", "release", "notice"]), reason: text(500) });
 
@@ -542,6 +544,7 @@ export async function createTask(app: App, actor: Actor, projectPublicId: string
       .insert(tasks)
       .values({ projectId: project.id, title: input.title, createdBy: actor.userId, ...fields })
       .returning();
+    for (const source of input.sources ?? []) await addSource(tx, task, source);
     if (key) await tx.insert(requestKeys).values({ userId: actor.userId, idempotencyKey: key, requestHash: hash, taskId: task.id });
     await audit(tx, { actor, requestId }, { action: "task.created", targetType: "task", targetId: task.publicId, after: { title: task.title, project: project.publicId } });
     if (task.assigneeUserId) {
@@ -553,7 +556,7 @@ export async function createTask(app: App, actor: Actor, projectPublicId: string
   return { created: taskId.created, task: await taskView(app.db, actor, task) };
 }
 
-async function findTask(db: Db, actor: Actor, publicId: string, lock = false) {
+export async function findTask(db: Db, actor: Actor, publicId: string, lock = false) {
   assertStaff(actor);
   const select = db
     .select({ task: tasks, project: projects })
@@ -573,7 +576,7 @@ export async function getTask(app: App, actor: Actor, publicId: string) {
     .where(and(or(eq(tickets.taskId, task.id), task.parentTicketId ? eq(tickets.id, task.parentTicketId) : undefined), await ticketScope(app.db, actor)))
     .orderBy(desc(tickets.id))
     .limit(100);
-  return { ...(await taskView(app.db, actor, task)), tickets: linked.map((t) => ({ ...t, number: ticketNumber(t.number) })) };
+  return { ...(await taskView(app.db, actor, task)), work: await taskWork(app.db, actor, task), tickets: linked.map((t) => ({ ...t, number: ticketNumber(t.number) })) };
 }
 
 export async function updateTask(app: App, actor: Actor, publicId: string, input: z.infer<typeof taskPatch>, requestId: string) {
@@ -585,15 +588,22 @@ export async function updateTask(app: App, actor: Actor, publicId: string, input
     const { task, project } = await findTask(tx, actor, publicId, true);
     await assertWriter(tx, actor, project.id);
     if (task.version !== input.expectedVersion) throw fail("VERSION_CONFLICT");
-    const { expectedVersion, ...change } = input;
+    const { expectedVersion, work, ...change } = input;
+    if (work && Object.keys(change).length) throw fail("INVALID_REQUEST");
+    if (change.status === "done") {
+      const missing = completionGaps(await workHistory(tx, task.id));
+      if (missing.length) throw fail("TASK_NOT_READY", { missing });
+    }
     void expectedVersion;
     await assertTaskEditable(tx, task, change);
-    const fields = await resolveTaskFields(tx, actor, project, change, task);
+    const fields = work
+      ? await recordWork(app, tx, actor, task, project.publicId, work)
+      : await resolveTaskFields(tx, actor, project, change, task);
     await tx
       .update(tasks)
       .set({ ...fields, version: task.version + 1, updatedAt: app.now() })
       .where(eq(tasks.id, task.id));
-    await audit(tx, { actor, requestId }, { action: "task.updated", targetType: "task", targetId: task.publicId, after: change });
+    await audit(tx, { actor, requestId }, { action: "task.updated", targetType: "task", targetId: task.publicId, after: work ? { work: work.kind } : change });
     if (fields.assigneeUserId && fields.assigneeUserId !== task.assigneeUserId) {
       await notify(app, tx, { kind: "task_assigned", organizationId: actor.organizationId, userIds: [fields.assigneeUserId], actorUserId: actor.userId, taskId: task.id, detail: { title: fields.title ?? task.title, projectId: project.publicId, taskId: task.publicId } });
     }

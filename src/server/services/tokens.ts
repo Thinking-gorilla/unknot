@@ -9,8 +9,7 @@ import { audit } from "./audit";
 import { afterCursor, cursorTime, iso, pageOf } from "./paging";
 import { findUser, listUsers, userView } from "./users";
 
-// M1에 발급하는 범위. notes:write, projects:* 는 그 기능과 함께 M2에서 연다.
-export const ISSUABLE_SCOPES: TokenScope[] = ["tickets:read", "tickets:write"];
+export const ISSUABLE_SCOPES: TokenScope[] = ["tickets:read", "tickets:write", "projects:read", "projects:write"];
 export const MAX_ACTIVE_TOKENS = 10;
 const YEAR_MS = 366 * 24 * 3600_000;
 
@@ -38,7 +37,7 @@ async function issue(app: App, actor: Actor, owner: typeof users.$inferSelect, i
   const now = app.now();
   const scopes = [...new Set(input.scopes)];
   if (scopes.length === 0) throw invalid("scopes", "REQUIRED");
-  if (scopes.some((scope) => !ISSUABLE_SCOPES.includes(scope))) throw invalid("scopes", "NOT_ALLOWED");
+  if (scopes.some((scope) => !ISSUABLE_SCOPES.includes(scope) || (scope.startsWith("projects:") && !isStaff(owner.role)))) throw invalid("scopes", "NOT_ALLOWED");
   const expiresAt = new Date(input.expiresAt);
   if (Number.isNaN(expiresAt.getTime())) throw invalid("expiresAt", "INVALID_FORMAT");
   if (expiresAt <= now || expiresAt.getTime() - now.getTime() > YEAR_MS) throw invalid("expiresAt", "NOT_ALLOWED");

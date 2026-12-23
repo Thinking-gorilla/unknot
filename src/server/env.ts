@@ -26,6 +26,10 @@ const schema = z.object({
   MAIL_INBOUND_DOMAIN: optional(z.string().min(3)),
   TURNSTILE_SITE_KEY: optional(z.string().min(1)),
   TURNSTILE_SECRET_KEY: optional(z.string().min(1)),
+  JIRA_URL: optional(z.string().url()),
+  JIRA_EMAIL: optional(z.string().email()),
+  JIRA_TOKEN: optional(z.string().min(1)),
+  MCP_JIRA_PROJECTS: optional(z.string().min(1)),
   // GitHub App(API 명세 14.1). 하나라도 없으면 GitHub 기능을 끈다.
   GITHUB_APP_ID: optional(z.string().min(1)),
   GITHUB_APP_SLUG: optional(z.string().min(1)),

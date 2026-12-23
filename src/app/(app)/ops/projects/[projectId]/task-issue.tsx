@@ -352,7 +352,7 @@ function CreateIssueModal({ taskId, repositories, onClose, onDone }: { taskId: s
         {preview ? (
           <>
             <p className="text-sm">
-              <span className="font-mono">{preview.repository.fullName}</span>에 이슈를 만듭니다. 만든 뒤에는 작업의 제목과 완료가 GitHub 이슈를 따릅니다(이슈를 닫으면 작업이 완료됩니다).
+              <span className="font-mono">{preview.repository.fullName}</span>에 이슈를 만듭니다. 제목은 GitHub 이슈를 따릅니다. 이슈를 닫고 개발 검증 조건을 채우면 작업을 완료할 수 있습니다.
             </p>
             <TextInput id="issue-title" labelText="제목" maxLength={256} value={title} onChange={(e) => setTitle(e.target.value)} />
             <TextArea id="issue-body" labelText="본문" helperText="unknot이 중복을 막는 식별표를 본문 끝에 덧붙입니다." rows={8} maxCount={19000} enableCounter value={body} onChange={(e) => setBody(e.target.value)} />

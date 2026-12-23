@@ -28,6 +28,12 @@ x-app-env: &app-env
   STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:-}
   SMTP_URL: ${SMTP_URL:-}
   MAIL_FROM: ${MAIL_FROM:-}
+  GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+  GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
+  GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+  GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+  GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+  GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
 
 services:
   postgres:
@@ -87,6 +93,12 @@ services:
       <<: *app-env
       # 상태 확인의 상세를 볼 때 쓰는 값. 비우면 바깥에는 정상 여부만 나간다.
       HEALTH_TOKEN: ${HEALTH_TOKEN:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_TRIAGE_MODEL: ${AI_TRIAGE_MODEL:-}
+      JIRA_URL: ${JIRA_URL:-}
+      JIRA_EMAIL: ${JIRA_EMAIL:-}
+      JIRA_TOKEN: ${JIRA_TOKEN:-}
+      MCP_JIRA_PROJECTS: ${MCP_JIRA_PROJECTS:-}
       # 발신 IP 를 읽는 방법. Cloudflare Tunnel 뒤에서는 cloudflare, 그 밖에는 none.
       TRUSTED_PROXY: ${TRUSTED_PROXY:-none}
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}

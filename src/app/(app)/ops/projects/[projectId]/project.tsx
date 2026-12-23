@@ -21,6 +21,9 @@ import { ClearReleaseModal, DeploymentHistory, GithubSettings, ReleaseModal, Rel
 import { RepositorySection, type RepoLink } from "./repositories";
 import { ReleaseGroups } from "./release-groups";
 import { Gantt } from "./gantt";
+import { AgentPanel } from "./agent-panel";
+import { TaskWorkPanel } from "./task-work-panel";
+import type { TaskWork } from "@/lib/task-work";
 import { IssueBadge, issueLocked, TaskIssue, type TaskGithub } from "./task-issue";
 
 type Cycle = {
@@ -83,7 +86,7 @@ export type Task = {
   parentTicket: { id: string; number: string; title: string } | null;
   predecessor: { id: string; title: string; status: string } | null;
 };
-type TaskDetail = Task & { tickets: { id: string; number: string; title: string; status: string }[] };
+export type TaskDetail = Task & { work: TaskWork; tickets: { id: string; number: string; title: string; status: string }[] };
 
 const STAGES = ["planning", "development", "qa", "release", "notice", "done"];
 const TAB_NAMES: Record<ProjectTab, string> = {
@@ -109,6 +112,7 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
   const initialParent = params.get("parentTicket");
   const [parentId, setParentId] = useState(initialParent);
   const [taskEdit, setTaskEdit] = useState<Task | "new" | null>(() => initialParent ? "new" : null);
+  const [agentTask, setAgentTask] = useState("");
   const [boardPerson, setBoardPerson] = useState("");
   const [boardCycle, setBoardCycle] = useState("current");
   const [revision, setRevision] = useState(0);
@@ -282,7 +286,22 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
       {view === "calendar" ? <ProjectCalendar tasks={tasks} milestones={milestones} onOpenTask={setTaskEdit} /> : null}
       {view === "list" ? (ticketRows?.error ? <InlineNotification kind="error" title={ticketRows.error} hideCloseButton lowContrast /> :
         ticketRows?.data ? <ProjectWorkList tickets={ticketRows.data.items} tasks={tasks} onOpenTask={setTaskEdit} /> : <SkeletonText paragraph lineCount={5} />) : null}
-      {view === "development" ? <DevelopmentWorkspace projectId={project.id} /> : null}
+      {view === "development" ? <>
+        {project.canWrite && <section className="mt-6 space-y-3" aria-label="로컬 개발·QA">
+          <h2 className="text-lg font-semibold">개발·QA</h2>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-0 flex-1">
+              <Select id="agent-task" labelText="로컬에서 실행할 작업" value={agentTask} onChange={(e) => setAgentTask(e.target.value)}>
+                <SelectItem value="" text="작업 선택" />
+                {tasks.map((item) => <SelectItem value={item.id} text={item.title} key={item.id} />)}
+              </Select>
+            </div>
+            <Button size="md" disabled={!tasks.some((item) => item.id === agentTask)}
+              onClick={() => setTaskEdit(tasks.find((item) => item.id === agentTask) ?? null)}>개발·QA 열기</Button>
+          </div>
+        </section>}
+        <DevelopmentWorkspace projectId={project.id} />
+      </> : null}
 
       {view === "board" ? (
         <>
@@ -430,7 +449,7 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
       ) : null}
       {dialog === "edit" ? <ProjectEdit project={project} onClose={() => setDialog(null)} run={run} /> : null}
       {dialog === "members" ? <MembersEdit project={project} onClose={() => setDialog(null)} run={run} /> : null}
-      {taskEdit ? <TaskModal project={project} isAdmin={isAdmin} task={taskEdit === "new" ? null : taskEdit} tasks={tasks} parentId={parentId} tickets={ticketRows?.data?.items ?? []} onClose={closeTask}
+      {taskEdit ? <TaskModal openAgent={view === "development" && taskEdit !== "new" && taskEdit.id === agentTask} project={project} isAdmin={isAdmin} task={taskEdit === "new" ? null : taskEdit} tasks={tasks} parentId={parentId} tickets={ticketRows?.data?.items ?? []} onClose={closeTask}
         onSaved={async (done) => { await reload(); if (done) setNote({ kind: "success", text: done }); }} /> : null}
     </article>
   );
@@ -631,21 +650,21 @@ function TaskCard({ task, canWrite, onOpen, onStatus }: { task: Task; canWrite: 
       {canWrite ? (
         <Select id={`task-status-${task.id}`} className="mt-2" size="sm" labelText="상태" hideLabel value={task.status} onChange={(e) => void onStatus(e.target.value)}>
           {STATUSES.map((status) => (
-            <SelectItem key={status} value={status} text={TASK_STATUS_NAMES[status]} disabled={status === "done" && locked && task.status !== "done"} />
+            <SelectItem key={status} value={status} text={TASK_STATUS_NAMES[status]} disabled={status === "done" && locked && task.github?.issueState !== "closed" && task.status !== "done"} />
           ))}
         </Select>
       ) : null}
-      {locked && canWrite && task.status !== "done" ? <p className="mt-1 text-xs text-(--cds-text-helper)">GitHub 이슈를 닫으면 완료됩니다.</p> : null}
+      {locked && canWrite && task.status !== "done" ? <p className="mt-1 text-xs text-(--cds-text-helper)">이슈를 닫고 작업 상세에서 완료 조건을 확인하세요.</p> : null}
     </li>
   );
 }
 
 type TaskForm = { title: string; description: string; assigneeId: string; startDate: string; dueDate: string; status: string; progress: string; cycleId: string; parentTicketId: string; predecessorId: string };
 
-function TaskModal({ project, isAdmin, task, tasks, parentId, tickets, onClose, onSaved }: { project: ProjectView; isAdmin: boolean; task: Task | null;
+function TaskModal({ openAgent, project, isAdmin, task, tasks, parentId, tickets, onClose, onSaved }: { openAgent: boolean; project: ProjectView; isAdmin: boolean; task: Task | null;
   tasks: Task[]; parentId: string | null; tickets: ProjectTickets["items"]; onClose(): void; onSaved(done?: string): Promise<void> }) {
   const { staff } = useTicketOptions();
-  const initial: TaskForm = {
+  const original: TaskForm = {
     title: task?.title ?? "",
     description: task?.description ?? "",
     assigneeId: task?.assignee?.id ?? "",
@@ -657,7 +676,8 @@ function TaskModal({ project, isAdmin, task, tasks, parentId, tickets, onClose, 
     parentTicketId: task?.parentTicket?.id ?? parentId ?? "",
     predecessorId: task?.predecessor?.id ?? "",
   };
-  const [form, setForm] = useState(initial);
+  const [initial, setInitial] = useState(original);
+  const [form, setForm] = useState(original);
   const [version, setVersion] = useState(task?.version ?? 0);
   const [detail, setDetail] = useState<TaskDetail | null>(null);
   const [error, setError] = useState<Note | null>(null);
@@ -666,6 +686,7 @@ function TaskModal({ project, isAdmin, task, tasks, parentId, tickets, onClose, 
   const set = (patch: Partial<TaskForm>) => setForm((current) => ({ ...current, ...patch }));
   const editable = project.canWrite;
 
+  const [showWork, setShowWork] = useState<false | "work" | "agent">(openAgent ? "agent" : false);
   const [detailTick, setDetailTick] = useState(0);
   useEffect(() => {
     if (!task) return;
@@ -737,21 +758,51 @@ function TaskModal({ project, isAdmin, task, tasks, parentId, tickets, onClose, 
       open
       size="md"
       modalHeading={task ? "작업" : "새 작업"}
-      primaryButtonText={editable ? (task ? "저장" : "등록") : "닫기"}
-      secondaryButtonText={editable ? "취소" : undefined}
-      primaryButtonDisabled={editable && (busy || !form.title.trim() || !progressOk || !datesOk)}
+      primaryButtonText={editable && !showWork ? (task ? "저장" : "등록") : "닫기"}
+      secondaryButtonText={editable && !showWork ? "취소" : undefined}
+      primaryButtonDisabled={editable && !showWork && (busy || !form.title.trim() || !progressOk || !datesOk)}
       onRequestClose={onClose}
-      onRequestSubmit={() => (editable ? void save() : onClose())}
+      onRequestSubmit={() => (editable && !showWork ? void save() : onClose())}
     >
       <Stack gap={5}>
         {error ? <InlineNotification kind={error.kind} lowContrast hideCloseButton title={error.text} role="alert" /> : null}
+        {task && <div className="flex flex-wrap">
+          <Button size="sm" kind={showWork ? "ghost" : "secondary"} onClick={() => setShowWork(false)}>기본 정보</Button>
+          <Button size="sm" kind={showWork === "work" ? "secondary" : "ghost"} disabled={!detail}
+            onClick={() => setShowWork("work")}>원본·개발·인계{detail?.work.missing.length ? " · 확인 필요" : ""}</Button>
+          {editable && <Button size="sm" kind={showWork === "agent" ? "secondary" : "ghost"} disabled={!detail}
+            onClick={() => setShowWork("agent")}>개발·QA</Button>}
+        </div>}
+        {showWork === "agent" && !detail ? <p>작업을 불러오고 있습니다.</p> : showWork === "agent" && detail ? (
+          <AgentPanel task={detail} onChange={(next) => {
+            setDetail(next);
+            setVersion(next.version);
+            if (next.status !== detail.status) {
+              const fields = { status: next.status, progress: String(next.progress) };
+              setInitial((current) => ({ ...current, ...fields }));
+              set(fields);
+            }
+            void onSaved();
+          }} />
+        ) : showWork && detail ? (
+          <TaskWorkPanel task={detail} members={project.members} editable={editable} onChange={(next) => {
+            setDetail(next);
+            setVersion(next.version);
+            const fields: Partial<TaskForm> = {};
+            if (next.assignee?.id !== detail.assignee?.id) fields.assigneeId = next.assignee?.id ?? "";
+            if (next.status !== detail.status) Object.assign(fields, { status: next.status, progress: String(next.progress) });
+            setInitial((current) => ({ ...current, ...fields }));
+            set(fields);
+            void onSaved();
+          }} />
+        ) : <>
         {locked ? (
           <InlineNotification
             kind="info"
             lowContrast
             hideCloseButton
             title="GitHub 이슈와 연결된 작업입니다."
-            subtitle="제목과 완료는 GitHub 이슈를 따릅니다. 제목을 바꾸거나 완료하려면 GitHub에서 이슈를 고치거나 닫으세요. 상태(할 일·진행 중), 일정, 진척률, 주기, 담당자는 여기서 바꿀 수 있습니다."
+            subtitle="제목은 GitHub에서 바꿉니다. 이슈를 닫은 뒤 개발 기록이 있으면 검증과 리뷰, QA를 마쳐야 완료할 수 있습니다."
           />
         ) : null}
         <TextInput
@@ -790,7 +841,7 @@ function TaskModal({ project, isAdmin, task, tasks, parentId, tickets, onClose, 
           <TextInput id="task-due" type="date" labelText="마감일" readOnly={!editable} value={form.dueDate} invalid={!datesOk} invalidText="시작일보다 앞설 수 없습니다." onChange={(e) => set({ dueDate: e.target.value })} />
           <Select id="task-status" labelText="상태" disabled={!editable} value={form.status} onChange={(e) => set({ status: e.target.value })}>
             {STATUSES.map((status) => (
-              <SelectItem key={status} value={status} text={TASK_STATUS_NAMES[status]} disabled={status === "done" && locked && initial.status !== "done"} />
+              <SelectItem key={status} value={status} text={TASK_STATUS_NAMES[status]} disabled={status === "done" && initial.status !== "done" && ((locked && github?.issueState !== "closed") || !!detail?.work.missing.length)} />
             ))}
           </Select>
           <TextInput
@@ -840,6 +891,7 @@ function TaskModal({ project, isAdmin, task, tasks, parentId, tickets, onClose, 
             )}
           </div>
         ) : null}
+        </>}
       </Stack>
     </Modal>
   );
