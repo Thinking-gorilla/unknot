@@ -35,6 +35,21 @@ export function jiraClient({ JIRA_URL, JIRA_EMAIL, JIRA_TOKEN }: Credentials | N
   }
   return {
     keyOf,
+    /** 이 토큰의 계정 이름. 연결 확인에 쓴다. */
+    async myself() {
+      return (await request<{ displayName: string }>("myself")).displayName;
+    },
+    /** 이 계정이 볼 수 있는 프로젝트. 최대 1,000개. */
+    async projects() {
+      const items: { key: string; name: string }[] = [];
+      for (let page = 0; page < 20; page++) {
+        const result = await request<{ values: { key: string; name: string }[]; isLast?: boolean }>(
+          "project/search?orderBy=key&maxResults=50&startAt=" + items.length);
+        items.push(...result.values.map(({ key, name }) => ({ key, name })));
+        if (result.isLast !== false || !result.values.length) break;
+      }
+      return items;
+    },
     async search(jql: string, limit = Infinity) {
       const results = [];
       let cursor: string | undefined;

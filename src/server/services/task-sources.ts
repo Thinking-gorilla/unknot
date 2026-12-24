@@ -1,5 +1,4 @@
-import { z } from "zod";
-import { JiraError, jiraClient } from "../../../packages/cli/src/shared/jira";
+import { JiraError } from "../../../packages/cli/src/shared/jira";
 import { sourceUrl } from "@/lib/task-work";
 import type { App } from "../app";
 import type { Actor } from "../auth/actor";
@@ -8,14 +7,13 @@ import { GitHubError } from "../integrations/github";
 import { keyedHash } from "../security/keys";
 import { activeLinks, canWriteProject, usableRepo } from "./development";
 import { findProject, getTask, updateTask } from "./projects";
+import { jiraKeysOf, jiraOf } from "./service-connections";
 
-const projectKeys = z.record(z.uuid(), z.array(z.string().regex(/^[A-Z][A-Z0-9_]*$/)).min(1));
-
-function jiraFor(app: App, projectId: string) {
+function jiraFor(app: App, project: { publicId: string; jiraKeys: string[] }) {
   try {
-    const keys = projectKeys.parse(JSON.parse(app.env.MCP_JIRA_PROJECTS ?? "{}"))[projectId];
-    if (!keys) throw fail("JIRA_NOT_CONFIGURED");
-    const jira = jiraClient(app.env);
+    const { keys } = jiraKeysOf(app, project);
+    if (!keys.length) throw fail("JIRA_NOT_CONFIGURED");
+    const jira = jiraOf(app);
     function allowed(url: string) {
       try { return keys.includes(jira.keyOf(url).split("-")[0]); }
       catch { return false; }
@@ -44,7 +42,7 @@ export async function searchSources(app: App, actor: Actor, projectId: string, r
     return items.map(({ title, number }) => ({ title, url: "https://github.com/" + gh.repo + "/issues/" + number }))
       .filter((item) => (item.title + " " + item.url).toLowerCase().includes(term));
   }
-  const { keys, jira, allowed } = jiraFor(app, project.publicId);
+  const { keys, jira, allowed } = jiraFor(app, project);
   const items = await jira.search("project in (" + keys.join(",") + ") AND resolution = Unresolved ORDER BY updated DESC", 100)
     .catch(() => { throw fail("ISSUE_LOOKUP_FAILED"); });
   return items.filter((item) => allowed(item.url) && (item.title + " " + item.url).toLowerCase().includes(term));
@@ -69,7 +67,7 @@ export async function resolveSource(app: App, actor: Actor, projectId: string, u
       },
     };
   }
-  const { jira, allowed } = jiraFor(app, project.publicId);
+  const { jira, allowed } = jiraFor(app, project);
   if (!allowed(url)) throw fail("ACTION_NOT_ALLOWED");
   const source = await jira.get(url).catch(() => { throw fail("ISSUE_LOOKUP_FAILED"); });
   if (source.url !== url) throw fail("RESOURCE_NOT_FOUND");

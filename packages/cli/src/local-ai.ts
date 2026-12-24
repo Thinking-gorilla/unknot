@@ -12,13 +12,31 @@ const servers = { ollama: "http://127.0.0.1:11434/v1", lmstudio: "http://127.0.0
 const names = ["codex", "claude", "gemini"] as const;
 const modelId = /^[a-zA-Z0-9_][\w./:@+-]{0,159}$/;
 
+/** CLI의 상태 명령으로 로그인 여부만 확인한다. 읽을 수 없으면 undefined. 출력에 든 계정 정보는 버린다. */
+export async function loginState(provider: (typeof names)[number], run = statusOf): Promise<boolean | undefined> {
+  if (provider === "gemini") return undefined;
+  const { ok, text } = await run(provider, provider === "codex" ? ["login", "status"] : ["auth", "status", "--json"]);
+  if (provider === "codex") return /not logged in/i.test(text) ? false : ok && /logged in/i.test(text) ? true : undefined;
+  try {
+    const value = (JSON.parse(text) as { loggedIn?: unknown }).loggedIn;
+    return typeof value === "boolean" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+const statusOf = (command: string, args: string[]) => new Promise<{ ok: boolean; text: string }>((done) => {
+  const proc = execFile(command, args, { env: childEnv(process.env), cwd: tmpdir(), timeout: 10_000, maxBuffer: 200_000, encoding: "utf8" },
+    (error, stdout, stderr) => done({ ok: !error, text: command === "codex" ? stdout + stderr : stdout }));
+  proc.stdin?.end();
+});
+
 export async function discover() {
   const tools: Identity["tools"] = [];
   for (const provider of names) {
     for (const path of (process.env.PATH ?? "").split(delimiter)) {
       if (!path) continue;
       if (await access(join(path, provider), constants.X_OK).then(() => true, () => false)) {
-        tools.push({ provider, models: [] });
+        tools.push({ provider, models: [], login: await loginState(provider) });
         break;
       }
     }

@@ -4,6 +4,7 @@ import type { Database } from "./db/client";
 import { getDb, getPool } from "./db";
 import { readEnv, type Env } from "./env";
 import { createBotCheck, type BotCheck } from "./integrations/bot-check";
+import type { JiraCredentials } from "./integrations/connections";
 import { createGitHub, type GitHub } from "./integrations/github";
 import { createTriageModel, type TriageModel } from "./integrations/ai";
 import { createOutbound, type Outbound } from "./integrations/outbound";
@@ -23,6 +24,8 @@ export type App = {
   github: GitHub | null;
   /** AI 분류 추천. 서버에 설정이 없으면 null. */
   ai: TriageModel | null;
+  /** 운영 설정에서 넣은 Jira 연결. 없으면 env 의 JIRA_* 를 쓴다(integrations/connections.ts 가 채운다). */
+  jira?: JiraCredentials;
   /** 외부 알림 채널로 보내는 요청. 시험은 기록만 하는 가짜로 바꾼다. */
   outbound: Outbound;
   now: () => Date;

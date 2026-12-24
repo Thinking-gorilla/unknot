@@ -83,19 +83,37 @@ export function verifyWebhookSignature(secret: string, raw: Uint8Array, signatur
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
+function signAppJwt(appId: string, key: string) {
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const body = b64url(JSON.stringify({ iat: now - 60, exp: now + 540, iss: appId }));
+  const signature = createSign("RSA-SHA256").update(`${head}.${body}`).sign(key);
+  return `${head}.${body}.${b64url(signature)}`;
+}
+
+/** App ID와 개인 키가 맞는지 확인하고 이름·권한·이벤트를 읽는다(API 명세 26장). */
+export async function inspectApp(env: Env) {
+  const api = env.GITHUB_API_URL.replace(/\/+$/, "");
+  const response = await fetch(`${api}/app`, {
+    signal: AbortSignal.timeout(15_000),
+    headers: {
+      accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "unknot",
+      authorization: `Bearer ${signAppJwt(env.GITHUB_APP_ID!, env.GITHUB_APP_PRIVATE_KEY!.replace(/\\n/g, "\n"))}`,
+    },
+  });
+  if (!response.ok) throw new GitHubError("permission", `GitHub ${response.status}`, response.status);
+  const raw = (await response.json()) as { slug?: string; client_id?: string; permissions?: Record<string, string>; events?: string[] };
+  if (!raw.slug) throw new GitHubError("unknown", "GitHub App 이름을 읽지 못했습니다.");
+  return { slug: raw.slug, clientId: raw.client_id ?? null, permissions: raw.permissions ?? {}, events: raw.events ?? [] };
+}
+
 export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | null {
   if (!isGitHubConfigured(env)) return null;
   const api = env.GITHUB_API_URL.replace(/\/+$/, "");
   const key = env.GITHUB_APP_PRIVATE_KEY!.replace(/\\n/g, "\n");
   const tokens = new Map<number, { token: string; expiresAt: number }>();
 
-  function appJwt() {
-    const now = Math.floor(Date.now() / 1000);
-    const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-    const body = b64url(JSON.stringify({ iat: now - 60, exp: now + 540, iss: env.GITHUB_APP_ID }));
-    const signature = createSign("RSA-SHA256").update(`${head}.${body}`).sign(key);
-    return `${head}.${body}.${b64url(signature)}`;
-  }
+  const appJwt = () => signAppJwt(env.GITHUB_APP_ID!, key);
 
   async function request(path: string, init: RequestInit & { auth: string }) {
     let response: Response;

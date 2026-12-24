@@ -6,7 +6,7 @@ import { z } from "zod";
  *
  * 형식을 바꾸면(칸 추가·삭제, 동작 추가, 뜻 변경) PROTOCOL_VERSION을 올린다. 서버는 다른 번호의 실행기를 받지 않는다.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 export const OUTDATED_MESSAGE = "로컬 에이전트와 서버의 버전이 다릅니다. 서버와 같은 커밋에서 pnpm cli:build 를 실행하고 에이전트를 다시 시작하세요.";
 
 export const actions = {
@@ -28,7 +28,8 @@ export const identity = z.strictObject({
   name: z.string().trim().min(1).max(100),
   repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/).max(250),
   path: z.string().max(500), verify: z.boolean(), qa: z.boolean(),
-  tools: z.array(z.strictObject({ provider, models: z.array(model).max(100) })).max(5),
+  // login: CLI가 로그인돼 있는지. 확인할 수 없는 도구는 비운다. 계정 이름은 보내지 않는다.
+  tools: z.array(z.strictObject({ provider, models: z.array(model).max(100), login: z.boolean().optional() })).max(5),
 });
 export type Identity = z.infer<typeof identity>;
 export type Device = Identity & { id: string };
