@@ -5,6 +5,7 @@ import type { MergeBack, ReleaseCandidate, ReleaseEnvironment, ReleaseKind, Rele
 import type { TicketWorkPhase } from "@/lib/ticket-work";
 import type { RequestFieldRule } from "@/lib/project-workspace";
 import type { TicketAnalysis } from "@/lib/ticket-analysis";
+import type { ViewMode } from "@/lib/view-mode";
 import {
   type AnyPgColumn,
   type PgTableExtraConfigValue,
@@ -106,6 +107,8 @@ export const users = pgTable(
     customerId: ref("customer_id"),
     allCustomers: boolean("all_customers").notNull().default(false),
     status: text("status").$type<"active" | "inactive">().notNull().default("active"),
+    /** 화면 보기 모드(코드·상태 정의서 24.3). 권한에는 쓰지 않는다. */
+    viewMode: text("view_mode").$type<ViewMode>().notNull().default("workspace"),
     passwordChangedAt: now("password_changed_at"),
     lastLoginAt: at("last_login_at"),
     createdAt: now("created_at"),
@@ -115,6 +118,7 @@ export const users = pgTable(
     check("users_email_ck", sql`char_length(email) BETWEEN 3 AND 254`),
     check("users_name_ck", sql`char_length(name) BETWEEN 1 AND 50`),
     check("users_role_ck", sql`role IN ${ROLES}`),
+    check("users_view_mode_ck", sql`view_mode IN ('workspace', 'personal')`),
     check("users_status_ck", sql`status IN ('active', 'inactive')`),
     unique("users_org_id_key").on(t.organizationId, t.id),
     foreignKey({ columns: [t.organizationId, t.customerId], foreignColumns: [customers.organizationId, customers.id] }),
@@ -383,6 +387,8 @@ export const projects = pgTable(
     githubProjectId: text("github_project_id"),
     issueImportMode: text("issue_import_mode").$type<"off" | "label" | "milestone">().notNull().default("off"),
     issueImportValue: text("issue_import_value"),
+    /** 이 프로젝트에서 쓸 Jira 프로젝트 키(코드·상태 정의서 22.2). 비면 환경 값 MCP_JIRA_PROJECTS 를 본다. */
+    jiraKeys: text("jira_keys").array().notNull().default(sql`'{}'::text[]`),
     createdAt: now("created_at"),
     updatedAt: now("updated_at"),
   },
@@ -393,6 +399,7 @@ export const projects = pgTable(
     check("projects_description_ck", sql`char_length(description) <= 2000`),
     check("projects_goal_ck", sql`char_length(goal) <= 500`),
     check("projects_version_ck", sql`version >= 1`),
+    check("projects_jira_keys_ck", sql`cardinality(jira_keys) <= 20`),
     unique("projects_org_id_key").on(t.organizationId, t.id),
     // 같은 조직의 활성 프로젝트는 이름이 겹치지 않는다. 서비스의 사전 확인 사이에 끼어든 요청도 여기서 막는다.
     uniqueIndex("projects_org_name_key").on(t.organizationId, t.name).where(sql`is_active`),
@@ -867,7 +874,7 @@ export const auditLogs = pgTable(
                                                         'request_form', 'ticket', 'organization', 'api_token', 'project', 'widget',
                                                         'task', 'cycle', 'assignment_rule', 'time_entry', 'reply_draft',
                                                         'github_installation', 'github_transfer', 'mailbox', 'inbound_mail', 'business_calendar', 'sla_policy', 'github_account', 'task_issue_link',
-                                                        'monitoring_source', 'problem', 'knowledge_article', 'project_repository', 'reply_template', 'notification_channel', 'work_channel')`,
+                                                        'monitoring_source', 'problem', 'knowledge_article', 'project_repository', 'reply_template', 'notification_channel', 'work_channel', 'service_connection')`,
     ),
     check("audit_logs_reason_ck", sql`char_length(reason) BETWEEN 1 AND 500`),
     check("audit_logs_via_ck", sql`(via IN ('api', 'mcp')) = (api_token_id IS NOT NULL)`),
@@ -2587,7 +2594,8 @@ export type AuditTarget =
   | "project_repository"
   | "reply_template"
   | "notification_channel"
-  | "work_channel";
+  | "work_channel"
+  | "service_connection";
 export type SecurityEventKind =
   | "login_failed"
   | "reauth_failed"
@@ -3067,4 +3075,38 @@ export const agentJobs = pgTable("agent_jobs", {
   index("agent_jobs_task_idx").on(t.taskId, t.id),
   index("agent_jobs_agent_idx").on(t.agentId, t.state),
   uniqueIndex("agent_jobs_busy").on(t.agentId).where(sql`state IN ('queued','running','stopping')`),
+]);
+
+/** 운영 설정에서 넣은 외부 서비스의 연결 값(코드·상태 정의서 22장). 비밀값은 암호화해 두고 다시 내보내지 않는다. */
+export const serviceConnections = pgTable("service_connections", {
+  id: id(),
+  organizationId: ref("organization_id").notNull().references(() => organizations.id),
+  service: text("service").$type<"github" | "jira" | "anthropic">().notNull(),
+  config: jsonb("config").$type<Record<string, unknown>>().notNull(),
+  secretSealed: text("secret_sealed"),
+  version: integer("version").notNull().default(1),
+  checkedAt: at("checked_at"),
+  checkError: text("check_error"),
+  updatedBy: ref("updated_by").notNull().references(() => users.id),
+  createdAt: now("created_at"),
+  updatedAt: now("updated_at"),
+}, (t) => [
+  unique("service_connections_service_key").on(t.organizationId, t.service),
+  check("service_connections_service_ck", sql`service IN ('github', 'jira', 'anthropic')`),
+  check("service_connections_version_ck", sql`version >= 1`),
+  check("service_connections_error_ck", sql`check_error IN ('rejected', 'model', 'unreachable', 'unreadable')`),
+]);
+
+/** 직원이 연결한 본인의 Jira 계정(코드·상태 정의서 24.1). 조회와 게시를 본인 권한과 이름으로 한다. */
+export const jiraAccounts = pgTable("jira_accounts", {
+  userId: ref("user_id").primaryKey().references(() => users.id),
+  organizationId: ref("organization_id").notNull().references(() => organizations.id),
+  site: text("site").notNull(),
+  email: text("email").notNull(),
+  accountId: text("account_id").notNull(),
+  accountName: text("account_name").notNull(),
+  tokenSealed: text("token_sealed").notNull(),
+  connectedAt: now("connected_at"),
+}, (t) => [
+  unique("jira_accounts_account_key").on(t.organizationId, t.accountId),
 ]);

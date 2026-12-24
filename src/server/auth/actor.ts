@@ -1,4 +1,5 @@
 import { eq, sql } from "drizzle-orm";
+import type { ViewMode } from "@/lib/view-mode";
 import type { App } from "../app";
 import { apiTokens, organizations, userSessions, users, type Role, type TokenScope } from "../db/schema";
 import { fail } from "../http/errors";
@@ -14,6 +15,7 @@ export type Actor = {
   role: Role;
   customerId: number | null;
   allCustomers: boolean;
+  viewMode: ViewMode;
   name: string;
   email: string;
   isServiceAccount: boolean;
@@ -41,6 +43,7 @@ const baseActor = (user: UserRow, org: typeof organizations.$inferSelect) => ({
   role: user.role,
   customerId: user.customerId,
   allCustomers: user.allCustomers,
+  viewMode: user.viewMode,
   name: user.name,
   email: user.email,
   isServiceAccount: user.isServiceAccount,

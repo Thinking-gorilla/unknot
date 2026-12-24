@@ -3,6 +3,7 @@
 import { ScrollableRegion } from "@/components/scrollable-region";
 import { Button, InlineNotification, Select, SelectItem, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextArea, TextInput } from "@carbon/react";
 import { Modal } from "@/components/app-modal";
+import { useViewer } from "@/components/viewer";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -24,6 +25,7 @@ type NewProject = { name: string; goal: string; targetDate: string; description:
 /** SCR-21 프로젝트 목록과 등록. */
 export function Projects() {
   const router = useRouter();
+  const mine = useViewer()?.viewMode === "personal";
   const [active, setActive] = useState("true");
   const [items, setItems] = useState<ProjectRow[] | null>(null);
   const [error, setError] = useState("");
@@ -33,11 +35,11 @@ export function Projects() {
 
   const load = useCallback(
     () =>
-      api<{ items: ProjectRow[] }>("GET", `/projects${active ? `?active=${active}` : ""}`).then(
+      api<{ items: ProjectRow[] }>("GET", `/projects?${new URLSearchParams({ ...(active ? { active } : {}), ...(mine ? { mine: "true" } : {}) })}`).then(
         (page) => setItems(page.items),
         (problem) => setError(failureText(problem)),
       ),
-    [active],
+    [active, mine],
   );
   useEffect(() => {
     void load();

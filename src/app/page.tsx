@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
-import { currentActor, homeFor } from "@/server/page-auth";
+import { homeOf } from "@/lib/view-mode";
+import { currentActor } from "@/server/page-auth";
 
 export default async function Home() {
   const actor = await currentActor();
-  redirect(actor ? homeFor(actor.role) : "/login");
+  redirect(actor ? homeOf(actor) : "/login");
 }

@@ -1,7 +1,8 @@
 import { isIP } from "node:net";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { homeOf } from "@/lib/view-mode";
 import type { App } from "../app";
-import { isStaff, librarySession, type Actor } from "../auth/actor";
+import { librarySession, type Actor } from "../auth/actor";
 import { burnPasswordCheck, checkPasswordPolicy, verifyPassword } from "../auth/password";
 import { assertLoginAllowed, clearLoginFailures, recordLoginFailure, throttleKeys, type ThrottleKeys } from "../auth/throttle";
 import {
@@ -48,8 +49,6 @@ const cookiesOf = (response: Response) => {
   return headers;
 };
 
-export const homeOf = (role: UserRow["role"]) => (isStaff(role) ? "/ops/tickets" : "/portal/tickets");
-
 async function signedIn(app: App, user: UserRow) {
   const customer = user.customerId
     ? (await app.db.select().from(customers).where(eq(customers.id, user.customerId)))[0]
@@ -63,7 +62,7 @@ async function signedIn(app: App, user: UserRow) {
       role: user.role,
       customer: customer ? { id: customer.publicId, name: customer.name } : null,
     },
-    home: homeOf(user.role),
+    home: homeOf(user),
   };
 }
 
@@ -147,7 +146,7 @@ export async function sessionInfo(app: App, actor: Actor) {
       customerIds: access.map((row) => row.id),
       teamIds: memberOf.map((row) => row.id),
     },
-    home: homeOf(actor.role),
+    home: homeOf(actor),
     expiresAt: actor.session?.expiresAt.toISOString() ?? null,
     idleExpiresAt: actor.session?.idleExpiresAt.toISOString() ?? null,
   };

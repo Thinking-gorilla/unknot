@@ -1,14 +1,13 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { homeOf, type ViewMode } from "@/lib/view-mode";
 import { getApp } from "./app";
-import { isStaff, resolveSession, type Actor } from "./auth/actor";
+import { resolveSession, type Actor } from "./auth/actor";
 import type { Role } from "./db/schema";
 
 /** 화면에 내려 주는 로그인한 사람. id 는 API 가 쓰는 공개 id(담당자·작성자 id 와 같은 값)다. */
-export type Viewer = { id: string; name: string; email: string; role: Role; organizationName: string };
-
-export const homeFor = (role: Role) => (isStaff(role) ? "/ops/tickets" : "/portal/tickets");
+export type Viewer = { id: string; name: string; email: string; role: Role; organizationName: string; viewMode: ViewMode };
 
 /**
  * 서버 컴포넌트에서 지금 로그인한 사람을 읽는다. 없으면 null.
@@ -28,12 +27,13 @@ export async function requireActor(): Promise<Actor> {
  */
 export async function requireViewer(roles?: Role[]): Promise<Viewer> {
   const actor = await requireActor();
-  if (roles && !roles.includes(actor.role)) redirect(homeFor(actor.role));
+  if (roles && !roles.includes(actor.role)) redirect(homeOf(actor));
   return {
     id: actor.userPublicId,
     name: actor.name,
     email: actor.email,
     role: actor.role,
     organizationName: actor.organizationName,
+    viewMode: actor.viewMode,
   };
 }

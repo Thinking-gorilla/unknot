@@ -7,7 +7,7 @@ import { createLoop, fit, TIMING, type Loop, type SyncResult } from "../../packa
 import { run as runCli } from "../../packages/cli/src/commands";
 import { git, inRepository, revision } from "../../packages/cli/src/engineering";
 import { RemoteError } from "../../packages/cli/src/errors";
-import { applyEdits, askCli, buildPrompt, childEnv, commandFor, runAI, type Help, type Run } from "../../packages/cli/src/local-ai";
+import { applyEdits, askCli, buildPrompt, childEnv, commandFor, loginState, runAI, type Help, type Run } from "../../packages/cli/src/local-ai";
 import { checkServer } from "../../packages/cli/src/server-url";
 import { OUTDATED_MESSAGE, specSchema, validateSpec, type Report } from "../../packages/cli/src/shared/protocol";
 import { planSchema } from "../../packages/cli/src/browser-qa";
@@ -456,4 +456,15 @@ it("장치 ID는 서버·저장소·토큰이 같으면 다시 시작해도 같�
     vi.unstubAllEnvs();
     await rm(config, { recursive: true, force: true });
   }
+});
+
+it("AI CLI의 로그인 여부만 읽고, 알 수 없으면 비운다", async () => {
+  const answer = (ok: boolean, text: string) => async () => ({ ok, text });
+  expect(await loginState("codex", answer(true, "Logged in using ChatGPT"))).toBe(true);
+  expect(await loginState("codex", answer(false, "Not logged in"))).toBe(false);
+  expect(await loginState("codex", answer(false, "unknown command"))).toBeUndefined();
+  expect(await loginState("claude", answer(true, '{"loggedIn":true,"email":"a@example.test"}'))).toBe(true);
+  expect(await loginState("claude", answer(false, '{"loggedIn":false}'))).toBe(false);
+  expect(await loginState("claude", answer(false, "error"))).toBeUndefined();
+  expect(await loginState("gemini", answer(true, ""))).toBeUndefined();
 });

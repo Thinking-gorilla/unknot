@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { getApp, type App } from "../app";
 import { assertRecentReauth, authenticateToken, bearerToken, denyToken, requireScope, resolveSession, type Actor } from "../auth/actor";
 import type { RateScope, Role, TokenScope } from "../db/schema";
+import { refreshConnections } from "../integrations/connections";
 import { sourceOf } from "../security/keys";
 import { enforceLimit } from "../services/rate-limit";
 import { ApiError, errorBody, fail, logError } from "./errors";
@@ -156,6 +157,7 @@ export function route<A extends Access, S extends z.ZodType | undefined = undefi
         if (rate) await enforceLimit(app.db, app.env.AUTH_SECRET, rate, source, app.now());
       }
       const body = options.body ? parseInput(options.body, await readJson(req, options.bodyLimit)) : undefined;
+      await refreshConnections(app);
       return respond(
         await handler({
           app,

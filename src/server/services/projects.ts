@@ -262,15 +262,18 @@ async function cycleView(db: Db, cycle: Cycle | null) {
 
 // ── 프로젝트 ────────────────────────────────────────────────────
 
-export async function listActiveProjectLinks(app: App, actor: Actor) {
+/** 내가 구성원인 프로젝트만. 관리자는 모든 프로젝트를 볼 수 있어, 개인 모드에서 따로 좁힌다. */
+const joined = (actor: Actor) => sql`exists (select 1 from ${projectMembers} where ${projectMembers.projectId} = ${projects.id} and ${projectMembers.userId} = ${actor.userId})`;
+
+export async function listActiveProjectLinks(app: App, actor: Actor, mine = false) {
   assertStaff(actor);
   return app.db.select({ id: projects.publicId, name: projects.name })
     .from(projects)
-    .where(and(projectScope(actor), eq(projects.isActive, true)))
+    .where(and(projectScope(actor), mine ? joined(actor) : undefined, eq(projects.isActive, true)))
     .orderBy(asc(projects.name), asc(projects.id));
 }
 
-export async function listProjects(app: App, actor: Actor, active: string | null) {
+export async function listProjects(app: App, actor: Actor, active: string | null, mine = false) {
   assertStaff(actor);
   const visibleTickets = await ticketScope(app.db, actor);
   const rows = await app.db
@@ -282,7 +285,7 @@ export async function listProjects(app: App, actor: Actor, active: string | null
       repositoryCount: sql<number>`(select count(*)::int from ${projectRepositories} r where r.project_id = ${projects.id} and r.removed_at is null)`,
     })
     .from(projects)
-    .where(and(projectScope(actor), active === null ? undefined : eq(projects.isActive, active === "true")))
+    .where(and(projectScope(actor), mine ? joined(actor) : undefined, active === null ? undefined : eq(projects.isActive, active === "true")))
     .orderBy(desc(projects.isActive), asc(projects.name));
   // 열린 주기와 단계 근거를 프로젝트 수와 상관없는 쿼리 수로 한꺼번에 읽는다.
   const openCycles = rows.length
@@ -462,7 +465,7 @@ export async function setMembers(app: App, actor: Actor, publicId: string, input
 // ── 작업 ────────────────────────────────────────────────────────
 
 /** 작업 응답을 여러 건 한꺼번에 만든다. 작업 수와 상관없이 쿼리 수가 일정하다. */
-async function taskViews(db: Db, actor: Actor, list: Task[]) {
+export async function taskViews(db: Db, actor: Actor, list: Task[]) {
   if (!list.length) return [];
   const idsOf = (pick: (task: Task) => number | null) => [...new Set(list.map(pick).filter((id): id is number => id !== null))];
   const taskIds = list.map((task) => task.id);

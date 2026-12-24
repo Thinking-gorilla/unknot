@@ -41,6 +41,8 @@ CREATE TABLE users (
   customer_id        bigint,
   all_customers      boolean NOT NULL DEFAULT false,
   status             text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+  -- 화면 보기 모드. 메뉴와 첫 화면만 바꾸고 권한에는 쓰지 않는다
+  view_mode          text NOT NULL DEFAULT 'workspace' CONSTRAINT users_view_mode_ck CHECK (view_mode IN ('workspace', 'personal')),
   password_changed_at timestamptz NOT NULL DEFAULT now(),
   last_login_at      timestamptz,
   created_at         timestamptz NOT NULL DEFAULT now(),
@@ -2559,5 +2561,62 @@ DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'unknot_app') THEN
     GRANT DELETE ON request_keys, worker_heartbeats, mail_deliveries, notifications, check_runs, local_agents, agent_jobs TO unknot_app;
+  END IF;
+END $$;
+
+-- 외부 서비스 연결(마이그레이션 0005, 코드·상태 정의서 22장)
+CREATE TABLE "service_connections" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "service_connections_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"organization_id" bigint NOT NULL,
+	"service" text NOT NULL,
+	"config" jsonb NOT NULL,
+	"secret_sealed" text,
+	"version" integer DEFAULT 1 NOT NULL,
+	"checked_at" timestamp with time zone,
+	"check_error" text,
+	"updated_by" bigint NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "service_connections_service_key" UNIQUE("organization_id","service"),
+	CONSTRAINT "service_connections_service_ck" CHECK (service IN ('github', 'jira', 'anthropic')),
+	CONSTRAINT "service_connections_version_ck" CHECK (version >= 1),
+	CONSTRAINT "service_connections_error_ck" CHECK (check_error IN ('rejected', 'model', 'unreachable', 'unreadable'))
+);
+
+ALTER TABLE "audit_logs" DROP CONSTRAINT "audit_logs_target_ck";
+ALTER TABLE "projects" ADD COLUMN "jira_keys" text[] DEFAULT '{}'::text[] NOT NULL;
+ALTER TABLE "service_connections" ADD CONSTRAINT "service_connections_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "service_connections" ADD CONSTRAINT "service_connections_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "audit_logs" ADD CONSTRAINT "audit_logs_target_ck" CHECK (target_type IN ('user', 'session', 'invitation', 'customer', 'team',
+                                                        'request_form', 'ticket', 'organization', 'api_token', 'project', 'widget',
+                                                        'task', 'cycle', 'assignment_rule', 'time_entry', 'reply_draft',
+                                                        'github_installation', 'github_transfer', 'mailbox', 'inbound_mail', 'business_calendar', 'sla_policy', 'github_account', 'task_issue_link',
+                                                        'monitoring_source', 'problem', 'knowledge_article', 'project_repository', 'reply_template', 'notification_channel', 'work_channel', 'service_connection'));
+ALTER TABLE "projects" ADD CONSTRAINT "projects_jira_keys_ck" CHECK (cardinality(jira_keys) <= 20);
+DO $$ BEGIN
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'unknot_app') THEN
+    GRANT SELECT, INSERT, UPDATE ON service_connections TO unknot_app;
+    GRANT USAGE, SELECT ON SEQUENCE service_connections_id_seq TO unknot_app;
+  END IF;
+END $$;
+
+-- 본인의 Jira 계정(마이그레이션 0006, 코드·상태 정의서 24장)
+CREATE TABLE "jira_accounts" (
+	"user_id" bigint PRIMARY KEY NOT NULL,
+	"organization_id" bigint NOT NULL,
+	"site" text NOT NULL,
+	"email" text NOT NULL,
+	"account_id" text NOT NULL,
+	"account_name" text NOT NULL,
+	"token_sealed" text NOT NULL,
+	"connected_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "jira_accounts_account_key" UNIQUE("organization_id","account_id")
+);
+
+ALTER TABLE "jira_accounts" ADD CONSTRAINT "jira_accounts_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "jira_accounts" ADD CONSTRAINT "jira_accounts_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;
+DO $$ BEGIN
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'unknot_app') THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON jira_accounts TO unknot_app;
   END IF;
 END $$;

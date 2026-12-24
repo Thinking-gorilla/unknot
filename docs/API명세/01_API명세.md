@@ -154,7 +154,12 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
 | 409 | `CODE_ANALYSIS_DISABLED` | 서버에 AI 코드 분석 설정이 없음 |
 | 409 | `AGENT_OFFLINE` | 로컬 에이전트가 연결돼 있지 않음 |
 | 409 | `AGENT_BUSY` | 그 PC에서 다른 실행이 끝나지 않음 |
+| 409 | `SERVICE_IN_USE`, `SERVICE_NOT_CONNECTED` | 외부 서비스 연결 상태와 맞지 않는 동작(26장) |
+| 422 | `SERVICE_REJECTED`, `SERVICE_MODEL_UNKNOWN` | 외부 서비스가 인증 정보나 모델을 받지 않음(26장) |
+| 502 | `SERVICE_UNREACHABLE` | 외부 서비스가 응답하지 않음(26장) |
 | 409 | `JIRA_NOT_CONFIGURED` | 프로젝트의 Jira 설정이 없거나 맞지 않음 |
+| 409 | `JIRA_ACCOUNT_REQUIRED` | 본인의 Jira 계정을 연결하지 않음(28장) |
+| 409 | `JIRA_ACCOUNT_REJECTED` | 저장한 본인 토큰을 Jira가 받지 않음. 만료됐거나 폐기됨 |
 | 413 | `FILE_TOO_LARGE` | 파일 크기 한도 초과 |
 | 413 | `PAYLOAD_TOO_LARGE` | 요청 본문이 한도를 넘음. JSON 요청은 1MiB, 웹훅은 GitHub 25MiB·메일 4MiB·모니터링 1MiB. 서버는 한도까지만 읽고 끊는다 **[가정]** |
 | 422 | `VALIDATION_FAILED` | 필드값 오류. `fields`에 칸별 코드 |
@@ -1164,7 +1169,9 @@ M3(F-07, F-08)의 API다. 계약의 원본은 [API·연동 명세서](../API-INT
 
 ### 14.1 GitHub 설정 값
 
-서버 환경 값 `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY`(PEM, 줄바꿈은 `\n`), `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_WEBHOOK_SECRET`. 하나라도 없으면 GitHub 기능은 "설정 없음"으로 보이고 설치 시작·이관은 `GITHUB_NOT_CONFIGURED`(409)다. GitHub App 설정: 설치 중 사용자 인증(OAuth) 요청 켜기, Setup URL `{APP_URL}/api/v1/integrations/github/setup`, Webhook URL `{APP_URL}/api/v1/webhooks/github`, 권한 Issues 읽기·쓰기, Pull requests 읽기, Metadata 읽기, 이벤트 Issues, Pull request, Installation, Installation repositories.
+운영 설정의 **외부 서비스** 탭에서 넣거나(26장), 아래 환경 값으로 넣는다. 둘 다 있으면 운영 설정 값을 쓴다.
+
+서버 환경 값 `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY`(PEM, 줄바꿈은 `\n`), `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_WEBHOOK_SECRET`. 하나라도 없으면 GitHub 기능은 "설정 없음"으로 보이고 설치 시작·이관은 `GITHUB_NOT_CONFIGURED`(409)다. GitHub App 설정: 설치 중 사용자 인증(OAuth) 요청 켜기, Callback URL `{APP_URL}/api/v1/integrations/github/setup`(OAuth 요청을 켜면 GitHub가 Setup URL을 쓰지 않고 여기로 돌려보낸다), Webhook URL `{APP_URL}/api/v1/webhooks/github`, 저장소 권한 Issues 읽기·쓰기와 Pull requests·Contents·Checks·Commit statuses·Deployments·Metadata 읽기, GitHub Projects에 등록하려면 조직 권한 Projects 읽기·쓰기. 이벤트 Issues, Pull request, Check run, Deployment status, Deployment review, Release(설치 변경 이벤트는 GitHub가 늘 보낸다).
 
 ### 14.2 설치 연결과 사용 저장소 (관리자)
 
@@ -2339,3 +2346,84 @@ DM과 새 접수 알림(13.10)이 함께 쓰는 SSE 연결이다. 신호에는 �
 - 안내는 변경 집합 버전마다 하나다. 같은 버전에서 다시 보내면 내용을 바꾼다. 운영 확인 시각과 근거 배포가 그대로면 처음 공개한 시각을 유지한다.
 - 제출 키는 없다. 성공한 요청을 그대로 다시 보내면 버전이 달라져 `VERSION_CONFLICT`다.
 - 요청자에게 알림이나 메일을 보내지 않는다. 변경 이력(`ticket.release_published`)을 남긴다.
+
+## 26. 외부 서비스 연결 (2026-12-24)
+
+운영 설정의 **외부 서비스** 탭이 쓴다. 모두 관리자 세션 전용이고 ★는 다시 인증이 필요하다. 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 22장이다. 비밀값은 어떤 응답에도 넣지 않는다.
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /admin/services` | — | 200 · `{ services: [서비스], github: { callbackUrl, webhookUrl, webhookReachable }, projects: [{ id, name, keys, source }], agents: [실행기] }` |
+| `PUT /admin/services/github` ★ | `expectedVersion`, `appId`, `clientId`, `clientSecret`, `privateKey`(PEM), `webhookSecret`(16자 이상, 선택) | 200 · 서비스 |
+| `PUT /admin/services/jira` ★ | `expectedVersion`, `site`, `email`, `token` | 200 · 서비스 |
+| `PUT /admin/services/anthropic` ★ | `expectedVersion`, `apiKey`, `model` | 200 · 서비스 |
+| `POST /admin/services/{service}/check` | — | 200 · 서비스. 지금 쓰는 값(환경 값 포함)으로 확인하고, 실패도 200에 `checkError`로 준다 |
+| `POST /admin/services/{service}/disconnect` ★ | `expectedVersion` | 200 · 서비스. 저장한 비밀값을 지운다. 환경 값이 있으면 그 값으로 돌아간다 |
+| `GET /admin/services/jira/projects` | — | 200 · `{ items: [{ key, name }] }` 연결한 계정이 볼 수 있는 Jira 프로젝트(최대 1,000개) |
+| `PUT /admin/services/jira/projects/{projectId}` | `expectedKeys`(읽었던 목록), `keys` | 200 · `{ id, name, keys, source }` |
+
+- **서비스**: `{ service, source, config, version, checkedAt, checkError }`. `source`는 `settings`(운영 설정), `env`(환경 파일), `null`(연결 안 됨)이다. 저장한 적이 없으면 `version`은 0이다.
+- **실행기**: 로그인한 관리자 본인의 로컬 에이전트 `{ id, name, repo, online, seenAt, tools: [{ provider, models, login }] }`. 최근 통신 순으로 10대까지다.
+- 비밀값 칸(`clientSecret`, `privateKey`, `webhookSecret`, `token`, `apiKey`)을 비우면 저장된 값을 유지한다. 처음 저장하거나 App ID·사이트·이메일을 바꿀 때 비우면 `VALIDATION_FAILED`다. `webhookSecret`은 처음에도 비울 수 있고, 그러면 서버가 임의의 값을 만들어 웹훅을 모두 거절한다.
+- GitHub의 앱 이름(`slug`)과 권한은 GitHub에서 읽는다. Client secret은 이 단계에서 확인할 수 없고, 설치를 연결할 때(14.2) 확인된다.
+
+| 오류 | 상황 |
+|---|---|
+| 409 `VERSION_CONFLICT` | 다른 관리자가 먼저 바꿈 |
+| 409 `SERVICE_IN_USE` | GitHub 설치가 연결된 상태에서 App을 바꾸거나 해제함 |
+| 409 `SERVICE_NOT_CONNECTED` | 연결하지 않은 서비스를 확인·조회·해제함 |
+| 422 `SERVICE_REJECTED` | 서비스가 인증 정보를 받지 않음. 저장하지 않는다 |
+| 422 `SERVICE_MODEL_UNKNOWN` | 이 키로 쓸 수 없는 모델 |
+| 502 `SERVICE_UNREACHABLE` | 서비스가 응답하지 않음. 저장하지 않는다 |
+
+## 27. Jira 이슈 가져오기 (2026-12-24)
+
+세션 전용이다. 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 23장이다. 토큰은 MCP 도구(`search_task_issues`, `collect_task_issues`)를 쓴다.
+
+| 요청 | 권한 | 입력 | 성공 |
+|---|---|---|---|
+| `GET /projects/{projectId}/jira-issues` | 관리자, 프로젝트 구성원 | `q`(200자까지), `status`(`open` 기본, `todo`, `in_progress`, `done`, `all`), `assignee`(Jira 계정 ID 또는 `none`), `cursor` | 200 · `{ items: [이슈], nextCursor }` 최근에 바뀐 순서로 50건씩 |
+| `GET /projects/{projectId}/jira-issues/assignees` | 위와 같음 | — | 200 · `{ items: [{ id, name }] }` 거르기에 쓸 담당자. Jira가 주지 않으면 빈 목록 |
+| `POST /projects/{projectId}/jira-issues/import` | 위와 같음 | `keys`(1~50개) | 200 · `{ created: [{ key, taskId }], skipped: [key], failed: [key] }` |
+| `GET /tasks/{taskId}/jira-status` | 작업을 볼 수 있는 직원 | — | 200 · `{ items: [이슈] }` 작업에 연결된 Jira 원본의 지금 상태. 읽을 수 없는 이슈는 뺀다 |
+
+- **이슈**: `{ key, url, title, type, status, category, assignee, taskId }`. `category`는 `new`, `indeterminate`, `done`, `taskId`는 이 프로젝트에서 이미 연결한 작업(없으면 `null`)이다.
+- `q`가 이슈 번호(`CL-123`) 모양이면 그 이슈만 찾는다. 이때 다른 조건은 쓰지 않는다. 그 밖에는 제목에서 찾는다.
+- `skipped`는 이미 연결된 이슈, `failed`는 없어졌거나 볼 수 없거나 허용하지 않은 Jira 프로젝트의 이슈다.
+
+| 오류 | 상황 |
+|---|---|
+| 403 `ACTION_NOT_ALLOWED` | 구성원이 아니거나, 비활성 프로젝트로 가져옴 |
+| 409 `JIRA_NOT_CONFIGURED` | Jira를 연결하지 않았거나 프로젝트의 Jira 키를 고르지 않음 |
+| 502 `ISSUE_LOOKUP_FAILED` | Jira가 응답하지 않거나 요청을 받지 않음 |
+
+본인의 Jira 계정을 연결하지 않았거나 토큰이 거절되면 28장의 `JIRA_ACCOUNT_REQUIRED`, `JIRA_ACCOUNT_REJECTED`를 준다. MCP의 이슈 조회·수집·게시 도구도 같다.
+
+## 28. 내 업무와 개인 계정 연결 (2026-12-24)
+
+직원(관리자·담당자) 세션 전용이다. 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 24장이다. ★는 다시 인증이 필요하다. 토큰은 어떤 응답에도 넣지 않는다.
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /me/accounts` | — | 200 · `{ jiraSite, jira: { email, name, connectedAt, usable }\|null, github }`. `jiraSite`는 조직이 연결한 사이트(없으면 `null`), `usable`이 거짓이면 다시 연결해야 한다 |
+| `PUT /me/accounts/jira` ★ | `email`, `token` | 200 · 위와 같음. Jira에 물어 확인한 뒤 저장 |
+| `DELETE /me/accounts/jira` | — | 200 · 위와 같음 |
+| `PUT /me/accounts/github` | `login`(비우려면 `null`) | 200 · 위와 같음 |
+| `PUT /me/view-mode` | `mode`(`workspace`, `personal`) | 200 · `{ mode, home }` 보기 모드와 그 모드의 첫 화면 |
+| `GET /me/work` | — | 200 · `{ items: [작업 + project { id, name }], truncated, openTickets }` 처리할 작업(500건까지)과 내가 담당인 열린 티켓 수 |
+| `GET /me/work/issues` | — | 200 · `{ items: [이슈], truncated, jira, github, failedRepositories }` 새로 배정된 이슈 |
+| `POST /me/work/import` | `items`(1~50개): `[{ url, projectId }]` | 200 · `{ created: [{ url, taskId }], skipped: [url], failed: [url] }` |
+| `POST /tasks/{taskId}/post` | `expectedVersion`, `url`, `entry`, `confirmation` | 200 · `confirmation`이 없으면 미리보기, 있으면 본인 이름으로 게시. MCP의 `preview_task_post`·`post_task_entry`와 같은 함수다 |
+
+- **이슈**: `{ source: jira\|github, url, key, title, status, category, projects: [{ id, name }], task }`. `projects`는 가져올 수 있는 프로젝트, `task`는 이미 연결된 다른 사람의 작업 `{ id, projectId, title, assignee }`이다.
+- `jira`·`github`: `ok`, `unset`(쓸 키·저장소가 없음), `required`(본인 계정을 연결하지 않음), `rejected`(토큰 거절), `failed`(응답 없음). 한쪽이 실패해도 다른 쪽은 준다.
+- Jira는 최근에 바뀐 200건까지 읽고, 더 있으면 `truncated`가 참이다.
+- `failed`는 더는 나에게 배정되지 않았거나, 끝났거나, 읽지 못한 이슈다.
+
+| 오류 | 상황 |
+|---|---|
+| 409 `JIRA_NOT_CONFIGURED` | 조직이 Jira를 연결하지 않음 |
+| 422 `SERVICE_REJECTED` / 502 `SERVICE_UNREACHABLE` | 연결할 때 Jira가 인증 정보를 받지 않음 / 응답하지 않음. 저장하지 않는다 |
+| 422 `VALIDATION_FAILED` `DUPLICATE` | 다른 사람이 이미 연결한 Jira·GitHub 계정 |
+
+보기 모드가 `personal`인 직원은 로그인·세션 응답의 `home`이 `/ops/my-work`다. `GET /projects`는 `mine=true`를 주면 내가 구성원인 프로젝트만 준다.

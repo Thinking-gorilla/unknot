@@ -222,6 +222,7 @@ erDiagram
     tasks ||--o{ task_issue_links : "GitHub 이슈"
     github_repositories ||--o{ task_issue_links : ""
     users ||--o| github_accounts : "GitHub 계정"
+    users ||--o| jira_accounts : "본인의 Jira 계정"
 ```
 
 ## 5i. 운영 장애·문제·지식 문서 (M9)

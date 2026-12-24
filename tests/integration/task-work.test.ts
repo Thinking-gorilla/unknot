@@ -21,6 +21,7 @@ import { createHumanUser, createOrganization } from "@/server/services/accounts"
 import { client, createTestApp } from "../helpers/app";
 import { resetDb } from "../helpers/db";
 import { fakeGitHub, linkRepo } from "../helpers/github";
+import { linkJira } from "../helpers/jira";
 
 const t = createTestApp();
 const repo = "demo/web";
@@ -34,6 +35,7 @@ const jira = { title: "Jira 원본", url: "https://acme.atlassian.net/browse/WEB
 const issue = { title: "GitHub 원본", url: "https://github.com/demo/web/issues/12" };
 let projectId: string;
 let recipient: string;
+let ownerId: number;
 const tokens = { admin: "unk_" + randomToken(32), reader: "unk_" + randomToken(32), agent: "unk_" + randomToken(32), outside: "unk_" + randomToken(32) };
 
 beforeAll(async () => {
@@ -49,6 +51,7 @@ beforeAll(async () => {
   const owner = await user("admin", admin);
   const member = await user("agent", agent);
   recipient = member.publicId;
+  ownerId = owner.id;
   const other = await user("outside", outside);
   for (const [name, person] of [["admin", owner], ["reader", member], ["agent", member], ["outside", other]] as const) {
     await t.db.insert(apiTokens).values({
@@ -279,6 +282,9 @@ it("서버 MCP로 원본을 묶고 승인한 공수만 한 번 게시하며 AI �
   });
   vi.stubGlobal("fetch", remote);
   try {
+    // 본인 계정을 연결하지 않으면 공용 계정으로 대신하지 않는다.
+    expect((await writer.call("search_task_issues", { projectId }, true)).error.code).toBe("JIRA_ACCOUNT_REQUIRED");
+    await linkJira(t.app, ownerId, "https://demo.atlassian.net", "admin");
     const args = { projectId, idempotencyKey: "mcp-collect-123", urls: [url, "https://github.com/demo/web/issues/" + item.number] };
     expect((await writer.call("collect_task_issues", { ...args, urls: [blocked] }, true)).error.code).toBe("ACTION_NOT_ALLOWED");
     expect(remote).not.toHaveBeenCalled();

@@ -3,7 +3,10 @@
 import { Button, Checkbox, CodeSnippet, InlineNotification, PasswordInput, SkeletonText, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextInput, Toggle } from "@carbon/react";
 import { Modal } from "@/components/app-modal";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { WorkAccounts } from "./work-accounts";
 import { AppearanceSelect } from "@/components/appearance-settings";
+import { ViewModeSwitch } from "@/components/view-mode-switch";
+import { useViewer } from "@/components/viewer";
 import { api, ApiFailure, dateTime, failureText, fieldText, NOTIFICATION_NAMES, tokenState } from "@/lib/api";
 
 type Token = { id: string; name: string; tokenPrefix: string; scopes: string[]; state: string; expiresAt: string; lastUsedAt: string | null; lastUsedVia: string | null };
@@ -288,10 +291,23 @@ function NotificationCard() {
 
 export function Account({ role }: { role: string }) {
   const staff = role === "admin" || role === "agent";
+  const viewer = useViewer();
   return (
     <>
-      <Card title="화면 설정"><AppearanceSelect /></Card>
+      <Card title="화면 설정">
+        <Stack gap={6}>
+          <AppearanceSelect />
+          {staff && viewer ? (
+            <div>
+              <p className="mb-2 text-xs text-(--cds-text-secondary)">보기 모드</p>
+              <div className="max-w-xs"><ViewModeSwitch mode={viewer.viewMode} stay /></div>
+              <p className="mt-2 text-xs text-(--cds-text-helper)">개인은 내 업무와 내 프로젝트만 메뉴에 보입니다. 계정에 저장되고 권한은 바뀌지 않습니다.</p>
+            </div>
+          ) : null}
+        </Stack>
+      </Card>
       <PasswordCard staff={staff} />
+      {staff ? <WorkAccounts /> : null}
       {staff ? <NotificationCard /> : null}
       {staff ? <TokensCard /> : null}
     </>

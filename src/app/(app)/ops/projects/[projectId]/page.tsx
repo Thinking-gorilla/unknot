@@ -5,6 +5,6 @@ import { Project } from "./project";
 export default async function ProjectPage({ params, searchParams }: { params: Promise<{ projectId: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const viewer = await requireViewer(["admin", "agent"]);
   const { projectId } = await params;
-  const { task } = await searchParams;
-  return <Project projectId={projectId} isAdmin={viewer.role === "admin"} initialTask={typeof task === "string" ? task : undefined} />;
+  const { task, open } = await searchParams;
+  return <Project projectId={projectId} isAdmin={viewer.role === "admin"} initialTask={typeof task === "string" ? task : undefined} openAgent={open === "agent"} />;
 }

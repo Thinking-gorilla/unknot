@@ -4,6 +4,8 @@ import { Button, InlineNotification, Select, SelectItem, Stack, TextArea, TextIn
 import { useState } from "react";
 import { api, ApiFailure, dateTime, failureText } from "@/lib/api";
 import { pendingHandoffs, type TaskWork, type WorkInput, type WorkRecord } from "@/lib/task-work";
+import { JiraStatus } from "./jira-import";
+import { PostEntry } from "./post-entry";
 import type { TaskDetail } from "./project";
 
 const labels = {
@@ -12,9 +14,10 @@ const labels = {
   sending: "전송 요청", posted: "전송 확인", not_sent: "미전송 확인",
 };
 
-function History({ work, taskId }: { work: TaskWork; taskId: string }) {
+function History({ work, task, editable, onChange }: { work: TaskWork; task: TaskDetail; editable: boolean; onChange(task: TaskDetail): void }) {
+  const taskId = task.id;
   return <ol className="divide-y divide-(--cds-border-subtle-00)">
-    {[...work.events].reverse().map(({ id, author, createdAt, action, recipient, review, evidence }) => (
+    {[...work.events].reverse().map(({ id, author, authorId, createdAt, action, recipient, review, evidence }) => (
       <li key={id} className="space-y-2 py-4 text-sm wrap-anywhere">
         <p className="text-xs text-(--cds-text-secondary)">{dateTime(createdAt)} · {author}</p>
         <strong>{labels[action.kind]}{"repo" in action && " · " + (action.repo ?? "업무 전체")}
@@ -40,9 +43,12 @@ function History({ work, taskId }: { work: TaskWork; taskId: string }) {
         </>}
         {(action.kind === "log" || action.kind === "solution") && work.sources.map(({ url }) =>
           action.kind === "log" && url.includes("github.com/") ? null :
-            <details key={url}><summary className="cursor-pointer">전송 명령 · {url.split("/").pop()}</summary>
+            <div key={url}>
+              <PostEntry task={task} entry={id} url={url} editable={editable && (action.kind !== "log" || authorId === work.viewer)} onChange={onChange} />
+              <details><summary className="cursor-pointer">전송 명령 · {url.split("/").pop()}</summary>
               <code>unknot work post {taskId} --entry {id} --source {url}</code>
-            </details>)}
+              </details>
+            </div>)}
       </li>
     ))}
   </ol>;
@@ -121,6 +127,7 @@ export function TaskWorkPanel({ task, members, editable, onChange }: Props) {
       {work.missing.map((gap) => <p key={gap}>{gap}</p>)}
     </div>}
     {[...owners].map(([name, person]) => <p key={name}>{name} 담당 · {person}</p>)}
+    <JiraStatus taskId={task.id} sources={work.sources} />
     {error && <InlineNotification kind="error" lowContrast hideCloseButton title={error} role="alert" />}
     {editable && <fieldset disabled={busy}>
       <Stack gap={4}>
@@ -193,6 +200,6 @@ unknot work verify ${task.id} -- pnpm test
 unknot work publish ${task.id} --base main
 unknot work qa ${task.id} --plan qa.json`}</pre>
     </details>
-    <History work={work} taskId={task.id} />
+    <History work={work} task={task} editable={editable} onChange={onChange} />
   </Stack>;
 }

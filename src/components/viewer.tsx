@@ -1,9 +1,10 @@
 "use client";
 
+import type { ViewMode } from "@/lib/view-mode";
 import { createContext, useContext, type ReactNode } from "react";
 
 /** 로그인한 사람 가운데 화면이 분기에 쓰는 값. 서버 틀((app)/layout)이 세션에서 읽어 내려 준다. */
-export type ViewerInfo = { id: string; role: string };
+export type ViewerInfo = { id: string; role: string; viewMode: ViewMode };
 
 const ViewerContext = createContext<ViewerInfo | null>(null);
 

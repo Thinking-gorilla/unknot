@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { JiraError, jiraClient } from "../../../packages/cli/src/shared/jira";
+import { JiraError } from "../../../packages/cli/src/shared/jira";
 import { sourceUrl } from "@/lib/task-work";
 import type { App } from "../app";
 import type { Actor } from "../auth/actor";
@@ -8,22 +8,19 @@ import { GitHubError } from "../integrations/github";
 import { keyedHash } from "../security/keys";
 import { activeLinks, canWriteProject, usableRepo } from "./development";
 import { findProject, getTask, updateTask } from "./projects";
+import { jiraFailure, jiraOfActor } from "./jira-accounts";
+import { jiraKeysOf } from "./service-connections";
 
-const projectKeys = z.record(z.uuid(), z.array(z.string().regex(/^[A-Z][A-Z0-9_]*$/)).min(1));
-
-function jiraFor(app: App, projectId: string) {
-  try {
-    const keys = projectKeys.parse(JSON.parse(app.env.MCP_JIRA_PROJECTS ?? "{}"))[projectId];
-    if (!keys) throw fail("JIRA_NOT_CONFIGURED");
-    const jira = jiraClient(app.env);
-    function allowed(url: string) {
-      try { return keys.includes(jira.keyOf(url).split("-")[0]); }
-      catch { return false; }
-    }
-    return { jira, keys, allowed };
-  } catch {
-    throw fail("JIRA_NOT_CONFIGURED");
+/** 이 프로젝트에 허용한 Jira를 요청한 사람의 계정으로 연다. */
+export async function jiraFor(app: App, actor: Actor, project: { publicId: string; jiraKeys: string[] }) {
+  const { keys } = jiraKeysOf(app, project);
+  if (!keys.length) throw fail("JIRA_NOT_CONFIGURED");
+  const jira = await jiraOfActor(app, actor);
+  function allowed(url: string) {
+    try { return keys.includes(jira.keyOf(url).split("-")[0]); }
+    catch { return false; }
   }
+  return { jira, keys, allowed };
 }
 
 async function githubFor(app: App, projectId: number, name: string) {
@@ -44,9 +41,9 @@ export async function searchSources(app: App, actor: Actor, projectId: string, r
     return items.map(({ title, number }) => ({ title, url: "https://github.com/" + gh.repo + "/issues/" + number }))
       .filter((item) => (item.title + " " + item.url).toLowerCase().includes(term));
   }
-  const { keys, jira, allowed } = jiraFor(app, project.publicId);
+  const { keys, jira, allowed } = await jiraFor(app, actor, project);
   const items = await jira.search("project in (" + keys.join(",") + ") AND resolution = Unresolved ORDER BY updated DESC", 100)
-    .catch(() => { throw fail("ISSUE_LOOKUP_FAILED"); });
+    .catch((error) => { throw jiraFailure(error); });
   return items.filter((item) => allowed(item.url) && (item.title + " " + item.url).toLowerCase().includes(term));
 }
 
@@ -69,14 +66,15 @@ export async function resolveSource(app: App, actor: Actor, projectId: string, u
       },
     };
   }
-  const { jira, allowed } = jiraFor(app, project.publicId);
+  const { jira, allowed } = await jiraFor(app, actor, project);
   if (!allowed(url)) throw fail("ACTION_NOT_ALLOWED");
-  const source = await jira.get(url).catch(() => { throw fail("ISSUE_LOOKUP_FAILED"); });
+  const source = await jira.get(url).catch((error) => { throw jiraFailure(error); });
   if (source.url !== url) throw fail("RESOURCE_NOT_FOUND");
   return { source, send: (note: string, minutes?: number, date?: string) => jira.post(url, note, minutes, date) };
 }
 
-type Post = { taskId: string; expectedVersion: number; url: string; entry: string; confirmation?: string };
+export const postInput = z.strictObject({ expectedVersion: z.number().int().min(1), url: sourceUrl, entry: z.uuid(), confirmation: z.string().min(1).max(150).optional() });
+type Post = z.infer<typeof postInput> & { taskId: string };
 
 export async function postEntry(app: App, actor: Actor, input: Post, requestId: string) {
   const { taskId, expectedVersion, url, entry, confirmation } = input;
@@ -87,6 +85,8 @@ export async function postEntry(app: App, actor: Actor, input: Post, requestId: 
       !task.work.sources.some((s) => s.url === url)) throw fail("RESOURCE_NOT_FOUND");
   const minutes = event.action.kind === "log" ? event.action.minutes : undefined;
   if (minutes && url.startsWith("https://github.com/")) throw invalid("entry", "NOT_ALLOWED");
+  // 작업 로그는 보내는 사람의 공수로 쌓인다. 다른 사람의 기록을 내 이름으로 남기지 않는다.
+  if (minutes && !actor.isServiceAccount && event.authorId !== actor.userPublicId) throw fail("ACTION_NOT_ALLOWED");
   const { source, send } = await resolveSource(app, actor, task.projectId, url);
   const preview = { taskId, expectedVersion, entry, source, note: event.action.note, minutes };
   const now = app.now().getTime();
@@ -110,7 +110,7 @@ export async function postEntry(app: App, actor: Actor, input: Post, requestId: 
     if (rejected(error)) {
       // 원본 서비스가 요청을 받지 않았다(4xx). 등록되지 않은 것이 확실하므로 예약을 풀어 다시 보낼 수 있게 한다.
       await release(error);
-      throw fail("ISSUE_LOOKUP_FAILED");
+      throw jiraFailure(error);
     }
     // 시간 초과, 연결 끊김, 5xx는 등록됐는지 알 수 없다. 예약을 유지해 재시도로 인한 중복을 막는다.
     throw fail("POST_UNCONFIRMED");

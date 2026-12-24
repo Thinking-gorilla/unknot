@@ -84,7 +84,7 @@ export function fakeGitHub() {
     listIssues: async (installationId, fullName, scope) => {
       find(installationId, fullName);
       return repoIssues(fullName).filter(
-        (i) => !i.isPull && i.state === "open" && (!scope.label || i.labels.includes(scope.label)) && (!scope.milestone || i.milestone === scope.milestone),
+        (i) => !i.isPull && i.state === "open" && (!scope.assignee || i.assignees.includes(scope.assignee)) && (!scope.label || i.labels.includes(scope.label)) && (!scope.milestone || i.milestone === scope.milestone),
       );
     },
     addProjectItem: async (installationId, projectId, fullName, issueNumber) => {

@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, inArray, isNull, lt } from "drizzle-orm";
 import { z } from "zod";
 import { active, canStop, identity, OUTDATED_MESSAGE, PROTOCOL_VERSION, reportSchema, specSchema, validateSpec, type AgentView } from "@/lib/agent";
+import type { AgentToolView } from "@/lib/services";
 import type { App } from "../app";
 import type { Actor } from "../auth/actor";
 import { agentJobs, apiTokens, localAgents, projects, tasks } from "../db/schema";
@@ -46,6 +47,15 @@ export async function agentView(app: App, actor: Actor, taskId: string): Promise
     return { id: job.publicId, deviceId, taskId, version: job.version, spec: job.spec, createdAt: job.createdAt.toISOString(),
       state: expired ? "failed" : job.state, report: expired ? { jobId: job.publicId, log: "연결이 끊겼습니다. PC의 실행 결과를 확인하세요." } : job.report };
   }) };
+}
+
+/** 본인 PC의 실행기와 AI 도구(API 명세 26장). 다른 사람의 PC는 보여 주지 않는다. */
+export async function listAgentTools(app: App, actor: Actor): Promise<AgentToolView[]> {
+  const rows = await app.db.select({ agent: localAgents }).from(localAgents).innerJoin(apiTokens, eq(apiTokens.id, localAgents.tokenId))
+    .where(and(eq(localAgents.userId, actor.userId), isNull(apiTokens.revokedAt), gt(apiTokens.expiresAt, app.now())))
+    .orderBy(desc(localAgents.seenAt)).limit(10);
+  return rows.map(({ agent }) => ({ id: agent.publicId, name: agent.info.name, repo: agent.info.repo, online: agent.seenAt > cutoff(app),
+    seenAt: agent.seenAt.toISOString(), tools: agent.info.tools }));
 }
 
 export async function requestAgent(app: App, actor: Actor, taskId: string, input: z.infer<typeof agentInput>, requestId: string) {

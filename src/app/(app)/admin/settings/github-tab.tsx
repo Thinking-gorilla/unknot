@@ -23,10 +23,10 @@ const SETUP_FAILURE: Record<string, string> = {
   state: "연결 요청이 만료됐거나 다른 세션에서 시작됐습니다. 이 화면에서 다시 연결해 주세요.",
   auth: "GitHub 사용자 인증을 받지 못했습니다. 설치 중 인증 요청을 허용했는지 확인하고 다시 연결해 주세요.",
   installation: "이 설치에 접근할 수 없거나 다른 조직에 이미 연결된 설치입니다. GitHub에서 설치한 계정을 확인해 주세요.",
-  config: "서버에 GitHub App 설정이 없어 연결하지 못했습니다.",
+  config: "GitHub App 설정이 없어 연결하지 못했습니다.",
 };
 
-export function GitHubTab({ guarded, returned }: { guarded: Guard; returned?: GitHubReturn }) {
+export function GitHubTab({ guarded, returned, onOpenServices }: { guarded: Guard; returned?: GitHubReturn; onOpenServices: () => void }) {
   const [view, setView] = useState<GitHubView | null>(null);
   const [loadError, setLoadError] = useState("");
   // 고친 허용 목록. null 이면 서버 값 그대로.
@@ -108,8 +108,8 @@ export function GitHubTab({ guarded, returned }: { guarded: Guard; returned?: Gi
           kind="info"
           lowContrast
           hideCloseButton
-          title="서버에 GitHub App 설정이 없습니다."
-          subtitle="GITHUB_APP_ID, GITHUB_APP_SLUG, GITHUB_APP_PRIVATE_KEY, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_WEBHOOK_SECRET을 서버 환경에 넣고 다시 시작하면 연결할 수 있습니다."
+          title="GitHub App 설정이 없습니다."
+          subtitle="외부 서비스에서 GitHub App을 먼저 연결해 주세요."
         />
       ) : null}
       <Toolbar>
@@ -117,7 +117,9 @@ export function GitHubTab({ guarded, returned }: { guarded: Guard; returned?: Gi
           <Button size="md" kind={installation ? "tertiary" : "primary"} disabled={busy} onClick={() => void start()}>
             {installation ? "다른 설치로 다시 연결" : "GitHub App 연결"}
           </Button>
-        ) : null}
+        ) : (
+          <Button size="md" onClick={onOpenServices}>외부 서비스에서 설정</Button>
+        )}
         {installation && view.configured ? (
           <Button size="md" kind="ghost" disabled={busy} onClick={() => void busyRun(async () => setView(await api<GitHubView>("POST", "/admin/github/installation/sync")), "GitHub에서 저장소 목록을 다시 읽었습니다.")}>
             저장소 다시 읽기

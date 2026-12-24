@@ -1,3 +1,4 @@
+import { refreshConnections } from "@/server/integrations/connections";
 import { PgBoss } from "pg-boss";
 import { sql } from "drizzle-orm";
 import { createDatabase } from "@/server/db/client";
@@ -154,6 +155,8 @@ export async function startWorker(options: WorkerOptions) {
       stop: async () => undefined,
     } satisfies Queue,
   } as unknown as App;
+  // 운영 설정에서 바꾼 GitHub·AI 연결을 작업마다 다시 읽는다(코드·상태 정의서 22.2).
+  const fresh = () => refreshConnections(sweepApp, true);
   await boss.createQueue(WAITING_SWEEP_QUEUE);
   // 답변 대기 정리와 해결 뒤 무응답 종료(코드·상태 정의서 18.3)를 함께 돈다.
   // 세 정리는 서로 독립이다. 하나가 실패해도 나머지는 돈다.
@@ -169,9 +172,10 @@ export async function startWorker(options: WorkerOptions) {
   // GitHub 이관과 웹훅(API 명세 14.4, 14.6). 일시 오류는 던져서 큐가 다시 시도하게 한다.
   await boss.createQueue(GITHUB_TRANSFER_QUEUE);
   await boss.createQueue(GITHUB_WEBHOOK_QUEUE);
-  await boss.work<{ transferId: string }>(GITHUB_TRANSFER_QUEUE, async ([job]) => void (await processTransfer(sweepApp, job.data.transferId)));
+  await boss.work<{ transferId: string }>(GITHUB_TRANSFER_QUEUE, async ([job]) => void (await fresh(), await processTransfer(sweepApp, job.data.transferId)));
   await boss.work<{ deliveryId: string }>(GITHUB_WEBHOOK_QUEUE, async ([job]) => {
     try {
+      await fresh();
       await processWebhook(sweepApp, job.data.deliveryId);
     } catch (error) {
       if (job.retryCount >= GITHUB_RETRY.retryLimit) await markWebhookFailed(sweepApp, job.data.deliveryId);
@@ -181,22 +185,23 @@ export async function startWorker(options: WorkerOptions) {
 
   // AI 분류 추천(코드·상태 정의서 12.1). 일시 오류는 마지막 시도 전까지 던져서 다시 시도한다.
   await boss.createQueue(TRIAGE_QUEUE);
-  await boss.work<{ runId: string }>(TRIAGE_QUEUE, async ([job]) => void (await processTriage(sweepApp, job.data.runId, job.retryCount >= TRIAGE_RETRY.retryLimit)));
+  await boss.work<{ runId: string }>(TRIAGE_QUEUE, async ([job]) => void (await fresh(), await processTriage(sweepApp, job.data.runId, job.retryCount >= TRIAGE_RETRY.retryLimit)));
 
   // GitHub Project 등록, 작업 이슈, 이슈 가져오기(코드·상태 정의서 15.5·15.6).
   for (const queue of [GITHUB_PROJECT_ITEM_QUEUE, GITHUB_TASK_ISSUE_QUEUE, GITHUB_ISSUE_IMPORT_QUEUE]) await boss.createQueue(queue);
-  await boss.work<{ itemId: number }>(GITHUB_PROJECT_ITEM_QUEUE, async ([job]) => void (await processProjectItem(sweepApp, job.data.itemId)));
-  await boss.work<{ linkId: string }>(GITHUB_TASK_ISSUE_QUEUE, async ([job]) => void (await processTaskIssue(sweepApp, job.data.linkId)));
-  await boss.work<{ projectId: string; repositoryId?: string }>(GITHUB_ISSUE_IMPORT_QUEUE, async ([job]) => void (await processIssueImport(sweepApp, job.data.projectId, job.data.repositoryId)));
+  await boss.work<{ itemId: number }>(GITHUB_PROJECT_ITEM_QUEUE, async ([job]) => void (await fresh(), await processProjectItem(sweepApp, job.data.itemId)));
+  await boss.work<{ linkId: string }>(GITHUB_TASK_ISSUE_QUEUE, async ([job]) => void (await fresh(), await processTaskIssue(sweepApp, job.data.linkId)));
+  await boss.work<{ projectId: string; repositoryId?: string }>(GITHUB_ISSUE_IMPORT_QUEUE, async ([job]) => void (await fresh(), await processIssueImport(sweepApp, job.data.projectId, job.data.repositoryId)));
 
   // 처리 도중 멈춘 이관·작업 이슈(코드·상태 정의서 10.1·15.6). 워커가 GitHub 호출 도중 멈추면 큐는 다시 불러도 상태가 in_progress 라 아무 일도 하지 않는다.
   await boss.createQueue(GITHUB_STALE_QUEUE);
-  await boss.work(GITHUB_STALE_QUEUE, () =>
-    runSteps("멈춘 이관 정리", {
+  await boss.work(GITHUB_STALE_QUEUE, async () => {
+    await fresh();
+    await runSteps("멈춘 이관 정리", {
       transfers: () => sweepStaleTransfers(sweepApp),
       taskIssues: () => sweepStaleTaskIssues(sweepApp),
-    }),
-  );
+    });
+  });
   await boss.schedule(GITHUB_STALE_QUEUE, "*/5 * * * *");
 
   // SLA 경고·초과(코드·상태 정의서 14.4).

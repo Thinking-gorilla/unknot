@@ -238,6 +238,20 @@ body {
     content: "";
   }
 
+  .app-view-mode {
+    min-block-size: 2rem;
+    color: var(--cds-text-secondary);
+    font-size: 0.8125rem;
+    cursor: pointer;
+  }
+
+  .app-view-mode[aria-pressed="true"] {
+    color: var(--cds-text-inverse);
+    background-color: var(--cds-background-inverse);
+    font-weight: 600;
+  }
+
+  .app-view-mode:focus-visible,
   .app-sidebar-link:focus-visible,
   .app-sidebar-button:focus-visible,
   .app-content:focus-visible {
