@@ -10,6 +10,22 @@ export type JiraIssue = {
 };
 type RawIssue = { key: string; fields: { summary: string; issuetype?: { name: string } | null; assignee?: { accountId?: string; displayName: string } | null;
   status: { name: string; statusCategory: { key: string } } } };
+/** Jira 문서 형식(ADF)에서 글만 남긴다. 그림·첨부는 자리만 표시한다. */
+type Node = { type?: string; text?: string; attrs?: Record<string, unknown>; content?: Node[] };
+export function plainText(node: Node | null | undefined): string {
+  if (!node) return "";
+  const { type, attrs } = node;
+  if (type === "text") return node.text ?? "";
+  if (type === "hardBreak") return "\n";
+  if (type === "media" || type === "mediaInline") return "[첨부]";
+  if (type === "mention" || type === "emoji" || type === "status") return String(attrs?.text ?? "");
+  if (type === "inlineCard" || type === "blockCard") return String(attrs?.url ?? "");
+  const parts = (node.content ?? []).map(plainText);
+  if (type === "paragraph" || type === "heading" || type === "codeBlock") return parts.join("") + "\n";
+  if (type === "listItem" || type === "taskItem") return "- " + parts.join("").trim() + "\n";
+  if (type === "tableRow") return parts.map((part) => part.trim().replace(/\s*\n\s*/g, " ")).join(" | ") + "\n";
+  return parts.join("") + (type === "mediaSingle" || type === "mediaGroup" ? "\n" : "");
+}
 const DETAIL = ["summary", "status", "assignee", "issuetype"];
 
 /** Jira가 응답한 실패. status가 4xx면 요청이 반영되지 않은 것이 확실하다. */
@@ -90,6 +106,12 @@ export function jiraClient({ JIRA_URL, JIRA_EMAIL, JIRA_TOKEN }: Credentials | N
     async many(keys: string[]) {
       if (!keys.length) return [];
       return (await request<{ issues: RawIssue[] }>("issue/bulkfetch", { issueIdsOrKeys: keys, fields: DETAIL })).issues.map(detail);
+    },
+    /** 번호로 여러 건을 설명까지 읽는다. */
+    async describe(keys: string[]) {
+      if (!keys.length) return [];
+      const { issues } = await request<{ issues: (RawIssue & { fields: { description?: Node | null } })[] }>("issue/bulkfetch", { issueIdsOrKeys: keys, fields: [...DETAIL, "description"] });
+      return issues.map((issue) => ({ ...detail(issue), description: plainText(issue.fields.description).trim() }));
     },
     async assignees(projectKeys: string[]) {
       const query = new URLSearchParams({ projectKeys: projectKeys.join(","), maxResults: "1000" });

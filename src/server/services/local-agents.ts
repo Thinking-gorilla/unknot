@@ -21,8 +21,8 @@ export const syncInput = z.strictObject({
   // 실행기가 쓰는 형식의 번호. 보내지 않는 실행기는 이 칸을 넣기 전에 빌드한 것이다.
   protocol: z.number().int().positive().optional(),
 });
-const live = ["queued", "running", "stopping"] as const;
-const cutoff = (app: App) => new Date(app.now().getTime() - 45_000);
+export const live = ["queued", "running", "stopping"] as const;
+export const cutoff = (app: App) => new Date(app.now().getTime() - 45_000);
 
 async function usable(db: Db, projectId: number, name: string) {
   const link = (await activeLinks(db, projectId)).find(({ repo }) => repo.fullName.toLowerCase() === name.toLowerCase());
@@ -35,9 +35,12 @@ export async function agentView(app: App, actor: Actor, taskId: string): Promise
     .innerJoin(apiTokens, eq(apiTokens.id, localAgents.tokenId))
     .where(and(eq(localAgents.userId, actor.userId), gt(localAgents.seenAt, cutoff(app)),
       isNull(apiTokens.revokedAt), gt(apiTokens.expiresAt, app.now()))).orderBy(desc(localAgents.seenAt));
+  const linked = new Set((await activeLinks(app.db, task.projectId)).map(({ repo }) => repo.fullName.toLowerCase()));
   const devices = [];
   for (const { agent } of available) {
-    if (await usable(app.db, task.projectId, agent.info.repo)) devices.push({ ...agent.info, id: agent.publicId });
+    if (!await usable(app.db, task.projectId, agent.info.repo)) continue;
+    const related = agent.info.related?.filter((repo) => linked.has(repo.toLowerCase()));
+    devices.push({ ...agent.info, related, id: agent.publicId });
   }
   const rows = await app.db.select({ job: agentJobs, deviceId: localAgents.publicId }).from(agentJobs)
     .innerJoin(localAgents, eq(localAgents.id, agentJobs.agentId))
@@ -88,12 +91,18 @@ export async function requestAgent(app: App, actor: Actor, taskId: string, input
   return agentView(app, actor, taskId);
 }
 
-// 실행기는 외부 포트를 열지 않고 자신의 토큰으로 한 작업씩 가져간다. 끊긴 실행을 자동 재시도하지 않는다.
-export async function syncAgent(app: App, actor: Actor, input: z.infer<typeof syncInput>) {
+/** 에이전트가 쓸 수 있는 개인 토큰인지 확인한다. */
+export function agentToken(actor: Actor) {
   const token = actor.token;
   if (!token?.allowMcp || actor.isServiceAccount || !token.scopes.includes("projects:read") || !token.scopes.includes("projects:write")) {
     throw fail("TOKEN_NOT_ALLOWED");
   }
+  return token;
+}
+
+// 실행기는 외부 포트를 열지 않고 자신의 토큰으로 한 작업씩 가져간다. 끊긴 실행을 자동 재시도하지 않는다.
+export async function syncAgent(app: App, actor: Actor, input: z.infer<typeof syncInput>) {
+  const token = agentToken(actor);
   const { deviceId, info, report } = input;
   if (input.disconnect) {
     await app.db.update(localAgents).set({ seenAt: cutoff(app) }).where(and(eq(localAgents.publicId, deviceId),

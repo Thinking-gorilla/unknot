@@ -128,7 +128,7 @@ export function RepositoryPage({ projectId, repositoryId, initialTab = "transfer
       </div>
       {removed ? <InlineNotification className="mt-4" kind="info" lowContrast hideCloseButton title={`${dateTime(link.removedAt)}에 프로젝트에서 뺀 저장소입니다. 기록은 읽기만 할 수 있습니다.`} /> : null}
       {!removed && !link.usable ? (
-        <InlineNotification className="mt-4" kind="warning" lowContrast hideCloseButton title="이 저장소를 지금 쓸 수 없습니다." subtitle="사용 허용 해제, 접근 끊김, 설치 중지 가운데 하나입니다. 관리자가 운영 설정의 GitHub 탭을 확인해야 합니다." />
+        <InlineNotification className="mt-4" kind="warning" lowContrast hideCloseButton title="이 저장소를 지금 쓸 수 없습니다." subtitle="사용 허용 해제, 접근 끊김, 설치 중지 가운데 하나입니다. 관리자가 운영 설정의 외부 서비스 탭을 확인해야 합니다." />
       ) : null}
       <ResultToast notice={note} onDismiss={() => setNote(null)} />
 

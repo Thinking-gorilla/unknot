@@ -25,6 +25,8 @@ import { RepositorySection, type RepoLink } from "./repositories";
 import { ReleaseGroups } from "./release-groups";
 import { Gantt } from "./gantt";
 import { AgentPanel } from "./agent-panel";
+import { Connections } from "./connections";
+import { LocalFolders } from "./local-folders";
 import { JiraImport } from "./jira-import";
 import { TaskWorkPanel } from "./task-work-panel";
 import type { TaskWork } from "@/lib/task-work";
@@ -94,7 +96,7 @@ export type TaskDetail = Task & { work: TaskWork; tickets: { id: string; number:
 
 const STAGES = ["planning", "development", "qa", "release", "notice", "done"];
 const TAB_NAMES: Record<ProjectTab, string> = {
-  overview: "개요", timeline: "타임라인", board: "칸반 보드", calendar: "캘린더", list: "목록", development: "개발", releases: "릴리즈",
+  overview: "개요", timeline: "타임라인", board: "칸반 보드", calendar: "캘린더", list: "목록", development: "개발", releases: "릴리즈", connections: "연동",
 };
 const STATUSES = ["todo", "in_progress", "done"];
 type Note = { kind: "success" | "error" | "warning"; text: string };
@@ -285,7 +287,7 @@ export function Project({ projectId, isAdmin, initialTask, openAgent = false }: 
             <Fact label="운영 배포 예정일" value={project.releaseDate ?? "—"} />
             <Fact label="담당자" value={owners.map((m) => m.name).join(", ") || "—"} />
             <Fact label="구성원" value={project.members.filter((m) => m.role === "member").map((m) => m.name).join(", ") || "—"} />
-            <Fact label="GitHub 저장소" value={repos.length ? repos.map((r) => r.label).join(", ") : "연결 안 함"} />
+            <Fact label="GitHub 저장소" value={<Link className="cds--link" href="?tab=connections" scroll={false}>{repos.length ? repos.map((r) => r.label).join(", ") : "연결 안 함"}</Link>} />
           </dl>
           {project.description ? <p className="mt-2 whitespace-pre-wrap break-words text-sm text-app-emphasis">{project.description}</p> : null}
         </Box>
@@ -306,14 +308,18 @@ export function Project({ projectId, isAdmin, initialTask, openAgent = false }: 
         </Box>
       </div>
 
-      <RepositorySection projectId={project.id} links={project.repositories} members={project.members} canManage={project.canManage} run={run} />
-
-      <GithubSettings key={project.version} project={project} run={run} />
-
       {cycle ? <CycleSection project={project} cycle={cycle} onAction={setDialog} onRelease={(mode, repository) => setReleaseFor({ mode, repository })} /> : null}
 
       <MonthlyWorkReport staff projectId={project.id} compact />
       </> : null}
+
+      {view === "connections" ? (
+        <Connections project={{ id: project.id, name: project.name }} isAdmin={isAdmin} linked={project.repositories.length}>
+          <RepositorySection projectId={project.id} links={project.repositories} members={project.members} canManage={project.canManage} run={run} />
+          <GithubSettings key={project.version} project={project} run={run} />
+          <LocalFolders repositories={project.repositories.map(({ repository }) => repository.fullName)} />
+        </Connections>
+      ) : null}
 
       {view === "timeline" ? (
         <section className="mt-6">

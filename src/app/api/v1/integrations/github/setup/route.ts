@@ -5,7 +5,7 @@ import * as gh from "@/server/services/github";
 export const GET = route({ access: { kind: "session", roles: ["admin"] } }, async ({ app, actor, query, requestId }) => {
   const result = await gh.completeSetup(app, actor, query, requestId);
   const to = new URL("/admin/settings", app.env.APP_URL);
-  to.searchParams.set("tab", "github");
+  to.searchParams.set("tab", "services");
   if (result === "connected") to.searchParams.set("github", "connected");
   else {
     to.searchParams.set("github", "failed");

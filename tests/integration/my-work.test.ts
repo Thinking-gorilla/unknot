@@ -11,6 +11,7 @@ import { GET as issuesRoute } from "@/app/api/v1/me/work/issues/route";
 import { PUT as putView } from "@/app/api/v1/me/view-mode/route";
 import { GET as session } from "@/app/api/v1/auth/session/route";
 import { GET as projectList } from "@/app/api/v1/projects/route";
+import { GET as connections } from "@/app/api/v1/projects/[projectId]/connections/route";
 import { GET as work } from "@/app/api/v1/me/work/route";
 import { POST as postRoute } from "@/app/api/v1/tasks/[taskId]/post/route";
 import { GET as taskRoute, PATCH as patchTask } from "@/app/api/v1/tasks/[taskId]/route";
@@ -186,6 +187,18 @@ it("mine 은 관리자에게도 구성원인 프로젝트만 준다", async () =
   expect(await names("/x?active=true&mine=true")).toEqual([]);
   await t.db.insert(projectMembers).values({ projectId: clp.id, userId: people.admin.id, role: "member", addedBy: people.admin.id });
   expect(await names("/x?active=true&mine=true")).toEqual(["CLP"]);
+});
+
+it("프로젝트 연동 상태는 조직·프로젝트·본인 설정을 함께 준다", async () => {
+  const read = (c: typeof me, projectId: string) => c.call(connections, "GET", "/x", { params: { projectId } });
+  expect((await customer.call(connections, "GET", "/x", { params: { projectId: clp.publicId } })).status).toBe(403);
+  expect((await read(admin, "00000000-0000-4000-8000-000000000000")).status).toBe(404);
+  expect((await read(admin, clms.publicId)).body).toEqual({
+    github: { app: true, account: "demo", status: "active", allowed: 1, linked: 1 },
+    jira: { site, keys: ["CL"], source: "settings" },
+    me: { member: false, jira: false, github: null },
+  });
+  expect((await read(admin, clp.publicId)).body).toMatchObject({ github: { linked: 0 }, me: { member: true } });
 });
 
 it("내 업무에 내가 담당인 열린 티켓 수를 준다", async () => {

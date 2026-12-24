@@ -30,7 +30,7 @@ const TABLE = {
   JIRA_ACCOUNT_REJECTED: [409, "Jira가 저장된 내 토큰을 받지 않습니다. 내 계정에서 다시 연결해 주세요."],
   ISSUE_LOOKUP_FAILED: [502, "원본 이슈를 조회할 수 없습니다."],
   POST_UNCONFIRMED: [502, "외부 등록 여부를 확인한 뒤 reconcile_task_post로 처리하세요."],
-  SERVICE_IN_USE: [409, "GitHub App 설치가 연결돼 있습니다. GitHub 탭에서 연결을 끊은 뒤 다시 시도해 주세요."],
+  SERVICE_IN_USE: [409, "GitHub App 설치가 연결돼 있습니다. 아래 GitHub 설치에서 연결을 끊은 뒤 다시 시도해 주세요."],
   SERVICE_NOT_CONNECTED: [409, "연결하지 않은 서비스입니다. 먼저 연결해 주세요."],
   SERVICE_REJECTED: [422, "서비스가 인증 정보를 받지 않았습니다. 입력한 값과 권한을 확인해 주세요."],
   SERVICE_MODEL_UNKNOWN: [422, "이 API 키로 쓸 수 없는 모델입니다. 모델 이름을 확인해 주세요."],

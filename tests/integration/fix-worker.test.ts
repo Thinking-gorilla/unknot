@@ -60,19 +60,20 @@ describe("메일 발송", () => {
   it("같은 발송을 두 작업이 동시에 잡아도 한 번만 보내고, Message-ID 는 발송 기록마다 고정이다", async () => {
     const [target] = await t.db.insert(mailDeliveries).values({ organizationId, kind: "admin_notice", toEmail: "twice@worker.test", detail: { title: "시험", message: "본문" } }).returning();
     const sent: MailMessage[] = [];
+    let second: PromiseSettledResult<unknown> | undefined;
     const deps = {
       db: t.db,
       secret: TEST_SECRET,
       appUrl: APP_URL,
       send: async (message: MailMessage) => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
         sent.push(message);
+        // 보내기가 끝나기 전에 두 번째 작업을 끝까지 돌린다. 시간으로 맞추면 느린 PC에서 순서가 바뀐다.
+        if (sent.length === 1) [second] = await Promise.allSettled([deliverMail(deps, target.publicId)]);
       },
     };
     // 첫 작업이 보내는 도중에 같은 발송을 다른 작업이 집는다. 뒤의 작업은 보내지 않고 오류로 끝나 큐가 나중에 다시 부른다.
-    const results = await Promise.allSettled([deliverMail(deps, target.publicId), new Promise((resolve) => setTimeout(resolve, 20)).then(() => deliverMail(deps, target.publicId))]);
-    expect(results[0]).toEqual({ status: "fulfilled", value: "sent" });
-    expect(results[1]).toMatchObject({ status: "rejected", reason: expect.any(MailBusyError) });
+    expect(await deliverMail(deps, target.publicId)).toBe("sent");
+    expect(second).toMatchObject({ status: "rejected", reason: expect.any(MailBusyError) });
     expect(sent).toHaveLength(1);
     expect(sent[0].messageId).toBe(`<${target.publicId}@localhost>`);
     expect(messageIdOf("https://help.example.com", target.publicId)).toBe(`<${target.publicId}@help.example.com>`);
@@ -163,7 +164,7 @@ describe("로컬 에이전트 정리", () => {
     const oldDone = await job(stale.id, "success", ago(31 * DAY), { jobId: "00000000-0000-4000-8000-000000000002", log: "끝", finish: "success" });
     const recentDone = await job(idle.id, "failed", ago(5 * DAY));
 
-    expect(await cleanupLocalAgents(t.db, now)).toEqual({ failed: 2, jobs: 1, agents: 0 });
+    expect(await cleanupLocalAgents(t.db, now)).toEqual({ failed: 2, jobs: 1, agents: 0, pcs: 0 });
     const state = async (id: number) => (await t.db.select().from(agentJobs).where(eq(agentJobs.id, id)))[0];
     expect((await state(running.id)).state).toBe("running");
     expect(await state(lost.id)).toMatchObject({ state: "failed", report: { jobId: lost.publicId, log: "연결이 끊겼습니다. PC의 실행 결과를 확인하세요." } });
@@ -175,7 +176,7 @@ describe("로컬 에이전트 정리", () => {
 
     // 방금 실패로 닫은 실행은 30일 뒤에 지워지고, 그때 남은 실행 기록이 없는 실행기 행도 지워진다.
     const later = new Date(now.getTime() + 31 * DAY);
-    expect(await cleanupLocalAgents(t.db, later)).toEqual({ failed: 1, jobs: 3, agents: 3 });
+    expect(await cleanupLocalAgents(t.db, later)).toEqual({ failed: 1, jobs: 3, agents: 3, pcs: 0 });
     expect(await t.db.select().from(agentJobs)).toHaveLength(1);
     // 그때까지 진행 중이던 실행은 끊긴 것으로 닫혔고, 그 실행기 행은 실행 기록이 남아 있어 그대로다.
     expect((await t.db.select().from(localAgents)).map((row) => row.id)).toEqual([live.id]);

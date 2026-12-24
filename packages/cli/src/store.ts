@@ -49,6 +49,17 @@ export function deviceIdFor(server: string, root: string, token: string) {
   return id;
 }
 
+/** 서버마다 등록한 저장소 폴더와 검증 명령(코드·상태 정의서 21.4). 경로는 이 PC에만 둔다. */
+export type SavedFolder = { path: string; verify?: string[] };
+const folderFile = () => join(configDir(), "folders.json");
+export function readFolders(server: string): SavedFolder[] {
+  const saved = readJson<Record<string, unknown>>(folderFile(), {})[server];
+  return Array.isArray(saved) ? saved.filter((item): item is SavedFolder => typeof item?.path === "string" &&
+    (item.verify === undefined || (Array.isArray(item.verify) && item.verify.length > 0 && item.verify.every((part: unknown) => typeof part === "string")))) : [];
+}
+export const writeFolders = (server: string, folders: SavedFolder[]) =>
+  writePrivate(folderFile(), { ...readJson<Record<string, unknown>>(folderFile(), {}), [server]: folders });
+
 export const readConfig = () => readJson<Config>(configFile(), {});
 export const writeConfig = (config: Config) => writePrivate(configFile(), config);
 

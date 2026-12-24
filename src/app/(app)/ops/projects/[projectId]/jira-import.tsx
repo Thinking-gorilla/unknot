@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/app-modal";
 import { api, ApiFailure, failureText } from "@/lib/api";
 import { JIRA_IMPORT_MAX, JIRA_STATUS_FILTERS, type JiraImportResult, type JiraIssuePage, type JiraIssueView } from "@/lib/jira-import";
+import type { TaskDetail } from "./project";
 
 // ── Jira 이슈 가져오기 (API 명세 27장, 화면 설계 21장) ───────────
 
@@ -84,13 +85,13 @@ export function JiraImport({ projectId, isAdmin, onClose, onImported }: {
         {unset ? (
           <div>
             <InlineNotification kind="info" lowContrast hideCloseButton title="이 프로젝트에서 쓸 Jira가 설정되지 않았습니다."
-              subtitle={isAdmin ? "외부 서비스에서 Jira를 연결하고 이 프로젝트의 Jira 키를 골라 주세요." : "관리자에게 Jira 연결과 이 프로젝트의 Jira 키 설정을 요청해 주세요."} />
-            {isAdmin ? <Link className="cds--link mt-3 inline-block" href="/admin/settings?tab=services">외부 서비스 열기</Link> : null}
+              subtitle={isAdmin ? "연동 탭에서 막힌 단계를 확인하고 Jira 키를 골라 주세요." : "관리자에게 Jira 연결과 이 프로젝트의 Jira 키 설정을 요청해 주세요."} />
+            <Link className="cds--link mt-3 inline-block" href="?tab=connections" scroll={false} onClick={onClose}>연동 탭 열기</Link>
           </div>
         ) : noAccount ? (
           <div>
             <InlineNotification kind="info" lowContrast hideCloseButton title={failureText(error)} subtitle="본인의 Jira 권한으로 이슈를 보고, 본인 이름으로 공수와 댓글을 남깁니다." />
-            <Link className="cds--link mt-3 inline-block" href="/account#work-accounts">내 계정 열기</Link>
+            <Link className="cds--link mt-3 inline-block" href="?tab=connections" scroll={false} onClick={onClose}>연동 탭에서 연결</Link>
           </div>
         ) : (
           <>
@@ -155,7 +156,10 @@ export function JiraImport({ projectId, isAdmin, onClose, onImported }: {
 }
 
 /** 작업에 연결된 Jira 이슈의 지금 상태. 열 때와 새로 고칠 때 Jira에서 읽는다. */
-export function JiraStatus({ taskId, sources }: { taskId: string; sources: { url: string }[] }) {
+export function JiraStatus({ task, sources, editable, onChange }: { task: TaskDetail; sources: { url: string }[]; editable: boolean; onChange(task: TaskDetail): void }) {
+  const taskId = task.id;
+  const [filling, setFilling] = useState(false);
+  const [notice, setNotice] = useState("");
   const urls = sources.filter(({ url }) => url.includes("/browse/")).map(({ url }) => url).join("\n");
   const [items, setItems] = useState<JiraIssueView[] | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -170,6 +174,19 @@ export function JiraStatus({ taskId, sources }: { taskId: string; sources: { url
     }, (failure) => live && setError(failure));
     return () => { live = false; };
   }, [taskId, urls, tick]);
+  async function fill() {
+    setFilling(true);
+    setNotice("");
+    try {
+      const next = await api<TaskDetail>("POST", `/tasks/${taskId}/jira-description`, { body: { expectedVersion: task.version } });
+      if (next.description) onChange(next);
+      else setNotice("Jira 이슈에도 설명이 없습니다.");
+    } catch (failure) {
+      setNotice(failureText(failure));
+    } finally {
+      setFilling(false);
+    }
+  }
   if (!urls) return null;
   return (
     <div className="bg-app-surface-muted p-4 text-sm">
@@ -188,6 +205,11 @@ export function JiraStatus({ taskId, sources }: { taskId: string; sources: { url
           </p>
         );
       })}
+      {editable && !task.description && <div className="mt-2">
+        <p>작업 설명이 비어 있습니다. AI가 원인을 찾을 때 설명을 참고합니다.</p>
+        <Button kind="tertiary" size="sm" className="mt-2" disabled={filling} onClick={() => void fill()}>Jira 설명 가져오기</Button>
+      </div>}
+      {notice && <p role="alert" className="mt-2">{notice}</p>}
     </div>
   );
 }

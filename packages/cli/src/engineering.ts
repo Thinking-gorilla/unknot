@@ -28,9 +28,12 @@ async function execute(command: string, args: string[], options = {}) {
 export const git = async (...args: string[]) => (await execute("git", args, { maxBuffer: 8_000_000 })).stdout.trim();
 export const revision = () => git("rev-parse", "HEAD");
 
+/** GitHub 원격 주소에서 조직/저장소 이름을 읽는다. 다른 주소면 undefined다. */
+export const githubName = (url: string) =>
+  url.match(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?$/)?.[1];
+
 export async function repositoryName() {
-  const url = await git("remote", "get-url", "origin");
-  const name = url.match(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?$/)?.[1];
+  const name = githubName(await git("remote", "get-url", "origin"));
   if (!name) throw Error("GitHub origin을 확인하세요.");
   return name;
 }
@@ -80,6 +83,23 @@ export async function runLocal(command: string, args: string[], input?: string) 
     }
   });
 }
+
+/** 이 커밋에서 글자 그대로 찾아 파일별 일치 줄 수를 센다. 대소문자는 구분하지 않는다. */
+export async function grepCounts(term: string, sha: string) {
+  const { stdout } = await execute("git", ["-c", "core.quotepath=off", "grep", "-c", "-I", "-i", "-F", "-e", term, sha, "--"], { maxBuffer: 20_000_000 })
+    .catch((error: Error) => {
+      // 찾은 것이 없으면 git grep은 1로 끝난다.
+      if ((error.cause as { code?: number } | undefined)?.code === 1) return { stdout: "" };
+      throw error;
+    });
+  return stdout.split("\n").flatMap((line) => {
+    const found = line.match(/^[0-9a-f]{40}:(.+):(\d+)$/);
+    return found ? [{ path: found[1], count: Number(found[2]) }] : [];
+  });
+}
+/** 이 커밋의 파일 내용. 앞뒤 공백을 지우지 않아 줄 번호가 맞는다. */
+export const fileAt = async (path: string, sha: string) =>
+  (await execute("git", ["show", sha + ":" + path], { maxBuffer: 8_000_000 })).stdout as string;
 
 export async function verifiedFiles(report: string, sha: string) {
   const files = new Set<string>();

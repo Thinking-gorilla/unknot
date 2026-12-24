@@ -193,8 +193,8 @@ export function Operations() {
         </Table>
         <p className="mt-2 text-xs text-(--cds-text-secondary)">
           저장소 허용과 설치 연결은{" "}
-          <Link className="cds--link" href="/admin/settings?tab=github">
-            운영 설정의 GitHub 탭
+          <Link className="cds--link" href="/admin/settings?tab=services">
+            운영 설정의 외부 서비스 탭
           </Link>
           에서 고칩니다.
         </p>

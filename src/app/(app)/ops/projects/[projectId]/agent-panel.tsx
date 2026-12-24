@@ -7,6 +7,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { actions, active, canStop, providers, specSchema, stagesFor, validateSpec,
   type Action, type AgentView, type Choice, type Device, type Job, type Spec, type Stage } from "@/lib/agent";
 import { api, dateTime, failureText } from "@/lib/api";
+import type { TaskWork } from "@/lib/task-work";
 import type { TaskDetail } from "./project";
 
 const states = { queued: "PC 응답 대기", running: "실행 중", stopping: "중지 중", success: "완료", failed: "실패", cancelled: "중지됨" };
@@ -24,15 +25,18 @@ function JobResult({ job }: { job: Job }) {
   </div>;
 }
 
-function Preferences({ device, viewer, submit, disabled, preview }: {
-  device: Device; viewer: string; submit(spec: Spec): void; disabled: boolean; preview?: Job;
+const foldersPath = (projectId: string) => `/ops/projects/${projectId}?tab=connections#local-folders`;
+
+function Preferences({ device, work, submit, disabled, preview, folders }: {
+  folders: string;
+  device: Device; work: TaskWork; submit(spec: Spec): void; disabled: boolean; preview?: Job;
 }) {
-  const key = "unknot.models." + viewer + "." + device.repo;
+  const key = "unknot.models." + work.viewer + "." + device.repo;
   const [choices, setChoices] = useState<Spec["choices"]>(() => {
     try { return specSchema.shape.choices.parse(JSON.parse(localStorage.getItem(key) ?? "{}")); }
     catch { return {}; }
   });
-  const [action, setAction] = useState<Action>("analyze");
+  const [action, setAction] = useState<Action>("investigate");
   const [paths, setPaths] = useState("");
   const [note, setNote] = useState("");
   const [base, setBase] = useState("main");
@@ -42,7 +46,12 @@ function Preferences({ device, viewer, submit, disabled, preview }: {
   const [confirming, setConfirming] = useState<{ spec: Spec; lines: string[] } | null>(null);
   const stages = stagesFor(action);
   const diffable = ["edit", "flow", "review", "status"].includes(action);
-  const needsFiles = stages.length > 0 || action === "commit" || action === "status";
+  const needsFiles = (stages.length > 0 && action !== "investigate") || action === "commit" || action === "status";
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const found = work.events.findLast((event) => event.action.kind === "analysis" && same(event.action.repo, device.repo))?.action;
+  const foundPaths = found?.kind === "analysis" ? [...new Set(found.files.map((file) => file.replace(/:\d+$/, "")))].slice(0, 8) : [];
+  const searched = [device.repo, ...(device.related ?? [])];
+  const unread = work.repositories.filter((repo) => !searched.some((name) => same(name, repo)));
   const selected: Spec["choices"] = {};
   const selectors = stages.map((stage: Stage) => {
     const saved = choices[stage];
@@ -82,7 +91,7 @@ function Preferences({ device, viewer, submit, disabled, preview }: {
     catch (error) { return setWarning((error as Error).message); }
     const lines = [device.name + " · " + device.repo, actions[action],
       ...stages.map((s) => providers[selected[s]!.provider] + " " + selected[s]!.model),
-      ...parsed.data.paths, stages.length ? "작업 설명과 선택한 파일을 AI에 보냅니다." : "",
+      ...parsed.data.paths, action === "investigate" ? "작업 설명과 아래 저장소에서 찾은 파일을 AI에 보냅니다.\n" + searched.join("\n") : stages.length ? "작업 설명과 선택한 파일을 AI에 보냅니다." : "",
       parsed.data.includeDiff ? "코드 차이를 서버에 저장합니다." : "",
       action === "publish" ? preview?.report?.result : ""].filter((line): line is string => !!line);
     setConfirming({ spec: parsed.data, lines });
@@ -101,6 +110,12 @@ function Preferences({ device, viewer, submit, disabled, preview }: {
       {Object.entries(actions).map(([id, label]) => <SelectItem value={id} key={id} text={label} />)}
     </Select>
     {selectors}
+    {action === "investigate" && <div className="space-y-1 text-sm wrap-anywhere">
+      <p>작업 제목과 설명으로 관련 코드를 찾아 원인과 고칠 파일을 제안합니다. 파일은 바꾸지 않으며 몇 분 걸릴 수 있습니다.</p>
+      <p>찾는 저장소: {searched.join(", ")}</p>
+      {unread.length > 0 && <p>이 PC가 읽지 못하는 저장소: {unread.join(", ")}. 함께 찾으려면 <Link className="cds--link" href={folders}>연동 탭</Link>에서 폴더를 등록하세요.</p>}
+    </div>}
+    {needsFiles && foundPaths.length > 0 && <Button kind="tertiary" size="sm" onClick={() => setPaths(foundPaths.join("\n"))}>분석에서 찾은 파일 {foundPaths.length}개 넣기</Button>}
     {needsFiles && <TextArea id="agent-paths" rows={2} labelText="저장소 기준 파일 경로" helperText="한 줄에 한 파일씩 입력하세요. AI에는 Git이 추적하는 소스 파일을 최대 8개, 합계 120KB까지 보냅니다."
       value={paths} onChange={(e) => setPaths(e.target.value)} placeholder="src/orders.ts" />}
     {["edit", "flow"].includes(action) && <p className="text-sm">먼저 작업 브랜치를 준비하세요. 수정은 지정한 파일에만 적용하며 커밋 전 직접 검토할 수 있습니다.</p>}
@@ -171,15 +186,12 @@ export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange(task
         {!device && <SelectItem value="" text="연결된 PC를 선택하세요." />}
         {view.devices.map((d) => <SelectItem key={d.id} value={d.id} text={d.name + " · " + d.repo + (view.devices.length > 1 ? " · " + d.path : "")} />)}
       </Select>
-      {device && <Preferences key={device.id} device={device} viewer={task.work.viewer} disabled={busy || running}
+      {device && <Preferences key={device.id} folders={foldersPath(task.projectId)} device={device} work={task.work} disabled={busy || running}
         preview={view.jobs.find((j) => j.deviceId === device.id && j.spec.action === "preview" && j.state === "success" && j.version === task.version)}
         submit={(spec) => void send({ kind: "start", deviceId: device.id, expectedVersion: task.version, spec, confirm: true })} />}
     </> : <div className="space-y-3 bg-app-surface-muted p-4 text-sm">
-      <strong>이 프로젝트에 연결된 PC가 없습니다.</strong>
-      <p>① 프로젝트 개요에서 GitHub 저장소를 연결합니다.</p>
-      <p>② <Link className="cds--link" href="/account">내 계정</Link>에서 프로젝트 읽기·쓰기와 MCP를 허용한 개인 토큰을 만듭니다.</p>
-      <p>③ 해당 PC에서 서버 주소, 토큰, 저장소 경로를 설정하고 에이전트를 시작합니다. 연결 후 자동으로 표시됩니다.</p>
-      <code>node packages/cli/dist/agent.js</code>
+      <strong>이 프로젝트의 저장소 폴더를 가진 PC가 연결돼 있지 않습니다.</strong>
+      <p><Link className="cds--link" href={foldersPath(task.projectId)}>연동 탭의 내 PC의 저장소 폴더</Link>에서 PC를 연결하고 폴더를 등록하세요. 등록하면 여기에 자동으로 나타납니다.</p>
     </div>}
     {last && <div className="space-y-3 border-t border-(--cds-border-subtle-00) pt-4">
       <div className="flex items-center justify-between">

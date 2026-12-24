@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { createPrivateKey } from "node:crypto";
 import { z } from "zod";
 import { GITHUB_EVENTS, GITHUB_PERMISSIONS, type CheckError, type JiraProjectView, type ServiceName, type ServicesView, type ServiceView } from "@/lib/services";
@@ -243,7 +243,6 @@ export async function setJiraKeys(app: App, actor: Actor, projectId: string, inp
 
 export async function servicesView(app: App, actor: Actor): Promise<ServicesView> {
   const rows = await app.db.select().from(serviceConnections).where(eq(serviceConnections.organizationId, actor.organizationId));
-  const list = await app.db.select().from(projects).where(and(eq(projects.organizationId, actor.organizationId), eq(projects.isActive, true))).orderBy(asc(sql`lower(${projects.name})`));
   const base = new URL(app.env.APP_URL);
   const local = base.hostname === "localhost" || base.hostname.endsWith(".local") || /^[\d.]+$/.test(base.hostname) || base.hostname.startsWith("[");
   return {
@@ -253,7 +252,6 @@ export async function servicesView(app: App, actor: Actor): Promise<ServicesView
       webhookUrl: new URL("/api/v1/webhooks/github", base).toString(),
       webhookReachable: base.protocol === "https:" && !local,
     },
-    projects: list.map((row) => ({ id: row.publicId, name: row.name, ...jiraKeysOf(app, row) })),
     agents: await listAgentTools(app, actor),
   };
 }

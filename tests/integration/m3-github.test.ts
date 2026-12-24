@@ -142,7 +142,7 @@ describe("설치 연결과 사용 저장소", () => {
 
     const again = new URL((await admin.call(startInstall, "POST", "/x")).body.url).searchParams.get("state")!;
     const ok = await back(`installation_id=${INSTALLATION}&state=${again}&code=user:octo`);
-    expect(ok.headers.get("location")).toBe(`${APP_URL}/admin/settings?tab=github&github=connected`);
+    expect(ok.headers.get("location")).toBe(`${APP_URL}/admin/settings?tab=services&github=connected`);
     const view = await admin.call(installationView, "GET", "/x");
     expect(view.body.installation).toMatchObject({ accountLogin: "acme", status: "active" });
     expect(view.body.repositories.map((r: { fullName: string; allowed: boolean }) => [r.fullName, r.allowed])).toEqual([
