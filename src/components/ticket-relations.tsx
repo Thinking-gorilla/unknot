@@ -4,11 +4,12 @@ import { Button, InlineNotification, RadioButton, RadioButtonGroup, Tag, TextInp
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiFailure, failureText, STATUS_NAMES, STATUS_TAGS } from "@/lib/api";
+import { searchTickets, ticketSearchError, type TicketHit } from "@/lib/ticket-search";
 
 type RelTicket = { id: string; number: string; title: string; status: string; customer: { name: string } | null };
 type Rel = { relationId: string; ticket: RelTicket; createdAt: string };
 export type Relations = { primary: Rel | null; duplicates: Rel[]; related: Rel[]; hidden: number };
-type Hit = { id: string; number: string; title: string; status: string };
+type Hit = TicketHit;
 
 /** 관련·중복 관계(API 명세 22.1). 티켓이 바뀔 때(version) 다시 읽는다. */
 export function useRelations(ticketId: string, version: number) {
@@ -83,10 +84,9 @@ export function RelationsSection({
     setBusy(true);
     setError("");
     try {
-      const page = await api<{ items: Hit[] }>("GET", `/tickets?scope=all&limit=10&query=${encodeURIComponent(term.trim())}`);
-      setHits(page.items.filter((t) => t.id !== ticketId));
+      setHits((await searchTickets(term)).filter((t) => t.id !== ticketId));
     } catch (failure) {
-      setError(failure instanceof ApiFailure && failure.fieldCode("query") === "TOO_SHORT" ? "두 글자 이상 적어 주세요." : failureText(failure));
+      setError(ticketSearchError(failure));
     } finally {
       setBusy(false);
     }

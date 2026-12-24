@@ -1,6 +1,7 @@
 "use client";
 
-import { InlineNotification, Modal, Select, SelectItem, SelectItemGroup, Stack, TextArea } from "@carbon/react";
+import { InlineNotification, Select, SelectItem, SelectItemGroup, Stack, TextArea } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import { useState } from "react";
 import { api, ApiFailure, DISPOSITION_NAMES, failureText, isConflict } from "@/lib/api";
 

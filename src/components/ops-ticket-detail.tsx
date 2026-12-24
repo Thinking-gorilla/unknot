@@ -1,8 +1,9 @@
 "use client";
 
 import {
-  Button, InlineNotification, Modal, Select, SelectItem, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextArea, TextInput,
+  Button, InlineNotification, Select, SelectItem, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextArea, TextInput,
 } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -16,12 +17,16 @@ import { OlaPanel } from "@/components/ticket-ola";
 import { RelationsSection, useRelations } from "@/components/ticket-relations";
 import { SlaPanel } from "@/components/ticket-sla";
 import { TriagePanel } from "@/components/ticket-triage";
-import { DevelopmentSection, missingOf, missingText, transferMoving, VerificationSection, type Development } from "@/components/ticket-development";
+import { DevelopmentSection } from "@/components/ticket-development";
+import { missingOf, missingText, transferMoving, type Development } from "@/components/ticket-development-shared";
+import { VerificationSection } from "@/components/ticket-verification";
 import {
   api, ApiFailure, CHANNEL_NAMES, dateTime, DISPOSITION_CATEGORY_NAMES, DISPOSITION_NAMES, duration, IMPACT_NAMES, minutesText, newKey, PRIORITY_NAMES, PRIORITY_TAGS, priorityOf, STATUS_NAMES, STATUS_TAGS, TASK_STATUS_NAMES, today,
   TYPE_NAMES, URGENCY_NAMES,
 } from "@/lib/api";
 import { useTicketOptions, type StaffOptions, type TicketOptionsView } from "@/lib/options";
+import { usePolling } from "@/lib/use-visible";
+import { useViewer } from "@/components/viewer";
 import { TICKET_WORK_PHASE_NAMES, TICKET_WORK_PHASES, type TicketWorkPhase } from "@/lib/ticket-work";
 import type { AnalysisDraft } from "@/lib/ticket-analysis";
 
@@ -63,8 +68,6 @@ type OpsDetail = BaseDetail & {
   /** 최근 배포 없는 처분(API 명세 22.2). */
   disposition: { id: string; reason: string; category: string; decidedBy: { name: string }; decidedAt: string } | null;
 };
-type Session = { user: { id: string; role: string } };
-
 // 상태 전이 버튼(코드·상태 정의서 9.3). 글이 필요한 동작은 창에서 받는다.
 type ActionSpec = { label: string; kind: "primary" | "secondary" | "tertiary" | "danger--tertiary"; heading: string; field?: string; helper: string; submit: string; done: string };
 const ACTIONS: Record<string, ActionSpec> = {
@@ -100,29 +103,20 @@ const ACTION_ORDER = ["start", "resume", "wait", "resolve", "close", "reopen", "
 
 /** SCR-12 담당자 티켓 상세. 보이는 버튼은 서버가 준 can 으로 고른다. */
 export function OpsTicketDetail({ ticketId, intake = false, onIntakeChanged }: { ticketId: string; intake?: boolean; onIntakeChanged?: () => void }) {
-  const { ticket, setTicket, error, reload, run, toast } = useTicket<OpsDetail>(ticketId);
+  const { ticket, error, reload, refresh, run, busy, toast } = useTicket<OpsDetail>(ticketId);
   const { options, staff } = useTicketOptions();
   const [action, setAction] = useState<string | null>(null);
   const [disposing, setDisposing] = useState(false);
   const [editor, setEditor] = useState<"task" | "release" | null>(null);
-  const [me, setMe] = useState<Session["user"] | null>(null);
+  // 로그인한 사람은 서버 틀이 내려 준다. 화면에서 세션을 다시 읽지 않는다.
+  const me = useViewer();
   const [analysisDraft, setAnalysisDraft] = useState<AnalysisDraft | null>(null);
   const { relations, setRelations, reload: reloadRelations } = useRelations(ticketId, ticket?.version ?? 0);
   // 저장소별 이관 가운데 하나라도 만드는 중이면 다시 읽는다.
   const devState = ticket?.development;
   const transferStatus = (devState?.transfers ?? (devState?.transfer ? [devState.transfer] : [])).some((t) => transferMoving(t.status)) ? "queued" : devState?.transfer?.status;
-  useEffect(() => {
-    api<Session>("GET", "/auth/session").then((session) => setMe(session.user), () => undefined);
-  }, []);
-
-  // 이관이 끝날 때까지 몇 초마다 다시 읽는다. 실패는 조용히 넘기고 다음에 다시 읽는다.
-  useEffect(() => {
-    if (!transferMoving(transferStatus)) return;
-    const timer = setInterval(() => {
-      api<OpsDetail>("GET", `/tickets/${ticketId}`).then(setTicket, () => undefined);
-    }, 4000);
-    return () => clearInterval(timer);
-  }, [transferStatus, ticketId, setTicket]);
+  // 이관이 끝날 때까지 몇 초마다 다시 읽는다. 실패는 조용히 넘기고 다음에 다시 읽는다. 가려진 탭에서는 쉰다.
+  usePolling(refresh, transferMoving(transferStatus) ? 4000 : null);
 
   if (error) return <TicketLoadError error={error} backHref={intake ? "/ops/inbox" : "/ops/tickets"} />;
   if (!ticket) return <TicketSkeleton />;
@@ -188,7 +182,7 @@ export function OpsTicketDetail({ ticketId, intake = false, onIntakeChanged }: {
         </div>
         <div className="flex flex-wrap gap-2">
           {ACTION_ORDER.filter((name) => can.includes(name)).map((name) => (
-            <Button key={name} kind={ACTIONS[name].kind} size="md" onClick={() => (name === "start" || name === "resume" ? void transition(name) : setAction(name))}>
+            <Button key={name} kind={ACTIONS[name].kind} size="md" disabled={busy} onClick={() => (name === "start" || name === "resume" ? void transition(name) : setAction(name))}>
               {ACTIONS[name].label}
             </Button>
           ))}
@@ -240,7 +234,7 @@ export function OpsTicketDetail({ ticketId, intake = false, onIntakeChanged }: {
             <Conversation messages={ticket.messages} staff />
           </section>
 
-          {ticket.drafts.length ? <Drafts ticket={ticket} run={run} /> : null}
+          {ticket.drafts.length ? <Drafts ticket={ticket} run={run} busy={busy} /> : null}
 
           {can.includes("reply") || can.includes("note") ? (
             <section className="mt-6">
@@ -324,7 +318,7 @@ export function OpsTicketDetail({ ticketId, intake = false, onIntakeChanged }: {
               {ticket.releaseUpdate.rolledBack ? <Tag type="red">운영 배포 롤백</Tag> : null}
             </> : <p className="text-sm text-(--cds-text-secondary)">검증을 통과한 운영 반영 내용을 요청자에게 공개할 수 있습니다.</p>}
           </section> : null}
-          <TimeEntries ticket={ticket} run={run} />
+          <TimeEntries ticket={ticket} run={run} busy={busy} />
           {ticket.satisfaction ? <section className="mt-8">
             <h2 className="mb-2 text-lg font-semibold">요청자 만족도</h2>
             <p className="text-sm">{ticket.satisfaction.rating} / 5점</p>
@@ -673,7 +667,7 @@ function TimesPanel({ ticket }: { ticket: OpsDetail }) {
 
 type Run = (action: () => Promise<OpsDetail | void>, done?: string) => Promise<boolean>;
 
-function TimeEntries({ ticket, run }: { ticket: OpsDetail; run: Run }) {
+function TimeEntries({ ticket, run, busy }: { ticket: OpsDetail; run: Run; busy: boolean }) {
   const [entry, setEntry] = useState({ workDate: today(), minutes: "", note: "", phase: "" });
   const canLog = ticket.can.includes("log_time");
   const minutes = Number(entry.minutes);
@@ -681,7 +675,7 @@ function TimeEntries({ ticket, run }: { ticket: OpsDetail; run: Run }) {
   return (
     <section className="mt-10">
       <h2 className="mb-1 text-lg font-semibold">투입시간</h2>
-      <TimeEstimate key={ticket.estimatedMinutes ?? "unset"} ticket={ticket} run={run} />
+      <TimeEstimate key={ticket.estimatedMinutes ?? "unset"} ticket={ticket} run={run} busy={busy} />
       <p className="mb-3 text-sm text-(--cds-text-secondary)">취소한 기록은 합계에서 빠집니다.</p>
       {canLog ? (
         <form
@@ -708,7 +702,7 @@ function TimeEntries({ ticket, run }: { ticket: OpsDetail; run: Run }) {
           <div className="min-w-48 flex-1">
             <TextInput id="time-note" size="md" labelText="작업 내용" maxLength={500} value={entry.note} onChange={(e) => setEntry({ ...entry, note: e.target.value })} />
           </div>
-          <Button type="submit" size="md" kind="tertiary" disabled={!valid}>
+          <Button type="submit" size="md" kind="tertiary" disabled={!valid || busy}>
             기록
           </Button>
         </form>
@@ -758,7 +752,7 @@ function TimeEntries({ ticket, run }: { ticket: OpsDetail; run: Run }) {
   );
 }
 
-function TimeEstimate({ ticket, run }: { ticket: OpsDetail; run: Run }) {
+function TimeEstimate({ ticket, run, busy }: { ticket: OpsDetail; run: Run; busy: boolean }) {
   const [value, setValue] = useState(ticket.estimatedMinutes?.toString() ?? "");
   const estimate = value === "" ? null : Number(value);
   const diff = ticket.estimatedMinutes === null ? null : ticket.times.timeSpentMinutes - ticket.estimatedMinutes;
@@ -775,14 +769,14 @@ function TimeEstimate({ ticket, run }: { ticket: OpsDetail; run: Run }) {
       }
     }}>
       <TextInput id="time-estimate" labelText="예상 투입 (분)" size="md" inputMode="numeric" maxLength={7} value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, ""))} />
-      <Button type="submit" size="md" kind="tertiary" disabled={estimate === ticket.estimatedMinutes || estimate !== null && (estimate < 1 || estimate > 1_000_000)}>예상 시간 저장</Button>
+      <Button type="submit" size="md" kind="tertiary" disabled={busy || estimate === ticket.estimatedMinutes || estimate !== null && (estimate < 1 || estimate > 1_000_000)}>예상 시간 저장</Button>
     </form> : null}
   </div>;
 }
 
 // ── 답변 초안 ───────────────────────────────────────────────────
 
-function Drafts({ ticket, run }: { ticket: OpsDetail; run: Run }) {
+function Drafts({ ticket, run, busy }: { ticket: OpsDetail; run: Run; busy: boolean }) {
   const [review, setReview] = useState<{ draft: Draft; body: string } | null>(null);
   const canSend = ticket.can.includes("reply");
   return (
@@ -808,7 +802,7 @@ function Drafts({ ticket, run }: { ticket: OpsDetail; run: Run }) {
                   검토 후 보내기
                 </Button>
               ) : null}
-              <Button size="sm" kind="ghost" onClick={() => void run(() => api<OpsDetail>("POST", `/drafts/${draft.id}/discard`), "초안을 버렸습니다.")}>
+              <Button size="sm" kind="ghost" disabled={busy} onClick={() => void run(() => api<OpsDetail>("POST", `/drafts/${draft.id}/discard`), "초안을 버렸습니다.")}>
                 버리기
               </Button>
             </div>
@@ -821,7 +815,7 @@ function Drafts({ ticket, run }: { ticket: OpsDetail; run: Run }) {
         modalHeading="초안 검토 후 보내기"
         primaryButtonText="공개 답변으로 보내기"
         secondaryButtonText="취소"
-        primaryButtonDisabled={!review?.body.trim()}
+        primaryButtonDisabled={!review?.body.trim() || busy}
         onRequestClose={() => setReview(null)}
         onRequestSubmit={async () => {
           if (!review) return;

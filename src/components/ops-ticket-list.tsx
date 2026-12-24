@@ -6,10 +6,12 @@ import {
 } from "@carbon/react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { ListLoading } from "@/components/list-state";
 import { BulkTeamModal, SavedViews } from "@/components/ticket-views";
-import { AGE_NAMES, api, CHANNEL_NAMES, dateTime, failureText, PRIORITY_NAMES, PRIORITY_TAGS, STATUS_NAMES, STATUS_TAGS, TYPE_NAMES } from "@/lib/api";
+import { AGE_NAMES, api, CHANNEL_NAMES, dateTime, PRIORITY_NAMES, PRIORITY_TAGS, STATUS_NAMES, STATUS_TAGS, TYPE_NAMES } from "@/lib/api";
 import { useTicketOptions } from "@/lib/options";
+import { useCursorList } from "@/lib/use-cursor-list";
 
 type Item = {
   id: string;
@@ -78,13 +80,8 @@ export function OpsTicketList() {
   const params = useSearchParams();
   const { options, staff } = useTicketOptions();
   const [query, setQuery] = useState(params.get("query") ?? "");
-  const [items, setItems] = useState<Item[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
-  const [error, setError] = useState("");
   const [selected, setSelected] = useState<Map<string, Item>>(new Map());
   const [bulkOpen, setBulkOpen] = useState(false);
-  const [tick, setTick] = useState(0);
 
   const filterString = pickFilters(new URLSearchParams(params.toString()));
   const filters = new URLSearchParams(filterString);
@@ -102,33 +99,8 @@ export function OpsTicketList() {
     router.replace(text ? `${pathname}?${text}` : pathname, { scroll: false });
   }
 
-  function load(after: string | null) {
-    return fetchPage(filterString, after).then(
-      (page) => {
-        setItems((before) => (after ? [...before, ...page.items] : page.items));
-        setCursor(page.nextCursor);
-        setState("ready");
-      },
-      (failure) => {
-        setError(failureText(failure));
-        setState("error");
-      },
-    );
-  }
-  // 조건이 바뀌면 처음부터 다시 읽는다.
-  useEffect(() => {
-    fetchPage(filterString, null).then(
-      (page) => {
-        setItems(page.items);
-        setCursor(page.nextCursor);
-        setState("ready");
-      },
-      (failure) => {
-        setError(failureText(failure));
-        setState("error");
-      },
-    );
-  }, [filterString, tick]);
+  // 조건이 바뀌면 처음부터 다시 읽는다. 늦게 온 옛 응답은 버린다.
+  const { items, nextCursor: cursor, loading, loadingMore, loaded, error, more, reload } = useCursorList<Item>(filterString, (after) => fetchPage(filterString, after));
 
   // 칩: 지금 걸린 조건을 사람이 읽는 말로.
   const teamName = (id: string) => (id === "none" ? "팀 미지정" : (staff.teams.find((t) => t.id === id)?.name ?? "선택한 팀"));
@@ -271,7 +243,7 @@ export function OpsTicketList() {
           </Button>
         </div>
       ) : null}
-      {state === "error" ? <InlineNotification kind="error" lowContrast hideCloseButton title={error} role="alert" /> : null}
+      {error ? <InlineNotification kind="error" lowContrast hideCloseButton title={error} role="alert" /> : null}
       <div className="mb-2 flex min-h-10 flex-wrap items-center gap-3 bg-app-surface-muted px-3 py-1 text-sm" aria-live="polite">
         {selected.size ? (
           <>
@@ -373,13 +345,14 @@ export function OpsTicketList() {
           </TableBody>
         </Table>
       </ScrollableRegion>
-      {state === "ready" && items.length === 0 ? (
+      {loading && items.length === 0 ? <ListLoading /> : null}
+      {loaded && !loading && !error && items.length === 0 ? (
         <p className="border-b border-(--cds-border-subtle-00) bg-app-surface-muted px-4 py-8 text-center text-sm text-(--cds-text-secondary)">{chips.length ? "조건에 맞는 티켓이 없습니다." : "아직 티켓이 없습니다."}</p>
       ) : null}
       {cursor ? (
         <div className="mt-4">
-          <Button kind="tertiary" size="md" onClick={() => void load(cursor)}>
-            더 보기
+          <Button kind="tertiary" size="md" disabled={loading || loadingMore} onClick={() => void more()}>
+            {loadingMore ? "불러오는 중…" : "더 보기"}
           </Button>
         </div>
       ) : null}
@@ -391,7 +364,7 @@ export function OpsTicketList() {
             setBulkOpen(false);
             if (changed) {
               setSelected(new Map());
-              setTick((n) => n + 1);
+              void reload();
             }
           }}
         />

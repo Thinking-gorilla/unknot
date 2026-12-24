@@ -14,7 +14,7 @@ const labels = {
 
 function History({ work, taskId }: { work: TaskWork; taskId: string }) {
   return <ol className="divide-y divide-(--cds-border-subtle-00)">
-    {[...work.events].reverse().map(({ id, author, createdAt, action, recipient, review }) => (
+    {[...work.events].reverse().map(({ id, author, createdAt, action, recipient, review, evidence }) => (
       <li key={id} className="space-y-2 py-4 text-sm wrap-anywhere">
         <p className="text-xs text-(--cds-text-secondary)">{dateTime(createdAt)} · {author}</p>
         <strong>{labels[action.kind]}{"repo" in action && " · " + (action.repo ?? "업무 전체")}
@@ -23,6 +23,7 @@ function History({ work, taskId }: { work: TaskWork; taskId: string }) {
           {action.kind === "log" && " · " + action.minutes + "분"}
           {action.kind === "verify" && (action.passed ? " · 통과" : " · 실패")}
         </strong>
+        {evidence === "self_reported" && <p className="text-xs text-(--cds-text-secondary)">자가 보고 · 실행한 회원의 PC에서 보고한 결과입니다. 서버가 검증하지 않았습니다.</p>}
         {"sha" in action && <p><code>{action.sha.slice(0, 12)}</code></p>}
         {"note" in action && <p className="whitespace-pre-wrap">{action.note}</p>}
         {"url" in action && <p><a className="cds--link" href={action.url} target="_blank" rel="noreferrer">{action.url}</a></p>}
@@ -89,11 +90,11 @@ export function TaskWorkPanel({ task, members, editable, onChange }: Props) {
     try {
       const expectedVersion = task.version;
       let updated: TaskDetail;
-      if (action === "refresh") updated = await api("GET", actionPath);
+      if (action === "refresh") updated = await api<TaskDetail>("GET", actionPath);
       else if (action === "analyze") {
-        updated = await api("POST", actionPath + "/analysis", { body: { expectedVersion, repo, paths: paths.trim().split("\n").filter(Boolean) } });
+        updated = await api<TaskDetail>("POST", actionPath + "/analysis", { body: { expectedVersion, repo, paths: paths.trim().split("\n").filter(Boolean) } });
       } else {
-        updated = await api("PATCH", actionPath, { body: { expectedVersion, work: action } });
+        updated = await api<TaskDetail>("PATCH", actionPath, { body: { expectedVersion, work: action } });
         setNotes({ ...notes, [section]: "" });
         if (action.kind === "attach") setUrl("");
         if (action.kind === "log") setMinutes("");
@@ -101,7 +102,8 @@ export function TaskWorkPanel({ task, members, editable, onChange }: Props) {
       onChange(updated);
     } catch (failure) {
       const code = failure instanceof ApiFailure && failure.fieldCode("url");
-      setError(code === "DUPLICATE" ? "이미 연결한 원본입니다." : code ? "Jira 또는 GitHub 이슈 주소를 확인하세요." : failureText(failure));
+      const foreignPull = failure instanceof ApiFailure && failure.fieldCode("number") === "NOT_ALLOWED";
+      setError(foreignPull ? `이 작업의 브랜치(unknot/${task.id})에서 연 PR만 기록할 수 있습니다.` : code === "DUPLICATE" ? "이미 연결한 원본입니다." : code ? "Jira 또는 GitHub 이슈 주소를 확인하세요." : failureText(failure));
     } finally {
       setBusy(false);
     }
@@ -119,7 +121,7 @@ export function TaskWorkPanel({ task, members, editable, onChange }: Props) {
       {work.missing.map((gap) => <p key={gap}>{gap}</p>)}
     </div>}
     {[...owners].map(([name, person]) => <p key={name}>{name} 담당 · {person}</p>)}
-    {error && <InlineNotification kind="error" lowContrast hideCloseButton title={error} />}
+    {error && <InlineNotification kind="error" lowContrast hideCloseButton title={error} role="alert" />}
     {editable && <fieldset disabled={busy}>
       <Stack gap={4}>
         <Select id="work-section" labelText="작업 선택" value={section} onChange={(e) => { setError(""); setSection(e.target.value); }}>
@@ -182,10 +184,10 @@ export function TaskWorkPanel({ task, members, editable, onChange }: Props) {
     </fieldset>}
     <details className="text-sm">
       <summary className="cursor-pointer">로컬 개발·검증 명령</summary>
-      <pre className="mt-3 overflow-x-auto bg-app-surface-muted p-4">{`unknot work analyze ${task.id}
+      <pre className="mt-3 overflow-x-auto bg-app-surface-muted p-4">{`unknot work analyze ${task.id} -- 파일경로
 unknot work prepare ${task.id} --output ../fix-${task.id}
 cd ../fix-${task.id}
-unknot work edit ${task.id}
+unknot work edit ${task.id} -- 파일경로
 unknot work commit ${task.id} --note "수정 내용" -- 파일경로
 unknot work verify ${task.id} -- pnpm test
 unknot work publish ${task.id} --base main

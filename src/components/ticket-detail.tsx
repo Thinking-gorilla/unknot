@@ -1,15 +1,18 @@
 "use client";
 
 import {
-  Button, ComboBox, ContentSwitcher, DismissibleTag, InlineNotification, Modal, Search, SkeletonText, Stack, Switch, Tag, TextArea,
+  Button, ComboBox, ContentSwitcher, DismissibleTag, InlineNotification, Search, SkeletonText, Stack, Switch, Tag, TextArea,
 } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import Link from "next/link";
 import type { TicketRelease } from "@/lib/ticket-release";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AttachmentLinks, AttachmentPicker, useUploads, type AttachmentView, type UploadLimits } from "@/components/attachments";
 import { ResultToast, type ResultNotice } from "@/components/result-toast";
+import { failureLine } from "@/lib/failure";
+import { useVisible } from "@/lib/use-visible";
 import {
-  api, ApiFailure, CONFLICT_TEXT, CUSTOMER_STATUS_NAMES, dateTime, DEADLINE_KIND_NAMES, DEPLOY_RESULT_NAMES, failureText, fieldText, isConflict, ISSUE_STATE_NAMES, LINK_KIND_NAMES, newKey,
+  api, ApiFailure, CONFLICT_TEXT, CUSTOMER_STATUS_NAMES, dateTime, DEADLINE_KIND_NAMES, DEPLOY_RESULT_NAMES, failureText, isConflict, ISSUE_STATE_NAMES, LINK_KIND_NAMES, newKey,
   DISPOSITION_NAMES, PR_STATE_NAMES, PRIORITY_NAMES, QA_RESULT_NAMES, STATUS_NAMES, TRANSFER_ERROR_NAMES, TRANSFER_STATUS_NAMES,
 } from "@/lib/api";
 
@@ -57,25 +60,66 @@ export type BaseDetail = {
 
 // ── 읽기와 바꾸기 ───────────────────────────────────────────────
 
-export const failureLine = (error: unknown) => {
-  const fields = error instanceof ApiFailure ? error.fields.map((field) => fieldText(field.code)).filter(Boolean) : [];
-  return `${failureText(error)}${fields.length ? ` (${[...new Set(fields)].join(" ")})` : ""}`;
-};
-
 /**
  * 티켓 하나를 읽고, 바꾸는 요청의 결과(상세)로 화면을 갈아 끼운다.
  * 버전 충돌이면 최신 내용을 다시 읽고 알린다. 입력 중인 내용은 각 칸이 그대로 갖고 있다.
+ *
+ * - 바꾸는 요청은 한 번에 하나만 보낸다(`busy`). 끝나기 전에 다시 누르면 버린다.
+ * - 한 번 읽은 뒤에는 다시 읽기가 실패해도 화면을 지우지 않는다. 쓰던 글이 사라지지 않게 알림만 띄운다.
+ *   없어졌거나 더는 볼 수 없는 티켓(404·403)만 화면을 대신한다.
+ * - 다른 탭에 갔다 돌아오면 조용히 다시 읽는다(그 사이 다른 사람이 바꾼 내용을 본다).
  */
 export function useTicket<T extends BaseDetail>(ticketId: string) {
-  const [ticket, setTicket] = useState<T | null>(null);
+  const [ticket, setTicketState] = useState<T | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [note, setNote] = useState<ResultNotice | null>(null);
-  const reload = useCallback(() => api<T>("GET", `/tickets/${ticketId}`).then(setTicket, setError), [ticketId]);
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  const loaded = useRef(false);
+  // 읽기 요청의 순번. 늦게 온 옛 응답이 새 내용을 덮지 않게 한다.
+  const turn = useRef(0);
+
+  /** 바꾼 결과로 갈아 끼운다. 그 전에 보낸 읽기의 응답은 버린다. */
+  const setTicket = useCallback((next: T) => {
+    turn.current += 1;
+    loaded.current = true;
+    setTicketState(next);
+    setError(null);
+  }, []);
+
+  const read = useCallback(
+    (quiet: boolean) => {
+      const mine = ++turn.current;
+      return api<T>("GET", `/tickets/${ticketId}`).then(
+        (next) => {
+          if (mine !== turn.current) return;
+          loaded.current = true;
+          setTicketState(next);
+          setError(null);
+        },
+        (failure) => {
+          if (mine !== turn.current) return;
+          const gone = failure instanceof ApiFailure && (failure.status === 404 || failure.status === 403);
+          if (!loaded.current || gone) setError(failure);
+          else if (!quiet) setNote({ kind: "warning", text: `최신 내용을 다시 읽지 못했습니다. ${failureText(failure)}` });
+        },
+      );
+    },
+    [ticketId],
+  );
+  const reload = useCallback(() => read(false), [read]);
+  /** 주기적으로 또는 탭에 돌아왔을 때의 다시 읽기. 실패해도 알리지 않고 다음에 다시 읽는다. */
+  const refresh = useCallback(() => read(true), [read]);
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    void read(false);
+  }, [read]);
+  useVisible(refresh);
+
   const run = useCallback(
     async (action: () => Promise<T | void>, done?: string) => {
+      if (running.current) return false;
+      running.current = true;
+      setBusy(true);
       setNote(null);
       try {
         const next = await action();
@@ -89,12 +133,15 @@ export function useTicket<T extends BaseDetail>(ticketId: string) {
           setNote({ kind: "warning", text: CONFLICT_TEXT });
         } else setNote({ kind: "error", text: failureLine(failure) });
         return false;
+      } finally {
+        running.current = false;
+        setBusy(false);
       }
     },
-    [reload],
+    [reload, setTicket],
   );
   const toast = <ResultToast notice={note} onDismiss={() => setNote(null)} />;
-  return { ticket, setTicket, error, reload, run, toast };
+  return { ticket, setTicket, error, reload, refresh, run, busy, toast };
 }
 
 /** 없는 티켓이거나 볼 수 없는 티켓. */
@@ -408,21 +455,38 @@ export function Participants({ ticket, staff, onChange }: { ticket: BaseDetail; 
   const [query, setQuery] = useState("");
   const [candidates, setCandidates] = useState<Candidate[] | null>(null);
   const [searchError, setSearchError] = useState("");
+  const [pending, setPending] = useState(false);
   const term = query.trim();
   useEffect(() => {
     if (term.length < 2) return;
+    // 검색어가 바뀐 뒤에 온 옛 응답은 버린다(늦게 온 "ki" 결과가 "kim" 결과를 덮지 않는다).
+    let live = true;
     // 입력이 멈추면 찾는다.
     const timer = setTimeout(() => {
       api<{ items: Candidate[] }>("GET", `/tickets/${ticket.id}/participant-candidates?query=${encodeURIComponent(term)}`).then(
         (page) => {
+          if (!live) return;
           setCandidates(page.items);
           setSearchError("");
         },
-        (failure) => setSearchError(failureText(failure)),
+        (failure) => live && setSearchError(failureText(failure)),
       );
     }, 300);
-    return () => clearTimeout(timer);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
   }, [term, ticket.id]);
+  // 넣기·빼기는 한 번에 하나만 보낸다.
+  const change = async (action: () => Promise<BaseDetail>, done: string) => {
+    if (pending) return false;
+    setPending(true);
+    try {
+      return await onChange(action, done);
+    } finally {
+      setPending(false);
+    }
+  };
 
   return (
     <Panel title={`참여자 ${ticket.participants.length}명`}>
@@ -435,7 +499,7 @@ export function Participants({ ticket, staff, onChange }: { ticket: BaseDetail; 
               {staff && person.email ? <span className="block text-xs text-(--cds-text-secondary)">{person.email}</span> : null}
             </span>
             {person.removable ? (
-              <Button kind="ghost" size="sm" onClick={() => void onChange(() => api<BaseDetail>("DELETE", `/tickets/${ticket.id}/participants/${person.id}`), `${person.name}님을 참여자에서 뺐습니다.`)}>
+              <Button kind="ghost" size="sm" disabled={pending} onClick={() => void change(() => api<BaseDetail>("DELETE", `/tickets/${ticket.id}/participants/${person.id}`), `${person.name}님을 참여자에서 뺐습니다.`)}>
                 빼기
               </Button>
             ) : null}
@@ -468,8 +532,9 @@ export function Participants({ ticket, staff, onChange }: { ticket: BaseDetail; 
                     <Button
                       kind="ghost"
                       size="sm"
+                      disabled={pending}
                       onClick={async () => {
-                        if (await onChange(() => api<BaseDetail>("POST", `/tickets/${ticket.id}/participants`, { body: { userId: person.id } }), `${person.name}님을 참여자로 넣었습니다.`)) {
+                        if (await change(() => api<BaseDetail>("POST", `/tickets/${ticket.id}/participants`, { body: { userId: person.id } }), `${person.name}님을 참여자로 넣었습니다.`)) {
                           setQuery("");
                           setCandidates(null);
                         }

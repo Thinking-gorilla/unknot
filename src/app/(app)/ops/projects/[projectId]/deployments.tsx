@@ -2,9 +2,10 @@
 
 import { ScrollableRegion } from "@/components/scrollable-region";
 import {
-  Button, InlineNotification, Modal, RadioButton, RadioButtonGroup, Select, SelectItem, SkeletonText, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag,
+  Button, InlineNotification, RadioButton, RadioButtonGroup, Select, SelectItem, SkeletonText, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag,
   TextInput,
 } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   api, ApiFailure, dateTime, DEPLOYMENT_KIND_NAMES, DEPLOYMENT_RESULT_NAMES, DEPLOYMENT_RESULT_TAGS, failureText, ISSUE_IMPORT_MODE_NAMES, shortSha,

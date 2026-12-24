@@ -1,8 +1,9 @@
 "use client";
 
-import { Button, InlineNotification, Search, SkeletonText } from "@carbon/react";
+import { InlineNotification, Search, SkeletonText } from "@carbon/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { LinkButton } from "@/components/link-button";
 import { api, ApiFailure, failureText } from "@/lib/api";
 
 type Item = { slug: string; title: string; publishedAt: string };
@@ -69,9 +70,9 @@ export function FaqList({ initialQuery }: { initialQuery: string }) {
       ) : items.length === 0 ? (
         <div className="bg-app-surface-muted px-4 py-8 text-center text-sm text-(--cds-text-secondary)">
           <p>{q ? `"${q}"에 맞는 질문이 없습니다.` : "아직 등록된 질문이 없습니다."}</p>
-          <Button className="mt-3" size="md" href="/portal/tickets/new">
+          <LinkButton className="mt-3" size="md" href="/portal/tickets/new">
             요청 등록
-          </Button>
+          </LinkButton>
         </div>
       ) : (
         <ul className="border-t border-(--cds-border-subtle-00)">

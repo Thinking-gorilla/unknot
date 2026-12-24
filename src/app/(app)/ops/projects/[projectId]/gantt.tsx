@@ -1,6 +1,7 @@
 "use client";
 
-import { Button, InlineLoading, InlineNotification, Modal, Stack, Tag, TextInput } from "@carbon/react";
+import { Button, InlineLoading, InlineNotification, Stack, Tag, TextInput } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import { useCallback, useEffect, useState } from "react";
 import type { ProjectMilestone } from "@/lib/project-workspace";
 import { api, ApiFailure, CONFLICT_TEXT, failureText, isConflict, TASK_STATUS_NAMES, today } from "@/lib/api";

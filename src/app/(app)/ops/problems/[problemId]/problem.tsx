@@ -1,14 +1,16 @@
 "use client";
 
 import {
-  Button, InlineNotification, Modal, Select, SelectItem, SkeletonText, Stack, Tab, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TabList, TabPanel, TabPanels, Tabs, Tag,
+  Button, InlineNotification, Select, SelectItem, SkeletonText, Stack, Tab, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TabList, TabPanel, TabPanels, Tabs, Tag,
   TextArea, TextInput,
 } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   api, ApiFailure, CHANNEL_NAMES, CONFLICT_TEXT, dateTime, failureText, isConflict, PROBLEM_STATUS_NAMES, PROBLEM_STATUS_TAGS, STATUS_NAMES, STATUS_TAGS, TASK_STATUS_NAMES,
 } from "@/lib/api";
+import { searchTickets, ticketSearchError, type TicketHit } from "@/lib/ticket-search";
 import { useTicketOptions } from "@/lib/options";
 
 type Detail = {
@@ -33,7 +35,6 @@ type Detail = {
   hiddenTasks: number;
 };
 type Note = { kind: "success" | "error" | "warning"; text: string };
-type TicketHit = { id: string; number: string; title: string; status: string };
 type TaskHit = { id: string; title: string; status: string; assignee: { name: string } | null; dueDate: string | null };
 
 /** SCR-42 문제 상세: 원인 분석, 연결 티켓, 재발 방지 작업. */
@@ -253,10 +254,9 @@ function LinkedTickets({ problem, run }: { problem: Detail; run: Run }) {
     setBusy(true);
     setSearchError("");
     try {
-      const page = await api<{ items: TicketHit[] }>("GET", `/tickets?scope=all&limit=10&query=${encodeURIComponent(term.trim())}`);
-      setHits(page.items);
+      setHits(await searchTickets(term));
     } catch (failure) {
-      setSearchError(failure instanceof ApiFailure && failure.fieldCode("query") === "TOO_SHORT" ? "두 글자 이상 입력하세요." : failureText(failure));
+      setSearchError(ticketSearchError(failure));
     } finally {
       setBusy(false);
     }

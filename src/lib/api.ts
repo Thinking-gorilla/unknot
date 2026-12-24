@@ -84,6 +84,9 @@ export const STATUS_NAMES: Record<string, string> = { new: "접수됨", in_progr
 export const STATUS_TAGS: Record<string, "blue" | "purple" | "teal" | "green" | "gray"> = { new: "blue", in_progress: "purple", waiting_for_requester: "teal", resolved: "green", closed: "gray" };
 export const CHANNEL_NAMES: Record<string, string> = { portal: "포털", public_form: "공개 양식", widget: "위젯", email: "메일", api: "API", monitoring: "모니터링" };
 export const ROLE_NAMES: Record<string, string> = { admin: "관리자", agent: "담당자", member: "직원 요청자", customer_admin: "고객사 관리자", customer: "고객" };
+/** API 토큰 상태의 이름과 태그 색. 모르는 값이 와도 화면이 깨지지 않게 tokenState() 로 읽는다. */
+export const TOKEN_STATE: Record<string, [string, "green" | "gray" | "red"]> = { active: ["사용 중", "green"], expired: ["만료", "gray"], revoked: ["폐기", "red"] };
+export const tokenState = (state: string): [string, "green" | "gray" | "red"] => TOKEN_STATE[state] ?? [state, "gray"];
 export const dateTime = (value?: string | null) =>
   value ? new Date(value).toLocaleString("ko-KR", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
 

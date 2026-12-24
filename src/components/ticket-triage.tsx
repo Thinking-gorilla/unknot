@@ -1,9 +1,12 @@
 "use client";
 
-import { Button, InlineNotification, Modal, Select, SelectItem, Stack, Tag, TextArea } from "@carbon/react";
+import { Button, InlineNotification, Select, SelectItem, Stack, Tag, TextArea } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { failureLine, Panel, ReasonModal, type BaseDetail } from "@/components/ticket-detail";
+import { Panel, ReasonModal, type BaseDetail } from "@/components/ticket-detail";
+import { failureLine } from "@/lib/failure";
+import { usePolling } from "@/lib/use-visible";
 import { api, ApiFailure, dateTime, newKey, TYPE_NAMES } from "@/lib/api";
 import { ANALYSIS_CATEGORY_NAMES, type AnalysisDraft, type AnalysisIssue, type AnalysisView } from "@/lib/ticket-analysis";
 
@@ -84,11 +87,8 @@ export function TriagePanel({ ticket, teams, run, hasProject, hasPrimary, eligib
   const latest = view?.runs[0] ?? null;
   const moving = latest?.status === "queued" || latest?.status === "running";
   // 추천이 끝날 때까지 몇 초마다 다시 읽는다.
-  useEffect(() => {
-    if (!moving) return;
-    const timer = setInterval(() => void load(), POLL_MS);
-    return () => clearInterval(timer);
-  }, [moving, load]);
+  // 가려진 탭에서는 쉬고, 다시 보이면 바로 읽는다.
+  usePolling(() => void load(), moving ? POLL_MS : null);
 
   async function requestRun() {
     setRequesting(true);

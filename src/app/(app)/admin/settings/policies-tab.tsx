@@ -2,8 +2,9 @@
 
 import { Button, InlineNotification, NumberInput, Select, SelectItem, SkeletonText, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Toggle } from "@carbon/react";
 import { useCallback, useEffect, useState } from "react";
-import { Empty, useList, type Named } from "./settings-kit";
+import { Empty, useList, useUsersByRole, type Named } from "./settings-kit";
 import { api, ApiFailure, failureText, minutesText, ROLE_NAMES } from "@/lib/api";
+import { readTicketOptions } from "@/lib/options";
 
 type Note = { kind: "success" | "error"; text: string };
 type Team = Named & { isActive: boolean };
@@ -299,20 +300,21 @@ const APPROVER_ROLES = ["admin", "agent", "customer_admin"];
 
 function ApprovalPolicies() {
   const { rows: saved, error, load } = usePolicy<ApprovalRow>("/admin/config/approval-policies");
-  const users = useList<StaffUser>("/admin/users?limit=100");
+  // 서버에서 역할·상태로 걸러 끝까지 읽는다(최근 100명만 읽으면 승인자가 빠질 수 있다).
+  const users = useUsersByRole<StaffUser>(APPROVER_ROLES, true);
   const [subtypes, setSubtypes] = useState<{ code: string; name: string }[]>([]);
   const [rows, setRows] = useState<ApprovalRow[] | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState("");
   useEffect(() => {
-    api<{ subtypes: { code: string; name: string }[] }>("GET", "/ticket-options").then((o) => setSubtypes(o.subtypes), () => undefined);
+    readTicketOptions().then((o) => setSubtypes(o.subtypes), () => undefined);
   }, []);
   const list = rows ?? saved;
   if (error) return <InlineNotification kind="error" lowContrast hideCloseButton title={error} />;
   if (!list) return <SkeletonText paragraph lineCount={3} />;
   const dirty = JSON.stringify(list) !== JSON.stringify(saved);
-  const approvers = users.items.filter((u) => !u.isServiceAccount && u.status === "active" && APPROVER_ROLES.includes(u.role));
+  const approvers = users.items.filter((u) => !u.isServiceAccount);
   const change = (index: number, patch: Partial<ApprovalRow>) => setRows(list.map((r, i) => (i === index ? { ...r, ...patch } : r)));
   const free = subtypes.filter((s) => !list.some((r) => r.subtype.code === s.code));
 

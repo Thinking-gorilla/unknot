@@ -1,12 +1,12 @@
 "use client";
 
-import { Button, Checkbox, CodeSnippet, InlineNotification, Modal, PasswordInput, SkeletonText, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextInput, Toggle } from "@carbon/react";
+import { Button, Checkbox, CodeSnippet, InlineNotification, PasswordInput, SkeletonText, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextInput, Toggle } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { AppearanceSelect } from "@/components/appearance-settings";
-import { api, ApiFailure, dateTime, failureText, fieldText, NOTIFICATION_NAMES } from "@/lib/api";
+import { api, ApiFailure, dateTime, failureText, fieldText, NOTIFICATION_NAMES, tokenState } from "@/lib/api";
 
 type Token = { id: string; name: string; tokenPrefix: string; scopes: string[]; state: string; expiresAt: string; lastUsedAt: string | null; lastUsedVia: string | null };
-const TOKEN_STATE: Record<string, [string, "green" | "gray" | "red"]> = { active: ["사용 중", "green"], expired: ["만료", "gray"], revoked: ["폐기", "red"] };
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -17,7 +17,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function PasswordCard() {
+function PasswordCard({ staff }: { staff: boolean }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
@@ -35,7 +35,7 @@ function PasswordCard() {
       setCurrent("");
       setNext("");
       setAgain("");
-      setNote({ kind: "success", text: "비밀번호를 바꿨습니다. 다른 기기에서는 로그아웃됐습니다." });
+      setNote({ kind: "success", text: `비밀번호를 바꿨습니다. 다른 기기에서는 로그아웃됐${staff ? "고, 개인 토큰은 모두 폐기했습니다. 필요하면 새로 발급하세요." : "습니다."}` });
     } catch (failure) {
       const code = failure instanceof ApiFailure ? failure.fieldCode("newPassword") : undefined;
       if (code) setFieldError(fieldText(code));
@@ -49,6 +49,7 @@ function PasswordCard() {
       <form onSubmit={submit} noValidate>
         <Stack gap={5}>
           {note ? <InlineNotification kind={note.kind} lowContrast hideCloseButton title={note.text} role="status" /> : null}
+          {staff ? <p className="text-sm text-(--cds-text-secondary)">비밀번호를 바꾸면 발급한 개인 토큰을 모두 폐기합니다. CLI와 로컬 에이전트는 새 토큰으로 다시 연결해야 합니다.</p> : null}
           <PasswordInput id="current" labelText="현재 비밀번호" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
           <PasswordInput id="next" labelText="새 비밀번호" helperText="10자 이상" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} invalid={!!fieldError} invalidText={fieldError} required />
           <PasswordInput id="again" labelText="한 번 더" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} required />
@@ -142,8 +143,8 @@ function TokensCard() {
                   </TableCell>
                   <TableCell>{token.scopes.map((scope) => SCOPES.find((s) => s.value === scope)?.label ?? scope).join(", ")}</TableCell>
                   <TableCell>
-                    <Tag type={TOKEN_STATE[token.state][1]} size="sm">
-                      {TOKEN_STATE[token.state][0]}
+                    <Tag type={tokenState(token.state)[1]} size="sm">
+                      {tokenState(token.state)[0]}
                     </Tag>
                   </TableCell>
                   <TableCell className="whitespace-nowrap">{dateTime(token.expiresAt)}</TableCell>
@@ -290,7 +291,7 @@ export function Account({ role }: { role: string }) {
   return (
     <>
       <Card title="화면 설정"><AppearanceSelect /></Card>
-      <PasswordCard />
+      <PasswordCard staff={staff} />
       {staff ? <NotificationCard /> : null}
       {staff ? <TokensCard /> : null}
     </>

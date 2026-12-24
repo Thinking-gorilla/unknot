@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Button } from "@carbon/react";
+import { LinkButton } from "@/components/link-button";
 import { PortalCatalog } from "@/components/portal-catalog";
 import { PageTitle } from "@/components/shell";
 import { TicketList } from "@/components/ticket-list";
@@ -22,9 +22,9 @@ export default async function PortalTickets() {
       <div id="my-tickets" className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">내 티켓</h2>
         <Link className="cds--link mr-auto text-sm" href="/portal/reports">월간 투입 내역</Link>
-        <Button size="md" href="/portal/tickets/new">
+        <LinkButton size="md" href="/portal/tickets/new">
           요청 등록
-        </Button>
+        </LinkButton>
       </div>
       <TicketList scope="mine" basePath="/portal/tickets" scopes={scopes} />
     </>

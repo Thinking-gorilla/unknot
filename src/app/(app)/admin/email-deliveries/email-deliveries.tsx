@@ -1,14 +1,17 @@
 "use client";
 
 import {
-  Button, InlineLoading, InlineNotification, Modal, RadioButton, RadioButtonGroup, Select, SelectItem, SkeletonText, Stack, Table, TableBody, TableCell, TableHead,
+  Button, InlineLoading, InlineNotification, RadioButton, RadioButtonGroup, Select, SelectItem, SkeletonText, Stack, Table, TableBody, TableCell, TableHead,
   TableHeader, TableRow, Tag, TextArea, TextInput,
 } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   api, ApiFailure, AUTH_RESULT_NAMES, AUTO_KIND_NAMES, dateTime, failureText, fieldText, HOLD_REASON_NAMES, INBOUND_STATUS_NAMES, INBOUND_STATUS_TAGS, STATUS_NAMES,
 } from "@/lib/api";
+import { searchTickets, ticketSearchError, type TicketHit } from "@/lib/ticket-search";
+import { useCursorList } from "@/lib/use-cursor-list";
 
 // ── 응답 모양(API 명세 17.3) ────────────────────────────────────
 
@@ -31,7 +34,6 @@ type Delivery = {
   attachments?: { name: string; contentType: string; size: number }[];
 };
 type Mailbox = { id: string; address: string };
-type TicketHit = { id: string; number: string; title: string; status: string };
 
 const STATUS_ORDER = ["held", "received", "ticket_created", "reply_added", "ignored"];
 
@@ -69,10 +71,6 @@ export function EmailDeliveries({ initialStatus, initialMailbox, initialOpen }: 
   const [status, setStatus] = useState(initialStatus);
   const [mailbox, setMailbox] = useState(initialMailbox);
   const [mailboxes, setMailboxes] = useState<Mailbox[]>([]);
-  const [items, setItems] = useState<Delivery[] | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [error, setError] = useState("");
-  const [more, setMore] = useState(false);
   const [openId, setOpenId] = useState(initialOpen);
 
   useEffect(() => {
@@ -82,53 +80,24 @@ export function EmailDeliveries({ initialStatus, initialMailbox, initialOpen }: 
     );
   }, []);
 
-  const query = useCallback(
-    (after?: string | null) => {
-      const params = new URLSearchParams({ limit: "50" });
-      if (status) params.set("status", status);
-      if (mailbox) params.set("mailbox", mailbox);
-      if (after) params.set("cursor", after);
-      return api<{ items: Delivery[]; nextCursor: string | null }>("GET", `/admin/email-deliveries?${params}`);
-    },
-    [status, mailbox],
-  );
-
-  const load = useCallback(
-    () =>
-      query().then(
-        (page) => {
-          setItems(page.items);
-          setCursor(page.nextCursor);
-          setError("");
-        },
-        (failure) => setError(failureText(failure)),
-      ),
-    [query],
-  );
+  // 거르기가 바뀌면 처음부터 다시 읽는다. 늦게 온 옛 응답은 버린다.
+  const { items, nextCursor: cursor, loading, loadingMore: more, loaded, error, more: loadMore, reload: load, patch } = useCursorList<Delivery>(`${status}|${mailbox}`, (after) => {
+    const params = new URLSearchParams({ limit: "50" });
+    if (status) params.set("status", status);
+    if (mailbox) params.set("mailbox", mailbox);
+    if (after) params.set("cursor", after);
+    return api<{ items: Delivery[]; nextCursor: string | null }>("GET", `/admin/email-deliveries?${params}`);
+  });
 
   useEffect(() => {
-    void load();
     // 거르기는 주소에 남겨 운영 점검의 링크와 새로고침에서 그대로 열리게 한다.
     const params = new URLSearchParams();
     if (status) params.set("status", status);
     if (mailbox) params.set("mailbox", mailbox);
     window.history.replaceState(null, "", `/admin/email-deliveries${params.size ? `?${params}` : ""}`);
-  }, [load, status, mailbox]);
+  }, [status, mailbox]);
 
-  async function loadMore() {
-    setMore(true);
-    try {
-      const page = await query(cursor);
-      setItems((current) => [...(current ?? []), ...page.items]);
-      setCursor(page.nextCursor);
-    } catch (failure) {
-      setError(failureText(failure));
-    } finally {
-      setMore(false);
-    }
-  }
-
-  const replace = (next: Delivery) => setItems((current) => current?.map((item) => (item.id === next.id ? { ...item, ...next } : item)) ?? null);
+  const replace = (next: Delivery) => patch((current) => current.map((item) => (item.id === next.id ? { ...item, ...next } : item)));
 
   return (
     <div>
@@ -157,8 +126,8 @@ export function EmailDeliveries({ initialStatus, initialMailbox, initialOpen }: 
         </Link>
       </div>
       {error ? <InlineNotification className="mb-4" kind="error" lowContrast hideCloseButton title={error} role="alert" /> : null}
-      {!items ? (
-        error ? null : <SkeletonText paragraph lineCount={6} />
+      {!loaded ? (
+        loading ? <SkeletonText paragraph lineCount={6} /> : null
       ) : items.length === 0 ? (
         <p className="border-b border-(--cds-border-subtle-00) bg-app-surface-muted px-4 py-8 text-center text-sm text-(--cds-text-secondary)">{status || mailbox ? "조건에 맞는 메일이 없습니다." : "아직 받은 메일이 없습니다."}</p>
       ) : (
@@ -409,10 +378,9 @@ function TicketPicker({ selected, onSelect, suggested }: { selected: TicketHit |
     setBusy(true);
     setError("");
     try {
-      const page = await api<{ items: TicketHit[] }>("GET", `/tickets?scope=all&limit=10&query=${encodeURIComponent(term.trim())}`);
-      setHits(page.items);
+      setHits(await searchTickets(term));
     } catch (failure) {
-      setError(failure instanceof ApiFailure && failure.fieldCode("query") === "TOO_SHORT" ? "두 글자 이상 입력하세요." : failureText(failure));
+      setError(ticketSearchError(failure));
     } finally {
       setBusy(false);
     }

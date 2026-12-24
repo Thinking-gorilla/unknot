@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { api, duration, failureText, minutesText, PRIORITY_NAMES, STATUS_NAMES, TASK_STATUS_NAMES, today } from "@/lib/api";
 import type { ProjectMilestone } from "@/lib/project-workspace";
 import { csvBody } from "@/lib/csv";
-import type { ProjectDevelopment, ProjectTickets } from "@/server/services/project-workspace";
+import type { ProjectDevelopment, ProjectTickets } from "@/lib/project-workspace";
 import type { Task } from "./project";
 
 export function useProjectWorkspace<T>(path: string | null) {

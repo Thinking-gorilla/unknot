@@ -1,9 +1,11 @@
 "use client";
 
 import {
-  Button, ContentSwitcher, InlineNotification, Modal, RadioButton, RadioButtonGroup, Select, SelectItem, SkeletonText, Stack, Switch, Table, TableBody, TableCell, TableHead,
+  Button, ContentSwitcher, InlineNotification, RadioButton, RadioButtonGroup, Select, SelectItem, SkeletonText, Stack, Switch, Table, TableBody, TableCell, TableHead,
   TableHeader, TableRow, Tag, TextArea, TextInput,
 } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
+import { LinkButton } from "@/components/link-button";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -119,9 +121,9 @@ export function Knowledge({ isAdmin, initialArticle }: { isAdmin: boolean; initi
         </ContentSwitcher>
         <div className="flex gap-2">
           {audience === "public" ? (
-            <Button kind="ghost" size="md" href="/portal/faq">
+            <LinkButton kind="ghost" size="md" href="/portal/faq">
               고객용 FAQ 보기
-            </Button>
+            </LinkButton>
           ) : null}
           <Button size="md" onClick={() => setCreating(true)}>
             새 문서 작성

@@ -3,7 +3,6 @@
 import {
   Button,
   InlineNotification,
-  Modal,
   OverflowMenu,
   OverflowMenuItem,
   SkeletonText,
@@ -24,6 +23,7 @@ import {
   TextInput,
   Toggle,
 } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiFailure, dateTime, failureText, fieldText } from "@/lib/api";
 

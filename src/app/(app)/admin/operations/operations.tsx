@@ -4,6 +4,7 @@ import { Button, InlineNotification, SkeletonText, Table, TableBody, TableCell, 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, ApiFailure, dateTime, failureText, HOLD_REASON_NAMES, MAIL_KIND_NAMES, TRANSFER_ERROR_NAMES, TRANSFER_STATUS_NAMES, TRANSFER_STATUS_TAGS } from "@/lib/api";
+import { usePolling } from "@/lib/use-visible";
 
 // ── 응답 모양(서버 operationsOverview, API 명세 16.2) ─────────────
 
@@ -71,9 +72,9 @@ export function Operations() {
   );
   useEffect(() => {
     void load();
-    const timer = setInterval(() => void load(), REFRESH_MS);
-    return () => clearInterval(timer);
   }, [load]);
+  // 가려진 탭에서는 쉬고, 다시 보이면 바로 읽는다.
+  usePolling(() => void load(), REFRESH_MS);
 
   async function retryMail(id: string) {
     setRetrying(id);

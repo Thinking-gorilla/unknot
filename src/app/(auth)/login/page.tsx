@@ -4,6 +4,7 @@ import { Button, InlineNotification, Link, PasswordInput, Stack, TextInput } fro
 import { useState, type FormEvent } from "react";
 import { api, failureText } from "@/lib/api";
 import { reloadTo } from "@/lib/navigate";
+import { safeNextPath } from "@/lib/safe-next";
 
 /** SCR-01 로그인 */
 export default function LoginPage() {
@@ -18,9 +19,9 @@ export default function LoginPage() {
     setError("");
     try {
       const reply = await api<{ home: string }>("POST", "/auth/login", { body: { email, password }, redirectOnAuth: false });
-      const next = new URLSearchParams(window.location.search).get("next");
-      // 같은 사이트의 경로만 따라간다.
-      reloadTo(next && next.startsWith("/") && !next.startsWith("//") ? next : reply.home);
+      // 같은 사이트의 화면 경로만 따라간다. 브라우저가 읽는 방식으로 풀어서 확인한다.
+      const next = safeNextPath(new URLSearchParams(window.location.search).get("next"), window.location.origin);
+      reloadTo(next ?? reply.home);
     } catch (failure) {
       setError(failureText(failure));
       setBusy(false);
