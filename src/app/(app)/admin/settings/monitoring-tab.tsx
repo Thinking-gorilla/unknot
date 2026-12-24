@@ -1,8 +1,9 @@
 "use client";
 
 import {
-  Button, CodeSnippet, InlineNotification, Modal, Select, SelectItem, SkeletonText, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextArea, TextInput, Toggle,
+  Button, CodeSnippet, InlineNotification, Select, SelectItem, SkeletonText, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextArea, TextInput, Toggle,
 } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {

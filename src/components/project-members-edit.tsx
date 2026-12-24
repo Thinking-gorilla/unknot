@@ -1,16 +1,19 @@
 "use client";
 
-import { Checkbox, InlineNotification, Modal, Select, SelectItem, Stack } from "@carbon/react";
+import { Checkbox, InlineNotification, Select, SelectItem, Stack } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { useTicketOptions } from "@/lib/options";
 
 type Member = { id: string; name: string; role: "owner" | "member" };
 
-export function MembersEdit({ project, onClose, run }: {
+export function MembersEdit({ project, onClose, run, busy = false }: {
   project: { id: string; members: Member[] };
   onClose(): void;
   run: (action: () => Promise<unknown>, message: string) => Promise<boolean>;
+  /** 저장을 보내는 중이면 버튼을 잠근다. */
+  busy?: boolean;
 }) {
   const { staff } = useTicketOptions();
   const [members, setMembers] = useState<Record<string, "owner" | "member">>(Object.fromEntries(project.members.map((m) => [m.id, m.role])));
@@ -23,7 +26,7 @@ export function MembersEdit({ project, onClose, run }: {
       modalHeading="구성원 편집"
       primaryButtonText="저장"
       secondaryButtonText="취소"
-      primaryButtonDisabled={!hasOwner}
+      primaryButtonDisabled={!hasOwner || busy}
       onRequestClose={onClose}
       onRequestSubmit={async () => {
         const body = {

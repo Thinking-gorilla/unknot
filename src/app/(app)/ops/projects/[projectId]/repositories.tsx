@@ -1,6 +1,7 @@
 "use client";
 
-import { Button, Checkbox, InlineNotification, Modal, OverflowMenu, OverflowMenuItem, Select, SelectItem, SkeletonText, Stack, Tag, TextArea, TextInput, Toggle } from "@carbon/react";
+import { Button, Checkbox, InlineNotification, OverflowMenu, OverflowMenuItem, Select, SelectItem, SkeletonText, Stack, Tag, TextArea, TextInput, Toggle } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, ApiFailure, dateTime, failureText } from "@/lib/api";

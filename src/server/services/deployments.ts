@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { App } from "../app";
 import {
   checkRuns,
@@ -94,6 +94,20 @@ const dateOf = (v: unknown, fallback: Date) => {
   return d && !Number.isNaN(d.getTime()) ? d : fallback;
 };
 
+/**
+ * base 가 head 에 들어 있는지. 강제 푸시로 커밋이 사라졌거나 공통 조상이 없으면(404·422) 들어 있지 않은 것으로 본다.
+ * 다시 물어도 같은 답이라, 던지면 그 저장소의 배포 웹훅이 계속 실패한다. 그 밖의 오류는 던져 큐가 다시 시도하게 한다.
+ */
+async function includedIn(app: App, repo: Repo, installationId: number, base: string, head: string) {
+  try {
+    const status = await app.github!.compareCommits(installationId, repo.fullName, base, head);
+    return status === "ahead" || status === "identical";
+  } catch (error) {
+    if (error instanceof GitHubError && (error.status === 404 || error.status === 422)) return false;
+    throw error;
+  }
+}
+
 /** head(커밋·태그)에 병합 커밋이 포함된 PR을 가진 티켓(코드·상태 정의서 15.2). */
 async function ticketsIncluded(app: App, repo: Repo, installationId: number, head: string) {
   const rows = await app.db
@@ -110,10 +124,32 @@ async function ticketsIncluded(app: App, repo: Repo, installationId: number, hea
       ),
     );
   const found = new Set<number>();
+  if (!rows.length) return [];
+  // 이 저장소의 직전 배포 기록 커밋이 이번 head 에 들어 있으면, 그 기록에 연결된 티켓은 병합 커밋도 들어 있다.
+  // 그 티켓은 다시 묻지 않는다(코드·상태 정의서 15.2). 병합 PR이 쌓여도 배포 한 번의 GitHub 호출은 직전 배포 뒤의 PR 수에 머문다.
+  const [previous] = await app.db
+    .select({ id: deploymentRecords.id, sha: deploymentRecords.commitSha })
+    .from(deploymentRecords)
+    .where(and(eq(deploymentRecords.repositoryId, repo.id), isNotNull(deploymentRecords.commitSha)))
+    .orderBy(desc(deploymentRecords.occurredAt), desc(deploymentRecords.id))
+    .limit(1);
+  if (previous?.sha) {
+    if (await includedIn(app, repo, installationId, previous.sha, head)) {
+      const linked = await app.db.select({ ticketId: deploymentTicketLinks.ticketId }).from(deploymentTicketLinks).where(eq(deploymentTicketLinks.deploymentRecordId, previous.id));
+      const candidates = new Set(rows.map((row) => row.ticketId));
+      // 제외된 PR이 있는 티켓은 그 PR 때문에 연결됐을 수 있다. 남은 PR로 다시 묻는다.
+      const excluded = await app.db
+        .select({ ticketId: githubTransfers.ticketId })
+        .from(pullRequestLinks)
+        .innerJoin(githubTransfers, eq(githubTransfers.id, pullRequestLinks.transferId))
+        .where(and(eq(githubTransfers.repositoryId, repo.id), isNotNull(pullRequestLinks.excludedAt)));
+      for (const { ticketId } of excluded) candidates.delete(ticketId);
+      for (const { ticketId } of linked) if (candidates.has(ticketId)) found.add(ticketId);
+    }
+  }
   for (const row of rows) {
     if (found.has(row.ticketId)) continue;
-    const status = await app.github!.compareCommits(installationId, repo.fullName, row.sha!, head);
-    if (status === "ahead" || status === "identical") found.add(row.ticketId);
+    if (await includedIn(app, repo, installationId, row.sha!, head)) found.add(row.ticketId);
   }
   return [...found];
 }
@@ -354,6 +390,14 @@ export async function handleDeploymentEvent(
   return "ignored";
 }
 
+/** CI 검사 기록의 보존 기간(물리 설계 5.2). 지난 기록은 정리 작업이 지운다. */
+export const CHECK_RUN_RETENTION_DAYS = 90;
+
+/** 정리 작업: 보존 기간이 지난 CI 검사 기록. */
+export async function cleanupCheckRuns(db: Db, now = new Date()) {
+  await db.delete(checkRuns).where(lt(checkRuns.eventAt, new Date(now.getTime() - CHECK_RUN_RETENTION_DAYS * 86_400_000)));
+}
+
 // ── GitHub Project 등록 ─────────────────────────────────────────
 
 /** 이관이 연결되면 부른다. 프로젝트에 GitHub Project가 지정돼 있으면 등록 작업을 넣는다(이관·Project마다 한 번). */
@@ -440,7 +484,12 @@ export async function developmentEvents(app: App, ticket: typeof tickets.$inferS
   for (const transfer of transfers) {
     const prs = await app.db.select({ prNumber: pullRequestLinks.prNumber }).from(pullRequestLinks).where(eq(pullRequestLinks.transferId, transfer.id));
     if (!prs.length) continue;
-    const runs = await app.db.select().from(checkRuns).where(eq(checkRuns.repositoryId, transfer.repositoryId)).orderBy(desc(checkRuns.eventAt), desc(checkRuns.id));
+    // 그 PR에 걸린 검사만 읽는다. 저장소의 검사 기록 전체를 읽지 않는다.
+    const runs = await app.db
+      .select()
+      .from(checkRuns)
+      .where(and(eq(checkRuns.repositoryId, transfer.repositoryId), or(...prs.map(({ prNumber }) => sql`${checkRuns.prNumbers} @> ${JSON.stringify([prNumber])}::jsonb`))))
+      .orderBy(desc(checkRuns.eventAt), desc(checkRuns.id));
     for (const { prNumber } of prs) {
       const seen = new Set<string>();
       for (const run of runs) {

@@ -55,7 +55,11 @@ export async function ticketScope(db: Db, actor: Actor): Promise<SQL> {
     }
     case "customer_admin":
       return and(sameOrg, eq(tickets.customerId, actor.customerId!))!;
+    case "customer":
+      // 참여 행이 남아 있어도 지금 소속 고객사의 티켓만 본다. 소속을 옮긴 계정이 이전 고객사의 티켓을 보지 못한다.
+      return actor.customerId === null ? sql`false` : and(sameOrg, eq(tickets.customerId, actor.customerId), participating)!;
     default:
-      return and(sameOrg, participating)!;
+      // 직원 요청자(member)의 티켓에는 고객사가 없다. 고객 역할에서 바뀐 계정이 이전 고객사의 티켓을 보지 못한다.
+      return and(sameOrg, isNull(tickets.customerId), participating)!;
   }
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { Button, InlineNotification, Modal, Select, SelectItem, SkeletonText, Stack, Tag, TextInput } from "@carbon/react";
+import { Button, InlineNotification, Select, SelectItem, SkeletonText, Stack, Tag, TextInput } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ResultToast, type ResultNotice } from "@/components/result-toast";

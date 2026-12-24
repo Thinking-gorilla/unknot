@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { rateLimitBuckets, type RateScope } from "../db/schema";
 import { fail } from "../http/errors";
 import { keyedHash } from "../security/keys";
@@ -18,10 +18,12 @@ export const LIMITS: Record<RateScope, { seconds: number; limit: number }> = {
   public_read_source: { seconds: 60, limit: 60 },
 };
 
+const windowOf = (seconds: number, now: Date) => new Date(Math.floor(now.getTime() / (seconds * 1000)) * seconds * 1000);
+
 /** 한 건을 세고, 한도 안이면 true. 고정 구간 방식이다. */
 export async function countHit(db: Db, secret: string, scope: RateScope, key: string, now: Date) {
   const { seconds, limit } = LIMITS[scope];
-  const windowStart = new Date(Math.floor(now.getTime() / (seconds * 1000)) * seconds * 1000);
+  const windowStart = windowOf(seconds, now);
   const [row] = await db
     .insert(rateLimitBuckets)
     .values({ scope, keyHash: keyedHash(secret, `rate:${scope}`, key), windowStart, count: 1 })
@@ -31,6 +33,17 @@ export async function countHit(db: Db, secret: string, scope: RateScope, key: st
     })
     .returning({ count: rateLimitBuckets.count });
   return { allowed: row.count <= limit, retryAt: new Date(windowStart.getTime() + seconds * 1000) };
+}
+
+/** 세지 않고, 이미 한도를 다 썼으면 RATE_LIMITED 를 던진다. 저장된 것만 세는 한도를 비싼 일 전에 미리 볼 때 쓴다. 확정은 countHit 이 한다. */
+export async function assertLimitLeft(db: Db, secret: string, scope: RateScope, key: string, now: Date) {
+  const { seconds, limit } = LIMITS[scope];
+  const windowStart = windowOf(seconds, now);
+  const [row] = await db
+    .select({ count: rateLimitBuckets.count })
+    .from(rateLimitBuckets)
+    .where(and(eq(rateLimitBuckets.scope, scope), eq(rateLimitBuckets.keyHash, keyedHash(secret, `rate:${scope}`, key)), eq(rateLimitBuckets.windowStart, windowStart)));
+  if (row && row.count >= limit) throw fail("RATE_LIMITED", { retryAt: new Date(windowStart.getTime() + seconds * 1000) });
 }
 
 /** 한도를 넘으면 RATE_LIMITED 를 던진다. */

@@ -1,12 +1,14 @@
 import { and, eq, sql } from "drizzle-orm";
-import { completionGaps, pendingHandoffs, type TaskWork, type WorkInput, type WorkRecord } from "@/lib/task-work";
+import { completionGaps, evidenceOf, ownPull, pendingHandoffs, type ReviewSnapshot, type TaskWork, type WorkInput, type WorkRecord } from "@/lib/task-work";
 import type { Actor } from "../auth/actor";
 import type { App } from "../app";
-import { projectMembers, taskIssueLinks, taskSources, tasks, taskWorkEvents, users } from "../db/schema";
-import { fail, invalid } from "../http/errors";
+import { projectMembers, projects, taskIssueLinks, taskSources, tasks, taskWorkEvents, users } from "../db/schema";
+import { fail, invalid, logError } from "../http/errors";
+import { uuid } from "../http/input";
 import type { Db, Tx } from "./accounts";
-import { activeLinks, usableRepo } from "./development";
+import { activeLinks, canWriteProject, usableRepo } from "./development";
 import { notify } from "./notify";
+import { projectScope } from "./scope";
 
 type Task = typeof tasks.$inferSelect;
 
@@ -15,7 +17,40 @@ export async function workHistory(db: Db, taskId: number): Promise<WorkRecord[]>
     id: taskWorkEvents.publicId, author: users.name, createdAt: taskWorkEvents.createdAt, detail: taskWorkEvents.detail,
   }).from(taskWorkEvents).innerJoin(users, eq(users.id, taskWorkEvents.actorId))
     .where(eq(taskWorkEvents.taskId, taskId)).orderBy(taskWorkEvents.id);
-  return rows.map(({ id, author, createdAt, detail }) => ({ id, author, createdAt: createdAt.toISOString(), ...detail }));
+  return rows.map(({ id, author, createdAt, detail }) => {
+    const evidence = evidenceOf(detail.action);
+    return { id, author, createdAt: createdAt.toISOString(), ...detail, ...(evidence ? { evidence } : {}) };
+  });
+}
+
+type Review = Extract<WorkInput, { kind: "review" }>;
+// 거래 밖에서 미리 읽은 PR 상태. 요청 객체에 묶어 두고, 기록할 때 한 번 꺼내 쓴다.
+const fetched = new WeakMap<Review, ReviewSnapshot>();
+
+async function readPull(app: App, installationId: number, action: Review) {
+  if (!app.github?.taskReview) throw fail("GITHUB_NOT_CONFIGURED");
+  try {
+    return await app.github.taskReview(installationId, action.repo, action.number);
+  } catch (error) {
+    logError("[task-work] PR 조회 실패 " + action.repo + "#" + action.number, error);
+    throw fail("GITHUB_LOOKUP_FAILED");
+  }
+}
+
+/**
+ * 기록에 필요한 외부 조회를 거래 밖에서 먼저 한다. updateTask를 부르기 전에 같은 work 객체로 부른다.
+ * PR 기록(review)은 GitHub를 읽어야 한다. 작업 행을 잠근 거래 안에서 읽으면 응답이 올 때까지 잠금과 DB 연결을 붙잡는다.
+ * 권한·버전·저장소 연결은 여기서 걸러 내기만 하고, 판정은 recordWork가 잠금 안에서 다시 한다.
+ */
+export async function prepareWork(app: App, actor: Actor, taskId: string, expectedVersion: number, work: WorkInput | undefined) {
+  if (work?.kind !== "review" || !app.github?.taskReview || !uuid.safeParse(taskId).success) return;
+  const [row] = await app.db.select({ task: tasks }).from(tasks).innerJoin(projects, eq(tasks.projectId, projects.id))
+    .where(and(eq(tasks.publicId, taskId), projectScope(actor)));
+  if (!row || row.task.version !== expectedVersion || !await canWriteProject(app.db, actor, row.task.projectId)) return;
+  const link = (await activeLinks(app.db, row.task.projectId)).find(({ repo }) => repo.fullName === work.repo);
+  const usable = await usableRepo(app.db, link?.repo.id ?? null);
+  if (!usable) return;
+  fetched.set(work, await readPull(app, usable.installation.installationId, work));
 }
 
 export async function taskWork(db: Db, actor: Actor, task: Task): Promise<TaskWork> {
@@ -76,13 +111,15 @@ export async function recordWork(app: App, tx: Tx, actor: Actor, task: Task, pro
     }
     case "review": {
       if (!app.github?.taskReview) throw fail("GITHUB_NOT_CONFIGURED");
+      // 저장소 연결은 잠금 안에서 다시 확인한다(위의 activeLinks와 이 줄). PR 상태는 prepareWork가 미리 읽어 둔 값을 쓴다.
       const usable = await usableRepo(tx, target?.repo.id ?? null);
       if (!usable) throw fail("REPOSITORY_NOT_USABLE");
-      try {
-        detail.review = await app.github.taskReview(usable.installation.installationId, action.repo, action.number);
-      } catch {
-        throw fail("GITHUB_LOOKUP_FAILED");
-      }
+      // 미리 읽지 않은 호출(prepareWork를 거치지 않은 경로)은 예전처럼 여기서 읽는다.
+      const review = fetched.get(action) ?? await readPull(app, usable.installation.installationId, action);
+      fetched.delete(action);
+      // 다른 PR의 승인·병합으로 완료 조건을 채우지 못하게, 이 작업의 전용 브랜치에서 연 PR만 받는다.
+      if (!ownPull(review, task.publicId)) throw invalid("number", "NOT_ALLOWED");
+      detail.review = review;
       break;
     }
     case "qa": {

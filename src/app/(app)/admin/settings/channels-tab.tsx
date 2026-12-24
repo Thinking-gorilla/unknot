@@ -5,7 +5,6 @@ import {
   Checkbox,
   CodeSnippet,
   InlineNotification,
-  Modal,
   OverflowMenu,
   OverflowMenuItem,
   RadioButton,
@@ -22,6 +21,7 @@ import {
   Tag,
   TextInput,
 } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiFailure, dateTime, failureText } from "@/lib/api";
 import { Empty, Toolbar, useAction, useList, type Guard, type Named } from "./settings-kit";
@@ -60,7 +60,7 @@ export const CHANNEL_EVENT_NAMES: Record<string, string> = {
   deployment_confirmation_missing: "운영 반영 확인 누락",
 };
 const FORMAT_NAMES = { slack: "Slack 호환 웹훅", json: "서명한 JSON" } as const;
-const DELIVERY_STATUS = { queued: ["보내는 중", "blue"], sent: ["보냄", "green"], failed: ["실패", "red"] } as const;
+const DELIVERY_STATUS: Record<string, readonly [string, "blue" | "green" | "red"]> = { queued: ["보내는 중", "blue"], sent: ["보냄", "green"], failed: ["실패", "red"] };
 const FIELD_MESSAGES: Record<string, Record<string, string>> = {
   url: { NOT_ALLOWED: "https 주소만 쓸 수 있고, IP 주소나 내부망 주소는 쓸 수 없습니다.", INVALID_FORMAT: "주소 형식이 올바르지 않습니다." },
   name: { DUPLICATE: "같은 이름의 채널이 있습니다.", NOT_ALLOWED: "채널을 더 만들 수 없습니다(20개까지)." },
@@ -324,8 +324,8 @@ export function ChannelsTab({ guarded }: { guarded: Guard }) {
                   <TableCell>{d.kind === "test" ? "시험 발송" : (CHANNEL_EVENT_NAMES[d.kind] ?? d.kind)}</TableCell>
                   <TableCell>{d.ticket?.number ?? "—"}</TableCell>
                   <TableCell>
-                    <Tag size="sm" type={DELIVERY_STATUS[d.status][1]}>
-                      {DELIVERY_STATUS[d.status][0]}
+                    <Tag size="sm" type={DELIVERY_STATUS[d.status]?.[1] ?? "gray"}>
+                      {DELIVERY_STATUS[d.status]?.[0] ?? d.status}
                     </Tag>
                     {d.lastError ? <span className="block text-xs text-app-danger">{d.lastError}</span> : null}
                   </TableCell>

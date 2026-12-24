@@ -17,3 +17,19 @@ export function exitCodeOf(status: number) {
   if (status >= 500) return EXIT.server;
   return EXIT.request;
 }
+
+/**
+ * 서버 MCP 호출 실패. status는 HTTP 상태, code는 서버 오류 코드(API 명세 2절), retryAt은 요청 한도가 풀리는 시각(ms)이다.
+ * 셋 다 없으면 연결 자체가 실패한 것이다.
+ */
+export class RemoteError extends Error {
+  constructor(message: string, readonly detail: { status?: number; code?: string; retryAt?: number } = {}) {
+    super(message);
+  }
+  /** 잠시 뒤 다시 보내면 될 수 있는 실패인지. 권한·형식 오류는 다시 보내도 같다. */
+  get temporary() {
+    const { status, code } = this.detail;
+    if (code) return code === "RATE_LIMITED" || code === "INTERNAL_ERROR";
+    return status === undefined || status === 408 || status === 429 || status >= 500;
+  }
+}

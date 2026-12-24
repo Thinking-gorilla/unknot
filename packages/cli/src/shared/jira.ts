@@ -1,5 +1,15 @@
+/**
+ * Jira Cloud 호출. 서버(작업 원본 조회·게시)와 CLI가 함께 쓴다. 이 폴더의 다른 파일을 가져오지 않는다.
+ */
 type Credentials = { JIRA_URL?: string; JIRA_EMAIL?: string; JIRA_TOKEN?: string };
 type Issue = { key: string; fields: { summary: string } };
+
+/** Jira가 응답한 실패. status가 4xx면 요청이 반영되지 않은 것이 확실하다. */
+export class JiraError extends Error {
+  constructor(readonly status: number) {
+    super("Jira 요청 실패 HTTP " + status);
+  }
+}
 
 export function jiraClient({ JIRA_URL, JIRA_EMAIL, JIRA_TOKEN }: Credentials | NodeJS.ProcessEnv) {
   if (!JIRA_URL || !JIRA_EMAIL || !JIRA_TOKEN) throw Error("JIRA_URL, JIRA_EMAIL, JIRA_TOKEN이 필요합니다.");
@@ -14,7 +24,7 @@ export function jiraClient({ JIRA_URL, JIRA_EMAIL, JIRA_TOKEN }: Credentials | N
       headers: { authorization: "Basic " + auth, "Content-Type": "application/json" },
       body: data ? JSON.stringify(data) : undefined,
     });
-    if (!response.ok) throw Error("Jira 요청 실패 HTTP " + response.status);
+    if (!response.ok) throw new JiraError(response.status);
     return await response.json() as T;
   }
   const source = (issue: Issue) => ({ url: site.origin + "/browse/" + issue.key, title: issue.fields.summary.slice(0, 500) });

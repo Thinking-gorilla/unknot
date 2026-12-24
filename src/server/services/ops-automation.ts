@@ -4,7 +4,7 @@ import { OPS_AUTOMATION_TRIGGERS } from "@/lib/ops-automation";
 import type { App } from "../app";
 import type { Actor } from "../auth/actor";
 import { opsAutomationRules, opsAutomationRuns, projects, tickets, users } from "../db/schema";
-import { fail, invalid } from "../http/errors";
+import { fail, invalid, logError } from "../http/errors";
 import { text, uuid } from "../http/input";
 import { audit } from "./audit";
 import { canSee, notify } from "./notify";
@@ -123,7 +123,7 @@ export async function sweepOpsAutomation(app: App) {
         });
         if (outcome) totals[outcome]++;
       } catch (error) {
-        console.error("[worker] ops automation failed", { ruleId: rule.publicId, ticketId: candidate.ticketId, error });
+        logError(`[worker] 운영 자동화 실패 (ruleId=${rule.publicId}, ticketId=${candidate.ticketId})`, error);
         const failure = { status: "failed", reason: "알림을 기록하는 데 실패했습니다. 조건에 맞으면 다시 시도합니다.", occurredAt: now } as const;
         await app.db.insert(opsAutomationRuns).values({ ...key, ...failure })
           .onConflictDoUpdate({ target: [opsAutomationRuns.ruleId, opsAutomationRuns.ticketId, opsAutomationRuns.revision], set: failure,

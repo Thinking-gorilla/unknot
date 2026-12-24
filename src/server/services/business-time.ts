@@ -56,11 +56,19 @@ function windowsOn(cal: Calendar, date: string) {
   return (cal.hours[weekdayOf(date)] ?? []).map((w) => [zonedInstant(date, w.start, cal.timezone), zonedInstant(date, w.end, cal.timezone)] as const);
 }
 
-/** from 부터 업무분 minutes 뒤의 시각. */
-export function addBusinessMinutes(cal: Calendar, from: Date, minutes: number): Date {
+/** 한계 안에서 업무분을 다 채우지 못했을 때. 캘린더의 영업 구간이 목표에 비해 너무 적다. */
+export class BusinessTimeRangeError extends Error {
+  constructor() {
+    super("영업 구간이 없는 캘린더입니다.");
+    this.name = "BusinessTimeRangeError";
+  }
+}
+
+/** from 부터 업무분 minutes 뒤의 시각. maxDays 일 안에 채우지 못하면 null. */
+function advance(cal: Calendar, from: Date, minutes: number, maxDays: number): Date | null {
   let remaining = minutes * MINUTE;
   let date = localDateOf(from.getTime() - DAY, cal.timezone);
-  for (let i = 0; i < MAX_DAYS; i++, date = nextDate(date)) {
+  for (let i = 0; i < maxDays; i++, date = nextDate(date)) {
     for (const [start, end] of windowsOn(cal, date)) {
       const begin = Math.max(start, from.getTime());
       if (begin >= end) continue;
@@ -68,7 +76,31 @@ export function addBusinessMinutes(cal: Calendar, from: Date, minutes: number): 
       remaining -= end - begin;
     }
   }
-  throw new Error("영업 구간이 없는 캘린더입니다.");
+  return null;
+}
+
+/** from 부터 업무분 minutes 뒤의 시각. 한계(약 3년) 안에 닿지 못하면 BusinessTimeRangeError. */
+export function addBusinessMinutes(cal: Calendar, from: Date, minutes: number): Date {
+  const result = advance(cal, from, minutes, MAX_DAYS);
+  if (!result) throw new BusinessTimeRangeError();
+  return result;
+}
+
+/**
+ * 기한 계산용. 한계 안에 닿지 못하면 던지지 않고 한계 시각(약 3년 뒤)을 준다.
+ * 정책 저장 때 목표가 캘린더에 맞는지 먼저 막지만(fitsCalendar), 그 뒤에 멈춘 시간이 쌓이거나 휴일이 늘어도
+ * 접수와 상태 변경이 기한 계산 때문에 실패하면 안 된다(코드·상태 정의서 14.1).
+ */
+export function addBusinessMinutesCapped(cal: Calendar, from: Date, minutes: number): Date {
+  return advance(cal, from, minutes, MAX_DAYS) ?? new Date(from.getTime() + MAX_DAYS * DAY);
+}
+
+/** 정책 목표가 닿아야 하는 기간(일). 멈춘 시간이 더해질 여유를 남기려고 계산 한계보다 짧게 잡는다. */
+export const TARGET_HORIZON_DAYS = 366;
+
+/** 목표 업무분을 이 캘린더로 from 부터 TARGET_HORIZON_DAYS 일 안에 채울 수 있는지. 정책·캘린더를 저장할 때 확인한다. */
+export function fitsCalendar(cal: Calendar, from: Date, minutes: number) {
+  return advance(cal, from, minutes, TARGET_HORIZON_DAYS) !== null;
 }
 
 /** from 과 to 사이의 업무분(내림). to 가 앞이면 0. */

@@ -10,7 +10,7 @@ import { audit } from "./audit";
 import { addBusinessMinutes, DEFAULT_HOURS } from "./business-time";
 import { notify } from "./notify";
 import { iso } from "./paging";
-import { findVisible, ticketNumber } from "./tickets";
+import { findVisible, ticketNumber } from "./ticket-core";
 
 /** 서비스 요청 사전 승인(코드·상태 정의서 18.5, API 명세 22.5). */
 

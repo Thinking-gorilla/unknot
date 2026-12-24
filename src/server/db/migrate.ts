@@ -6,7 +6,8 @@ import { createDatabase } from "./client";
 const migrationsFolder = path.resolve(process.cwd(), "drizzle");
 
 export async function runMigrations(connectionString: string) {
-  const { db, close } = createDatabase(connectionString);
+  // 마이그레이션은 오래 걸리는 DDL 이 있을 수 있어 쿼리 실행 한계를 두지 않는다.
+  const { db, close } = createDatabase(connectionString, { statementTimeoutMs: 0, idleInTransactionTimeoutMs: 0 });
   try {
     await migrate(db, { migrationsFolder });
     // 작업 큐(pg-boss)의 스키마. 앱 계정은 스키마를 만들 권한이 없어서 여기서 준비하고, 큐는 createSchema: false 로 연다.

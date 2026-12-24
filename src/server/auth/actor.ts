@@ -46,10 +46,32 @@ const baseActor = (user: UserRow, org: typeof organizations.$inferSelect) => ({
   isServiceAccount: user.isServiceAccount,
 });
 
-/** 세션 쿠키로 사용자를 찾는다. 끝난 세션, 한도를 넘은 세션, 비활성 계정은 null. */
+/**
+ * 인증 라이브러리의 세션 조회. 세션이 없거나 끝났으면 null.
+ * 조회 자체가 실패하면(DB 장애 등) 던진다. 삼키면 장애가 "로그인 안 됨"(401)으로 보여
+ * 화면이 사용자를 로그인으로 내보내고, 장애는 로그에 남지 않는다.
+ */
+export async function librarySession(app: App, headers: Headers) {
+  try {
+    return await app.auth.api.getSession({ headers });
+  } catch (error) {
+    // 라이브러리는 세션이 없다는 뜻의 거절을 4xx 로, 그 밖의 실패를 5xx 로 던진다.
+    const status = (error as { statusCode?: unknown } | null)?.statusCode;
+    if (typeof status === "number" && status >= 400 && status < 500) return null;
+    throw error;
+  }
+}
+
+/** 최근 10분 안에 비밀번호를 다시 확인한 세션인지(API 명세 2.9). 토큰 요청은 세션이 없어 언제나 거절된다. */
+export function assertRecentReauth(app: App, actor: Actor) {
+  const at = actor.session?.reauthAt?.getTime() ?? 0;
+  if (app.now().getTime() - at > REAUTH_WINDOW_MS) throw fail("REAUTH_REQUIRED");
+}
+
+/** 세션 쿠키로 사용자를 찾는다. 끝난 세션, 한도를 넘은 세션, 비활성 계정은 null. 조회 실패는 던진다. */
 export async function resolveSession(app: App, headers: Headers, { touch = true } = {}): Promise<Actor | null> {
   if (!headers.get("cookie")) return null;
-  const found = await app.auth.api.getSession({ headers }).catch(() => null);
+  const found = await librarySession(app, headers);
   if (!found) return null;
   const sessionId = Number(found.session.id);
   const [row] = await app.db

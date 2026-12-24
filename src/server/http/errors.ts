@@ -44,6 +44,7 @@ const TABLE = {
   AI_TRIAGE_DISABLED: [409, "이 요청에는 AI 분류 추천을 쓸 수 없습니다."],
   IDEMPOTENCY_CONFLICT: [409, "같은 제출 키로 다른 내용을 보냈습니다."],
   FILE_TOO_LARGE: [413, "파일이 너무 큽니다."],
+  PAYLOAD_TOO_LARGE: [413, "요청 본문이 너무 큽니다."],
   VALIDATION_FAILED: [422, "입력한 내용을 확인해 주세요."],
   TOKEN_INVALID: [422, "링크가 올바르지 않거나 만료됐습니다."],
   BOT_CHECK_FAILED: [422, "자동 입력 방지 확인에 실패했습니다. 다시 시도해 주세요."],
@@ -91,4 +92,38 @@ export function errorBody(error: ApiError, requestId: string) {
     },
     requestId,
   };
+}
+
+type Diagnosable = Error & { query?: unknown; severity?: unknown; code?: unknown; constraint?: unknown; table?: unknown; column?: unknown; routine?: unknown };
+
+/**
+ * 로그에 남길 오류 요약. 오류 객체를 그대로 찍으면 실패한 질의의 매개변수(이메일, 본문, 토큰 해시 같은 입력값)가
+ * 함께 남는다. 이름, DB 오류 코드, 자리표시자만 있는 질의문, 호출 위치만 남긴다.
+ */
+export function describeError(error: unknown, depth = 0): Record<string, unknown> {
+  if (!(error instanceof Error)) return { message: (typeof error === "string" ? error : typeof error).slice(0, 300) };
+  const known = error as Diagnosable;
+  // 질의 실패의 메시지는 "Failed query: … params: …" 라 매개변수가 들어 있다. 질의문은 query 로 따로 낸다.
+  const failedQuery = typeof known.query === "string";
+  // DB 서버의 오류 문구에도 입력값이 들어간다(형 변환 실패, 중복 키의 값). 코드와 제약 이름으로 충분하다.
+  const fromDatabase = typeof known.severity === "string" && typeof known.code === "string";
+  const out: Record<string, unknown> = { name: error.name };
+  if (failedQuery) {
+    out.message = "Failed query";
+    out.query = (known.query as string).slice(0, 2000);
+  } else if (!fromDatabase) {
+    out.message = error.message.slice(0, 300);
+  }
+  for (const key of ["code", "constraint", "table", "column", "routine"] as const) {
+    if (typeof known[key] === "string") out[key] = known[key];
+  }
+  // stack 의 첫 줄은 메시지와 같으므로 호출 위치 줄만 고른다.
+  out.at = (error.stack ?? "").split("\n").filter((line) => /^\s+at /.test(line)).slice(0, 8).map((line) => line.trim());
+  if (error.cause !== undefined && depth < 2) out.cause = describeError(error.cause, depth + 1);
+  return out;
+}
+
+/** 처리하지 못한 오류를 한 줄로 남긴다. */
+export function logError(label: string, error: unknown) {
+  console.error(label, JSON.stringify(describeError(error)));
 }

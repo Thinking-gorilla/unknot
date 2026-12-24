@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { App } from "../app";
 import { isStaff, type Actor } from "../auth/actor";
@@ -8,7 +8,7 @@ import { TRANSFER_ATTENTION } from "./development";
 import { slaCondition } from "./sla-state";
 import { ticketScope } from "./scope";
 import { localDate } from "./ticket-ops";
-import { AGE_BUCKETS, ageCondition, onLocalDate, staffConditions, type StaffFilters } from "./tickets";
+import { AGE_BUCKETS, ageCondition, staffConditions, type StaffFilters } from "./tickets";
 
 const OPEN_STATUSES = ["new", "in_progress", "waiting_for_requester"] as const;
 const assignee = alias(users, "assignee");
@@ -64,41 +64,56 @@ export async function queueSummary(app: App, actor: Actor, filters: Pick<StaffFi
     byAssignee.set(row.id, entry);
   }
 
-  const age: Record<string, number> = {};
-  for (const bucket of AGE_BUCKETS) age[bucket] = await count(open, ageCondition(bucket, now));
+  // 열린 티켓의 숫자는 한 번 훑어서 함께 센다(조건마다 따로 세지 않는다).
+  const filtered = (condition: SQL) => sql<number>`count(*) filter (where ${condition})::int`;
+  const [openCounts] = await app.db
+    .select({
+      open: sql<number>`count(*)::int`,
+      unassigned: filtered(isNull(tickets.assigneeUserId)),
+      waiting: filtered(eq(tickets.status, "waiting_for_requester")),
+      transfers: filtered(TRANSFER_ATTENTION),
+      ...Object.fromEntries(AGE_BUCKETS.map((bucket) => [`age_${bucket}`, filtered(ageCondition(bucket, now))])),
+    })
+    .from(tickets)
+    .where(and(...base, open));
+  const counted = openCounts as unknown as Record<string, number>;
+  const age: Record<string, number> = Object.fromEntries(AGE_BUCKETS.map((bucket) => [bucket, counted[`age_${bucket}`]]));
 
+  // 최근 7일의 접수·해결은 날짜 범위로 한 번에 읽어 조직 시간대의 날짜별로 묶는다(시각 인덱스를 쓴다).
   const today = localDate(now, org.timezone);
-  const last7Days = [];
-  for (let i = 6; i >= 0; i--) {
-    const day = localDate(new Date(now.getTime() - i * 86_400_000), org.timezone);
-    last7Days.push({
-      date: day,
-      created: await count(onLocalDate(tickets.createdAt, org.timezone, day)),
-      resolved: await count(onLocalDate(tickets.resolvedAt, org.timezone, day)),
-    });
-  }
+  const days = [6, 5, 4, 3, 2, 1, 0].map((i) => localDate(new Date(now.getTime() - i * 86_400_000), org.timezone));
+  const perDay = async (column: AnyColumn) => {
+    const day = sql<string>`(${column} at time zone ${org.timezone})::date::text`;
+    const rows = await app.db
+      .select({ day, n: sql<number>`count(*)::int` })
+      .from(tickets)
+      .where(and(...base, sql`${column} >= (${days[0]}::date::timestamp at time zone ${org.timezone})`, sql`${column} < ((${today}::date + 1)::timestamp at time zone ${org.timezone})`))
+      // 시간대가 매개변수라 같은 식을 다시 쓰면 다른 식으로 본다. 첫 번째 출력 칸으로 묶는다.
+      .groupBy(sql`1`);
+    return new Map(rows.map((row) => [row.day, row.n]));
+  };
+  const createdPerDay = await perDay(tickets.createdAt);
+  const resolvedPerDay = await perDay(tickets.resolvedAt);
+  const last7Days = days.map((date) => ({ date, created: createdPerDay.get(date) ?? 0, resolved: resolvedPerDay.get(date) ?? 0 }));
 
   return {
     computedAt: now.toISOString(),
     timezone: org.timezone,
     statusByTeam: [...statusByTeam.values()],
     now: {
-      open: await count(open),
-      unassigned: await count(open, isNull(tickets.assigneeUserId)),
-      waiting: await count(eq(tickets.status, "waiting_for_requester")),
+      open: counted.open,
+      unassigned: counted.unassigned,
+      waiting: counted.waiting,
       slaWarning: await count(slaCondition("warning", now)),
       slaBreached: await count(slaCondition("breached", now)),
     },
     age,
-    today: {
-      created: await count(onLocalDate(tickets.createdAt, org.timezone, today)),
-      resolved: await count(onLocalDate(tickets.resolvedAt, org.timezone, today)),
-    },
+    today: { created: createdPerDay.get(today) ?? 0, resolved: resolvedPerDay.get(today) ?? 0 },
     last7Days,
     blocked: {
       pendingDrafts: await count(sql`exists (select 1 from ${replyDrafts} where ${replyDrafts.ticketId} = ${tickets.id} and ${replyDrafts.status} = 'pending')`),
       reopenRequests: await count(isNotNull(tickets.reopenRequestedAt)),
-      transfers: await count(open, TRANSFER_ATTENTION),
+      transfers: counted.transfers,
     },
     byAssignee: [...byAssignee.values()],
     links: {

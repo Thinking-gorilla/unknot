@@ -2,11 +2,13 @@
 
 import { Button, InlineNotification, SkeletonText, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag } from "@carbon/react";
 import Link from "next/link";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  api, ApiFailure, CONFLICT_TEXT, dateTime, failureText, fieldText, isConflict, ISSUE_STATE_NAMES, STATUS_NAMES, STATUS_TAGS, TASK_ISSUE_ORIGIN_NAMES, TASK_ISSUE_STATUS_NAMES,
+  api, ApiFailure, CONFLICT_TEXT, dateTime, failureText, isConflict, ISSUE_STATE_NAMES, STATUS_NAMES, STATUS_TAGS, TASK_ISSUE_ORIGIN_NAMES, TASK_ISSUE_STATUS_NAMES,
   TASK_ISSUE_STATUS_TAGS, TASK_STATUS_NAMES, TRANSFER_STATUS_NAMES, TRANSFER_STATUS_TAGS,
 } from "@/lib/api";
+import { ResultToast } from "@/components/result-toast";
+import { failureLine } from "@/lib/failure";
 import { DeploymentHistory, IssueImportSettings, type RepoRef } from "../../deployments";
 import { LastProduction, type RepoLink } from "../../repositories";
 import { RepositoryReleases } from "./releases";
@@ -25,11 +27,6 @@ type Page<T> = { items: T[]; nextCursor: string | null };
 type Note = { kind: "success" | "error" | "warning"; text: string };
 const TABS = ["transfers", "issues", "releases", "deployments", "settings"] as const;
 
-const failureLine = (error: unknown) => {
-  const fields = error instanceof ApiFailure ? [...new Set(error.fields.map((field) => fieldText(field.code)).filter(Boolean))] : [];
-  return `${failureText(error)}${fields.length ? ` (${fields.join(" ")})` : ""}`;
-};
-
 /** SCR-48 저장소 화면(API 명세 23.2): 이관·작업 이슈·배포·설정을 저장소 하나로 본다. */
 export function RepositoryPage({ projectId, repositoryId, initialTab = "transfers" }: { projectId: string; repositoryId: string; initialTab?: (typeof TABS)[number] }) {
   const [project, setProject] = useState<ProjectHead | null>(null);
@@ -38,20 +35,38 @@ export function RepositoryPage({ projectId, repositoryId, initialTab = "transfer
   const [note, setNote] = useState<Note | null>(null);
   const [tab, setTab] = useState(TABS.indexOf(initialTab));
 
-  const reload = useCallback(
-    () =>
-      Promise.all([api<ProjectHead>("GET", `/projects/${projectId}`), api<RepoLink>("GET", `/projects/${projectId}/repositories/${repositoryId}`)]).then(([p, l]) => {
+  const loaded = useRef(false);
+  const turn = useRef(0);
+  const running = useRef(false);
+
+  // 한 번 읽은 뒤에는 다시 읽기가 실패해도 화면을 지우지 않고 알림만 띄운다. 없어진 저장소(404·403)만 화면을 대신한다.
+  const reload = useCallback(() => {
+    const mine = ++turn.current;
+    return Promise.all([api<ProjectHead>("GET", `/projects/${projectId}`), api<RepoLink>("GET", `/projects/${projectId}/repositories/${repositoryId}`)]).then(
+      ([p, l]) => {
+        if (mine !== turn.current) return;
+        loaded.current = true;
         setProject(p);
         setLink(l);
-      }, setError),
-    [projectId, repositoryId],
-  );
+        setError(null);
+      },
+      (failure) => {
+        if (mine !== turn.current) return;
+        const gone = failure instanceof ApiFailure && (failure.status === 404 || failure.status === 403);
+        if (!loaded.current || gone) setError(failure);
+        else setNote({ kind: "warning", text: `최신 내용을 다시 읽지 못했습니다. ${failureText(failure)}` });
+      },
+    );
+  }, [projectId, repositoryId]);
   useEffect(() => {
     void reload();
   }, [reload]);
 
+  // 한 번에 하나만 보낸다. 끝나기 전에 다시 누르면 버린다.
   const run = useCallback(
     async (action: () => Promise<unknown>, done: string | ((result: unknown) => string)) => {
+      if (running.current) return false;
+      running.current = true;
       setNote(null);
       try {
         const result = await action();
@@ -64,6 +79,8 @@ export function RepositoryPage({ projectId, repositoryId, initialTab = "transfer
           setNote({ kind: "warning", text: CONFLICT_TEXT });
         } else setNote({ kind: "error", text: failureLine(failure) });
         return false;
+      } finally {
+        running.current = false;
       }
     },
     [reload],
@@ -113,7 +130,7 @@ export function RepositoryPage({ projectId, repositoryId, initialTab = "transfer
       {!removed && !link.usable ? (
         <InlineNotification className="mt-4" kind="warning" lowContrast hideCloseButton title="이 저장소를 지금 쓸 수 없습니다." subtitle="사용 허용 해제, 접근 끊김, 설치 중지 가운데 하나입니다. 관리자가 운영 설정의 GitHub 탭을 확인해야 합니다." />
       ) : null}
-      {note ? <InlineNotification className="mt-4" kind={note.kind} lowContrast title={note.text} role={note.kind === "error" ? "alert" : "status"} onCloseButtonClick={() => setNote(null)} /> : null}
+      <ResultToast notice={note} onDismiss={() => setNote(null)} />
 
       <RepoTabs
         tab={tab}

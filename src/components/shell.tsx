@@ -11,14 +11,15 @@ import {
 } from "@carbon/react";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { HeaderAppearance } from "@/components/appearance-settings";
 import { NotificationBell } from "@/components/notification-bell";
+import { ViewerProvider } from "@/components/viewer";
 import { api, ROLE_NAMES } from "@/lib/api";
 import { reloadTo } from "@/lib/navigate";
 
-export type ShellViewer = { name: string; role: string; organizationName: string };
+export type ShellViewer = { id: string; name: string; role: string; organizationName: string };
 
 const STAFF = ["admin", "agent"];
 const REQUESTERS = ["member", "customer", "customer_admin"];
@@ -184,6 +185,7 @@ export function Shell({ viewer, initialSidebarExpanded, initialProjectsExpanded,
   children: ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const groups = NAV.map((group) => ({ ...group, items: group.items.filter((item) => item.roles.includes(viewer.role)) }))
     .filter((group) => group.items.length > 0);
   const current = groups.flatMap((group) => group.items.map((item) => ({ group: group.label, item })))
@@ -251,7 +253,7 @@ export function Shell({ viewer, initialSidebarExpanded, initialProjectsExpanded,
           aria-expanded={drawerOpen}
           onClick={openDrawer}
         />
-        <HeaderName href="/" prefix="" className="app-brand">
+        <HeaderName as={Link} href="/" prefix="" className="app-brand">
           <Image
             src="/unknot-logo.png"
             alt="unknot 홈"
@@ -270,7 +272,7 @@ export function Shell({ viewer, initialSidebarExpanded, initialProjectsExpanded,
           </HeaderGlobalAction>
           <NotificationBell staff={staff} />
           <HeaderAppearance />
-          <HeaderGlobalAction aria-label="내 계정" onClick={() => reloadTo("/account")}>
+          <HeaderGlobalAction aria-label="내 계정" onClick={() => router.push("/account")}>
             <UserAvatar size={20} />
           </HeaderGlobalAction>
           <HeaderGlobalAction aria-label="로그아웃" tooltipAlignment="end" onClick={logout}>
@@ -286,7 +288,7 @@ export function Shell({ viewer, initialSidebarExpanded, initialProjectsExpanded,
             idPrefix="app-side-nav" collapsed={!sidebarExpanded} />
         </aside>
         <main id="main" tabIndex={-1} className="app-content">
-          {children}
+          <ViewerProvider viewer={{ id: viewer.id, role: viewer.role }}>{children}</ViewerProvider>
         </main>
       </div>
 

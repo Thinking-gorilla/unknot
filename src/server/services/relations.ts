@@ -9,7 +9,7 @@ import type { Db } from "./accounts";
 import { audit } from "./audit";
 import { iso } from "./paging";
 import { ticketScope } from "./scope";
-import { findVisible, ticketNumber } from "./tickets";
+import { findVisible, ticketNumber } from "./ticket-core";
 
 /** 관련·중복 관계(코드·상태 정의서 18.1, API 명세 22.1). */
 

@@ -9,7 +9,7 @@ import { verifyWebhookSignature } from "../integrations/github";
 import { MAIL_INBOUND_QUEUE, MAIL_RETRY } from "../integrations/queue";
 import type { Db, Tx } from "./accounts";
 import { audit } from "./audit";
-import { adminIds, handlersOf, notify } from "./notify";
+import { adminIds, canSee, handlersOf, notify } from "./notify";
 import { afterCursor, cursorTime, iso, pageOf } from "./paging";
 import { mailboxSecretOf, replyTokenHash, replyTokenIn } from "./reply-token";
 import { addEmailReply } from "./ticket-ops";
@@ -35,7 +35,8 @@ export const inboundPayload = z.object({
   text: z.string().max(500_000).nullish(),
   inReplyTo: z.string().max(500).nullish(),
   headers: z.object({ autoSubmitted: z.string().max(100).nullish(), precedence: z.string().max(100).nullish(), contentType: z.string().max(200).nullish() }).nullish(),
-  auth: z.object({ spf: authValue, dkim: authValue, dmarc: authValue }).nullish(),
+  // spfAligned·dkimAligned: 그 검사를 통과한 도메인이 From 의 도메인과 정렬되는지(어댑터가 안다면 보낸다).
+  auth: z.object({ spf: authValue, dkim: authValue, dmarc: authValue, spfAligned: z.boolean().nullish(), dkimAligned: z.boolean().nullish() }).nullish(),
   attachments: z.array(z.object({ name: z.string().max(255), contentType: z.string().max(100), size: z.number().int().min(0) })).max(50).nullish(),
 });
 type Payload = z.infer<typeof inboundPayload>;
@@ -63,11 +64,18 @@ function autoKindOf(p: Payload): "auto_reply" | "bounce" | "bulk" | null {
   return null;
 }
 
-function authOf(p: Payload): "pass" | "fail" | "none" {
+/**
+ * 공급자가 알려 준 발신 도메인 인증 결과(API 명세 17.1).
+ * pass 는 From 주소의 도메인이 확인됐다는 뜻이어야 한다: DMARC 통과, 또는 SPF·DKIM 가운데 하나가 통과하고
+ * 그 도메인이 From 과 정렬됨. 정렬을 모르는 SPF·DKIM 통과는 다른 도메인의 통과일 수 있어 pass 로 보지 않는다.
+ * pass 가 아니면 From 주소를 그 주소의 계정으로 대하지 않는다(classify).
+ */
+export function authOf(p: Pick<Payload, "auth">): "pass" | "fail" | "none" {
   const a = p.auth;
-  if (!a || (!a.spf && !a.dkim && !a.dmarc)) return "none";
+  if (!a) return "none";
   if (a.dmarc === "fail" || (a.spf === "fail" && a.dkim === "fail")) return "fail";
-  return "pass";
+  if (a.dmarc === "pass" || (a.spf === "pass" && a.spfAligned === true) || (a.dkim === "pass" && a.dkimAligned === true)) return "pass";
+  return "none";
 }
 
 /** 웹훅. 서명을 원문으로 확인하고 저장한 뒤 같은 트랜잭션에서 큐에 넣는다. */
@@ -145,7 +153,10 @@ async function replyOutcome(app: App, tx: Tx, mailbox: Mailbox, mail: Inbound): 
     const [participant] = user
       ? await tx.select().from(ticketParticipants).where(and(eq(ticketParticipants.ticketId, ticket.id), eq(ticketParticipants.userId, user.id)))
       : [];
-    if (!user || !participant) return { status: "held", holdReason: "sender_mismatch", ticketId: ticket.id };
+    // 참여 행이 있어도 지금 그 티켓을 볼 수 없는 계정(소속이 바뀐 계정)의 답장은 받지 않는다.
+    if (!user || !participant || !(await canSee(tx, user, ticket.id))) return { status: "held", holdReason: "sender_mismatch", ticketId: ticket.id };
+    // 발신 도메인이 확인된 메일만 그 계정의 답변으로 붙인다. 확인되지 않았으면 담당자가 보고 정한다.
+    if (mail.authResult !== "pass") return { status: "held", holdReason: "auth_failed", ticketId: ticket.id };
     authorUserId = user.id;
   }
   const message = await addEmailReply(app, tx, ticket, authorUserId, mail.body || "(본문 없음)");
@@ -159,13 +170,17 @@ async function newTicketOutcome(app: App, tx: Tx, mailbox: Mailbox, mail: Inboun
   if (user) {
     if (user.role === "customer" || user.role === "customer_admin") {
       if (mailbox.customerId && user.customerId !== mailbox.customerId) return { status: "held", holdReason: "sender_not_allowed" };
-      customerId = user.customerId;
-    } else if (user.role === "member") {
-      customerId = null;
-    } else {
+    } else if (user.role !== "member") {
       return { status: "held", holdReason: "sender_not_allowed" };
     }
-    requesterUserId = user.id;
+    if (mail.authResult === "pass") {
+      customerId = user.role === "member" ? null : user.customerId;
+      requesterUserId = user.id;
+    } else if (!mailbox.acceptGuests) {
+      // From 은 계정의 주소지만 발신 도메인이 확인되지 않았다. 계정에 연결하지 않고, 계정 없는 접수도 받지 않는 메일함이면 보류한다.
+      return { status: "held", holdReason: "auth_failed" };
+    }
+    // 확인되지 않았고 계정 없는 접수를 받는 메일함이면 아래에서 계정 없는 요청자로 접수한다(고객사는 메일함의 고객사).
   } else if (!mailbox.acceptGuests) {
     return { status: "held", holdReason: "sender_not_allowed" };
   }
@@ -432,7 +447,8 @@ export async function reprocessInbound(app: App, actor: Actor, publicId: string,
           .for("update");
         if (!ticket) throw invalid("ticketId", "NOT_ALLOWED");
         if (ticket.status === "closed") throw fail("TICKET_CLOSED");
-        const sender = await userByEmail(tx, mailbox.organizationId, mail.fromEmail);
+        // 발신 도메인이 확인된 메일만 그 주소의 계정을 작성자로 적는다. 아니면 작성자 없는 이메일 답변으로 붙인다.
+        const sender = mail.authResult === "pass" ? await userByEmail(tx, mailbox.organizationId, mail.fromEmail) : null;
         const message = await addEmailReply(app, tx, ticket, sender && !["admin", "agent"].includes(sender.role) ? sender.id : null, mail.body || "(본문 없음)");
         outcome = { status: "reply_added", ticketId: ticket.id, ticketMessageId: message.id };
         break;

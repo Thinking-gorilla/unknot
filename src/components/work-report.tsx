@@ -4,7 +4,7 @@ import { Button, InlineNotification, Select, SelectItem, SkeletonText, TextInput
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, dateTime, failureText, minutesText } from "@/lib/api";
-import type { WorkReport } from "@/server/services/work-reports";
+import type { WorkReport } from "@/lib/work-report";
 
 export function MonthlyWorkReport({ staff, company, projectId, compact = false }: { staff: boolean; company?: boolean; projectId?: string; compact?: boolean }) {
   const [month, setMonth] = useState("");

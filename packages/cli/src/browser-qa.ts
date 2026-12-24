@@ -2,10 +2,15 @@ import { readFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { executionSignal } from "./engineering.js";
 import { chromium, type Browser } from "playwright-core";
+import { z } from "zod";
 
-type Step = { selector: string; fill?: string; click?: boolean };
-type Scenario = { path: string; steps?: Step[]; selector: string; text: string };
-type Plan = { before: string; after: string; change: Scenario; regression: Scenario[] };
+const text = z.string().min(1).max(2000);
+const step = z.strictObject({ selector: text, fill: z.string().max(2000).optional(), click: z.boolean().optional() });
+const scenarioSchema = z.strictObject({ path: text, steps: z.array(step).max(50).optional(), selector: text, text: text.refine((value) => !!value.trim()) });
+const address = z.url({ protocol: /^https?$/ });
+/** 시험 계획 파일의 형식. 모르는 칸이 있거나 값이 빠지면 실행하지 않는다. */
+export const planSchema = z.strictObject({ before: address, after: address, change: scenarioSchema, regression: z.array(scenarioSchema).min(1).max(30) });
+type Scenario = z.infer<typeof scenarioSchema>;
 
 async function scenario(browser: Browser, url: string, commit: string, test: Scenario, output: string) {
   const origin = new URL(url).origin;
@@ -15,6 +20,11 @@ async function scenario(browser: Browser, url: string, commit: string, test: Sce
   try {
     page.setDefaultTimeout(15000);
     await page.route("**/*", (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    // 웹소켓은 위 규칙을 지나지 않는다. 같은 출처(ws·wss는 http·https로 본다)만 서버에 잇고 나머지는 닫는다.
+    await page.routeWebSocket(/.*/, (socket) => {
+      if (new URL(socket.url().replace(/^ws/, "http")).origin === origin) socket.connectToServer();
+      else void socket.close();
+    });
     const response = await page.goto(target.href);
     if (!response?.ok() || response.headers()["x-commit-sha"] !== commit) {
       throw Error("시험 화면의 X-Commit-SHA가 대상 커밋과 일치해야 합니다. " + commit);
@@ -37,8 +47,14 @@ async function scenario(browser: Browser, url: string, commit: string, test: Sce
 }
 
 export async function browserQa(file: string, directory: string, before: string, after: string) {
-  const plan = JSON.parse(await readFile(file, "utf8")) as Plan;
-  if (!plan.change || !plan.regression?.length) throw Error("수정 시나리오와 회귀 시나리오를 지정하세요.");
+  let plan: z.infer<typeof planSchema>;
+  try {
+    plan = planSchema.parse(JSON.parse(await readFile(file, "utf8")));
+  } catch (error) {
+    const issue = error instanceof z.ZodError ? error.issues[0] : undefined;
+    throw Error("QA 계획 파일을 확인하세요. before·after 주소와 수정 시나리오(change), 회귀 시나리오(regression)가 필요합니다."
+      + (issue ? " 위치: " + (issue.path.join(".") || "파일") : ""));
+  }
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const signal = executionSignal.getStore();
   signal?.throwIfAborted();

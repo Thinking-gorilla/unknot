@@ -44,7 +44,8 @@ export function createApi(options: { server: string; token: string; fetch?: Fetc
     try {
       response = await doFetch(url, {
         method,
-        redirect: init.redirect ?? "follow",
+        // 토큰을 실은 요청은 다른 주소로 따라가지 않는다. 넘겨받는 주소가 필요한 호출만 manual로 받는다.
+        redirect: init.redirect ?? "error",
         headers: {
           authorization: `Bearer ${options.token}`,
           ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
@@ -53,6 +54,8 @@ export function createApi(options: { server: string; token: string; fetch?: Fetc
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
       });
     } catch (error) {
+      const cause = (error as { cause?: { message?: string } }).cause?.message ?? "";
+      if (/redirect/i.test(cause)) throw new CliError("서버가 다른 주소로 넘겼습니다. 서버 주소(https, 끝의 경로)를 확인하세요.", EXIT.server);
       throw new CliError(`서버에 연결할 수 없습니다: ${(error as Error).message}`, EXIT.server);
     }
     const text = response.status === 302 ? "" : await response.text();

@@ -1,9 +1,11 @@
 "use client";
 
-import { Button, InlineNotification, SkeletonText } from "@carbon/react";
+import { InlineNotification, SkeletonText } from "@carbon/react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LinkButton } from "@/components/link-button";
 import { TicketForm, type FieldRules, type TicketOptions } from "@/components/ticket-form";
+import { readTicketOptions } from "@/lib/options";
 import { api, ApiFailure, failureText, isConflict, newKey } from "@/lib/api";
 
 /** GET /portal/catalog(API 명세 21.1). types는 요청자에게 보이고 켜진 유형이다. */
@@ -26,7 +28,7 @@ export function NewTicket({ initialType, initialSubtype }: { initialType?: strin
   const loadCatalog = useCallback(() => api<Catalog>("GET", "/portal/catalog").then(setCatalog), []);
   useEffect(() => {
     key.current = newKey();
-    api<TicketOptions>("GET", "/ticket-options").then(setOptions, (failure) => setError(failureText(failure)));
+    readTicketOptions().then(setOptions, (failure) => setError(failureText(failure)));
     loadCatalog().catch((failure) => setError(failureText(failure)));
   }, [loadCatalog]);
 
@@ -71,9 +73,9 @@ export function NewTicket({ initialType, initialSubtype }: { initialType?: strin
       />
       <p className="mt-6 text-sm text-(--cds-text-secondary)">
         먼저 답을 찾아보시겠어요?{" "}
-        <Button kind="ghost" size="sm" href="/portal/faq">
+        <LinkButton kind="ghost" size="sm" href="/portal/faq">
           자주 묻는 질문
-        </Button>
+        </LinkButton>
       </p>
     </>
   );

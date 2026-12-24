@@ -2542,3 +2542,22 @@ CREATE INDEX "agent_jobs_task_idx" ON "agent_jobs" USING btree ("task_id","id");
 CREATE INDEX "agent_jobs_agent_idx" ON "agent_jobs" USING btree ("agent_id","state");
 CREATE UNIQUE INDEX "agent_jobs_busy" ON "agent_jobs" USING btree ("agent_id") WHERE state IN ('queued','running','stopping');
 CREATE INDEX "local_agents_user_idx" ON "local_agents" USING btree ("user_id","seen_at");
+
+-- 정합성과 주기 정리(마이그레이션 0003·0004, 물리 설계 5.2)
+-- 같은 조직의 활성 프로젝트는 이름이 겹치지 않는다. 서비스의 사전 확인 사이에 끼어든 요청도 이 인덱스가 막는다.
+CREATE UNIQUE INDEX "projects_org_name_key" ON "projects" USING btree ("organization_id","name") WHERE is_active;
+-- 워커가 주기적으로 찾는 대상: 해결 뒤 무응답 종료(18.3), 처리 도중 멈춘 이관·작업 이슈(10.1·15.6)
+CREATE INDEX "tickets_resolved_sweep_idx" ON "tickets" USING btree ("resolved_at") WHERE status = 'resolved';
+CREATE INDEX "github_transfers_in_progress_idx" ON "github_transfers" USING btree ("last_attempt_at") WHERE status = 'in_progress';
+CREATE INDEX "task_issue_links_in_progress_idx" ON "task_issue_links" USING btree ("last_attempt_at") WHERE status = 'in_progress';
+-- 발송을 시도 중인 워커가 잡은 시각(코드·상태 정의서 8.2). 잡힌 동안에는 다른 작업이 같은 메일을 보내지 않는다.
+ALTER TABLE "mail_deliveries" ADD COLUMN "claimed_at" timestamp with time zone;
+-- 로컬 에이전트 실행 상태(코드·상태 정의서 21.3)
+ALTER TABLE "agent_jobs" ADD CONSTRAINT "agent_jobs_state_ck" CHECK (state IN ('queued', 'running', 'stopping', 'success', 'failed', 'cancelled'));
+-- 보존 기간이 지난 행은 워커의 정리 작업이 지운다. 앱 계정에 그 테이블의 DELETE 권한을 준다.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'unknot_app') THEN
+    GRANT DELETE ON request_keys, worker_heartbeats, mail_deliveries, notifications, check_runs, local_agents, agent_jobs TO unknot_app;
+  END IF;
+END $$;

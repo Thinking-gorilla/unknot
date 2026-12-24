@@ -1,6 +1,7 @@
 "use client";
 
-import { Button, InlineNotification, Modal, Select, SelectItem, SkeletonText, Stack, Tag, TextArea, TextInput } from "@carbon/react";
+import { Button, InlineNotification, Select, SelectItem, SkeletonText, Stack, Tag, TextArea, TextInput } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import { useEffect, useRef, useState } from "react";
 import { ReasonModal } from "@/components/ticket-detail";
 import {

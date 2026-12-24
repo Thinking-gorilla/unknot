@@ -1,6 +1,7 @@
 "use client";
 
-import { Button, CodeSnippet, InlineNotification, Modal, Select, SelectItem, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextInput, Toggle } from "@carbon/react";
+import { Button, CodeSnippet, InlineNotification, Select, SelectItem, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextInput, Toggle } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiFailure, dateTime, failureText } from "@/lib/api";

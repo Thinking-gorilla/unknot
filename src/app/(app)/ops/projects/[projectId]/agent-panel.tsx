@@ -1,6 +1,7 @@
 "use client";
 
 import { Button, Checkbox, InlineNotification, Select, SelectItem, Stack, TextArea, TextInput } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { actions, active, canStop, providers, specSchema, stagesFor, validateSpec,
@@ -14,7 +15,8 @@ function JobResult({ job }: { job: Job }) {
   const data = job.report;
   return <div className="space-y-3 text-sm wrap-anywhere">
     <p className="text-xs text-(--cds-text-secondary)">{dateTime(job.createdAt)} · {job.spec.paths.join(", ")}</p>
-    {data?.log && <pre className="whitespace-pre-wrap bg-app-surface-muted p-4" aria-live="polite">{data.log}</pre>}
+    {/* 로그는 몇 초마다 통째로 바뀐다. 낭독은 아래 상태 줄만 맡고, 로그는 읽고 싶을 때 읽게 둔다. */}
+    {data?.log && <pre className="whitespace-pre-wrap bg-app-surface-muted p-4">{data.log}</pre>}
     {data?.result && <p className="whitespace-pre-wrap">{data.result}</p>}
     {data?.diff && <details><summary className="cursor-pointer">코드 비교 · 최대 15,000자</summary>
       <pre className="mt-2 overflow-auto bg-app-surface-muted p-4">{data.diff}</pre>
@@ -36,6 +38,8 @@ function Preferences({ device, viewer, submit, disabled, preview }: {
   const [base, setBase] = useState("main");
   const [includeDiff, setDiff] = useState(false);
   const [warning, setWarning] = useState("");
+  // 실행 전 확인. 보내는 내용을 한 줄씩 보여 주고, 확인해야 보낸다.
+  const [confirming, setConfirming] = useState<{ spec: Spec; lines: string[] } | null>(null);
   const stages = stagesFor(action);
   const diffable = ["edit", "flow", "review", "status"].includes(action);
   const needsFiles = stages.length > 0 || action === "commit" || action === "status";
@@ -76,14 +80,22 @@ function Preferences({ device, viewer, submit, disabled, preview }: {
     if (!parsed.success) return setWarning("경로, 모델 또는 브랜치 이름을 확인하세요. 파일은 최대 8개입니다.");
     try { validateSpec(parsed.data, device); }
     catch (error) { return setWarning((error as Error).message); }
-    const notice = [device.name + " · " + device.repo, actions[action],
+    const lines = [device.name + " · " + device.repo, actions[action],
       ...stages.map((s) => providers[selected[s]!.provider] + " " + selected[s]!.model),
       ...parsed.data.paths, stages.length ? "작업 설명과 선택한 파일을 AI에 보냅니다." : "",
       parsed.data.includeDiff ? "코드 차이를 서버에 저장합니다." : "",
-      action === "publish" ? preview?.report?.result : "", "실행하시겠습니까?"].filter(Boolean).join("\n");
-    if (window.confirm(notice)) submit(parsed.data);
+      action === "publish" ? preview?.report?.result : ""].filter((line): line is string => !!line);
+    setConfirming({ spec: parsed.data, lines });
   }
-  return <fieldset disabled={disabled}><Stack gap={4}>
+  return <>
+    {confirming && <Modal open size="sm" modalHeading="실행하시겠습니까?" primaryButtonText="실행" secondaryButtonText="취소"
+      onRequestClose={() => setConfirming(null)}
+      onRequestSubmit={() => { const { spec } = confirming; setConfirming(null); submit(spec); }}>
+      <ul className="space-y-1 text-sm wrap-anywhere">
+        {confirming.lines.map((line, index) => <li key={index} className="whitespace-pre-wrap">{line}</li>)}
+      </ul>
+    </Modal>}
+    <fieldset disabled={disabled}><Stack gap={4}>
     <p className="text-xs wrap-anywhere text-(--cds-text-secondary)">{device.path}</p>
     <Select id="agent-action" labelText="실행 단계" value={action} onChange={(e) => { setAction(e.target.value as Action); setWarning(""); }}>
       {Object.entries(actions).map(([id, label]) => <SelectItem value={id} key={id} text={label} />)}
@@ -98,7 +110,8 @@ function Preferences({ device, viewer, submit, disabled, preview }: {
     {diffable && <Checkbox id="agent-diff" labelText="코드 비교를 위해 변경 내용을 서버에 저장 (경로를 비우면 추적 중인 전체 변경)" checked={includeDiff} onChange={(_, data) => setDiff(data.checked)} />}
     {warning && <p role="alert" className="text-sm">{warning}</p>}
     <Button size="md" disabled={disabled || (stages.length > 0 && !device.tools.length)} onClick={start}>{actions[action]} 실행</Button>
-  </Stack></fieldset>;
+    </Stack></fieldset>
+  </>;
 }
 
 export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange(task: TaskDetail): void }) {
@@ -125,16 +138,24 @@ export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange(task
       setView(next);
     } catch (e) { if (current === seq.current) setError(failureText(e)); }
   });
+  // 탭이 보이는 동안만 다시 읽는다. 가려지면 쉬고, 다시 보이면 바로 한 번 읽은 뒤 잇는다.
   useEffect(() => {
+    let interval: number | undefined;
+    const start = () => { interval ??= window.setInterval(() => void refresh(), running ? 2000 : 6000); };
+    const stop = () => { window.clearInterval(interval); interval = undefined; };
+    const changed = () => {
+      if (document.visibilityState === "visible") { void refresh(); start(); } else stop();
+    };
     const first = window.setTimeout(() => void refresh(), 0);
-    const interval = window.setInterval(() => void refresh(), running ? 2000 : 6000);
-    return () => { window.clearTimeout(first); window.clearInterval(interval); };
+    if (document.visibilityState === "visible") start();
+    document.addEventListener("visibilitychange", changed);
+    return () => { window.clearTimeout(first); stop(); document.removeEventListener("visibilitychange", changed); };
   }, [path, running]);
   async function send(body: object) {
     seq.current++;
     setBusy(true);
     setError("");
-    try { setView(await api("POST", path + "/agent", { body })); }
+    try { setView(await api<AgentView>("POST", path + "/agent", { body })); }
     catch (e) {
       setError(failureText(e));
       const detail = await api<TaskDetail>("GET", path).catch(() => null);
@@ -144,7 +165,7 @@ export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange(task
   }
   return <Stack gap={4}>
     <h3 className="text-base font-semibold wrap-anywhere">{task.title}</h3>
-    {error && <InlineNotification kind="error" lowContrast title={error} onCloseButtonClick={() => setError("")} />}
+    {error && <InlineNotification kind="error" lowContrast title={error} role="alert" onCloseButtonClick={() => setError("")} />}
     {!view ? <p>연결된 PC를 확인하고 있습니다.</p> : view.devices.length ? <>
       <Select id="agent-device" labelText="연결된 PC와 저장소" value={device?.id ?? ""} disabled={running || busy} onChange={(e) => setDevice(e.target.value)}>
         {!device && <SelectItem value="" text="연결된 PC를 선택하세요." />}
@@ -162,7 +183,7 @@ export function AgentPanel({ task, onChange }: { task: TaskDetail; onChange(task
     </div>}
     {last && <div className="space-y-3 border-t border-(--cds-border-subtle-00) pt-4">
       <div className="flex items-center justify-between">
-        <strong>{actions[last.spec.action]} · {states[last.state]}</strong>
+        <strong role="status">{actions[last.spec.action]} · {states[last.state]}</strong>
         {running && (last.state === "queued" || canStop(last.spec.action)) &&
           <Button kind="danger--tertiary" size="sm" disabled={busy || last.state === "stopping"} onClick={() => void send({ kind: "stop", jobId: last.id })}>중지</Button>}
       </div>

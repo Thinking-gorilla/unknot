@@ -1,6 +1,7 @@
 "use client";
 
-import { InlineNotification, Modal, PasswordInput, Stack } from "@carbon/react";
+import { InlineNotification, PasswordInput, Stack } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import { useCallback, useRef, useState } from "react";
 import { api, ApiFailure, failureText } from "@/lib/api";
 

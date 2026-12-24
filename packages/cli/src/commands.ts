@@ -5,6 +5,8 @@ import { basename } from "node:path";
 import { parseArgs } from "node:util";
 import { createApi, resolveTicket, type Api, type Fetch } from "./api.js";
 import { CliError, EXIT } from "./errors.js";
+import { checkServer } from "./server-url.js";
+import { JiraError } from "./shared/jira.js";
 import { label, table } from "./format.js";
 import { loadToken, readConfig, removeToken, saveToken, writeConfig } from "./store.js";
 
@@ -41,7 +43,8 @@ const HELP = `unknot — unknot 연동 API 명령
 
   unknot work search [--query JQL]
   unknot work collect --project ID --source URL [--source URL ...] [--title 제목]
-  unknot work show|analyze|edit ID
+  unknot work show ID
+  unknot work analyze|edit ID [--provider codex|claude|gemini|ollama|lmstudio] [--model 모델] -- 파일 ...
   unknot work prepare ID --output 폴더
   unknot work commit ID --note 설명 -- 파일 ...
   unknot work verify ID -- 명령 인수 ...
@@ -63,6 +66,8 @@ const OPTIONS = {
   base: { type: "string" },
   pr: { type: "string" },
   plan: { type: "string" },
+  provider: { type: "string" },
+  model: { type: "string" },
   server: { type: "string" },
   json: { type: "boolean" },
   status: { type: "string" },
@@ -114,13 +119,19 @@ export async function run(argv: string[], io: Io): Promise<number> {
     io.out(HELP);
     return EXIT.ok;
   }
-  const server = (o.server ?? process.env.UNKNOT_SERVER ?? readConfig().server ?? "").replace(/\/+$/, "");
+  const address = o.server ?? process.env.UNKNOT_SERVER ?? readConfig().server ?? "";
   const print = (json: unknown, human: () => string) => io.out(o.json ? JSON.stringify(json, null, 2) : human());
 
   try {
+    // 토큰을 보내기 전에 주소를 확인한다. HTTPS가 아니면 이 PC 안의 주소만 받는다(로그인과 그 뒤의 모든 명령).
+    if (group === "logout") {
+      if (address) removeToken(address.replace(/\/+$/, ""));
+      io.out("저장한 토큰을 지웠습니다. 서버의 토큰은 폐기하지 않았습니다. 필요하면 화면에서 폐기하세요.");
+      return EXIT.ok;
+    }
+    const server = address ? checkServer(address) : "";
     if (group === "login") {
       if (!server) throw fail("서버 주소가 필요합니다: unknot login --server https://…");
-      if (!/^https?:\/\//.test(server)) throw fail("서버 주소는 http(s):// 로 시작해야 합니다.");
       const token = (await io.prompt("API 토큰(입력은 보이지 않습니다): ")).trim();
       if (!token) throw fail("토큰을 입력하지 않았습니다.");
       const api = createApi({ server, token, fetch: io.fetch });
@@ -131,18 +142,19 @@ export async function run(argv: string[], io: Io): Promise<number> {
       if (where === "file") io.err("보안 저장소를 쓸 수 없어 토큰을 본인만 읽을 수 있는 설정 파일(권한 600)에 저장했습니다.");
       return EXIT.ok;
     }
-    if (group === "logout") {
-      if (server) removeToken(server);
-      io.out("저장한 토큰을 지웠습니다. 서버의 토큰은 폐기하지 않았습니다. 필요하면 화면에서 폐기하세요.");
-      return EXIT.ok;
-    }
-
     if (!server) throw new CliError("서버 주소가 없습니다. `unknot login --server https://…`로 로그인하세요.", EXIT.auth);
     const token = loadToken(server);
     if (!token) throw new CliError("로그인하지 않았습니다. `unknot login`을 실행하세요.", EXIT.auth);
     const api = createApi({ server, token, fetch: io.fetch });
     if (group === "work") {
-      await runWork(api, action, rest, o, io.out);
+      try {
+        await runWork(api, action ?? "", rest, o, io.out);
+      } catch (error) {
+        // work 명령은 git·gh·Jira·AI 도구의 실패를 사유와 함께 낸다. 입력이나 로컬 상태의 문제는 요청 오류(1)다.
+        if (error instanceof CliError) throw error;
+        const outside = error instanceof TypeError || (error instanceof JiraError && error.status >= 500);
+        throw new CliError(((error as Error).message || "work 명령 실패").split("\n")[0].slice(0, 500), outside ? EXIT.server : EXIT.request);
+      }
       return EXIT.ok;
     }
     const key = () => o["idempotency-key"] ?? `cli-${randomUUID()}`;
@@ -238,7 +250,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
         if (!location) throw new CliError("내려받기 주소를 받지 못했습니다.", EXIT.server);
         const file = await api.fetch(location);
         if (!file.ok) throw new CliError(`내려받기 실패(HTTP ${file.status})`, EXIT.server);
-        const name = o.output ?? decodeURIComponent(new URL(location).searchParams.get("download") ?? rest[0]!);
+        // 서버가 준 이름은 파일 이름으로만 쓴다. 경로가 섞여 있어도 현재 폴더 밖에 쓰지 않는다.
+        const name = o.output ?? (basename(decodeURIComponent(new URL(location).searchParams.get("download") ?? "")) || rest[0]!);
         await writeFile(name, Buffer.from(await file.arrayBuffer()));
         io.out(`저장했습니다: ${name}`);
         return EXIT.ok;
@@ -285,8 +298,9 @@ export async function run(argv: string[], io: Io): Promise<number> {
         return EXIT.ok;
       }
       case "tasks list": {
-        const r = await api.call<{ items: TaskView[] }>("GET", "/projects/{projectId}/tasks", { params: { projectId: need(o.project, "project") }, query: { status: o.status, cycle: o.cycle } });
+        const r = await api.call<{ items: TaskView[]; truncated?: boolean }>("GET", "/projects/{projectId}/tasks", { params: { projectId: need(o.project, "project") }, query: { status: o.status, cycle: o.cycle } });
         print(r.body, () => table(["상태", "진척", "제목", "담당", "마감", "ID"], r.body.items.map((t) => [label(t.status), `${t.progress}%`, t.title, t.assignee?.name, t.dueDate, t.id])));
+        if (r.body.truncated) process.stderr.write("작업이 많아 일부만 보입니다. --status 나 --cycle 로 좁히세요.\n");
         return EXIT.ok;
       }
       case "tasks create": {

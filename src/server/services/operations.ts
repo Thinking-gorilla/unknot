@@ -132,7 +132,7 @@ export async function retryMail(app: App, actor: Actor, publicId: string, reques
       .for("update");
     if (!delivery) throw fail("RESOURCE_NOT_FOUND");
     if (delivery.status !== "failed") throw fail("INVALID_TRANSITION");
-    await tx.update(mailDeliveries).set({ status: "queued", lastError: null }).where(eq(mailDeliveries.id, delivery.id));
+    await tx.update(mailDeliveries).set({ status: "queued", lastError: null, claimedAt: null }).where(eq(mailDeliveries.id, delivery.id));
     await app.queue.sendMail(tx, delivery.publicId);
     await audit(tx, { actor, requestId }, { action: "mail.retried", targetType: "organization", targetId: delivery.publicId, after: { kind: delivery.kind } });
     return { id: delivery.publicId, kind: delivery.kind, toEmail: delivery.toEmail, status: "queued" as const, attempts: delivery.attempts, lastError: null, createdAt: iso(delivery.createdAt), sentAt: null };

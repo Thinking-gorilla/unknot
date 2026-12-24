@@ -1,10 +1,12 @@
 "use client";
 
-import { Button, InlineNotification, Modal, RadioButton, RadioButtonGroup, Select, SelectItem, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextInput } from "@carbon/react";
+import { Button, InlineNotification, RadioButton, RadioButtonGroup, Select, SelectItem, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextInput } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import { useCallback, useEffect, useState } from "react";
 import {
   AGE_NAMES, api, ApiFailure, BULK_ERROR_NAMES, BULK_RESULT_NAMES, CHANNEL_NAMES, CONFLICT_TEXT, failureText, isConflict, PRIORITY_NAMES, STATUS_NAMES, TYPE_NAMES,
 } from "@/lib/api";
+import { useSession } from "@/lib/session";
 import type { StaffOptions } from "@/lib/options";
 
 type Filters = Record<string, string | string[] | boolean | null | undefined>;
@@ -19,7 +21,6 @@ export type TicketView = {
   canEdit: boolean;
   updatedAt: string;
 };
-type Session = { user: { role: string }; scope: { teamIds: string[] } };
 type Note = { kind: "success" | "error" | "warning"; text: string };
 
 /** 저장 보기 조건(코드·상태 정의서 17.4). 목록 주소의 이름과 같다. 접수일·해결일은 저장하지 않는다. */
@@ -95,7 +96,8 @@ const canonical = (params: Record<string, string>) =>
 /** SCR-11 저장 보기(API 명세 21.3). 고르면 조건을 목록 주소에 적용한다. */
 export function SavedViews({ filterString, teams, onApply }: { filterString: string; teams: StaffOptions["teams"]; onApply(params: Record<string, string>): void }) {
   const [views, setViews] = useState<TicketView[] | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
+  // 내 팀은 세션 정보에서 온다. 다른 조각과 같은 값을 나눠 쓴다(화면마다 다시 읽지 않는다).
+  const session = useSession();
   const [note, setNote] = useState<Note | null>(null);
   const [editor, setEditor] = useState<{ view: TicketView | null } | null>(null);
   const [deleting, setDeleting] = useState<TicketView | null>(null);
@@ -111,7 +113,6 @@ export function SavedViews({ filterString, teams, onApply }: { filterString: str
   );
   useEffect(() => {
     void reload();
-    api<Session>("GET", "/auth/session").then(setSession, () => undefined);
   }, [reload]);
 
   const current = canonical(toParams(toFilters(filterString)));

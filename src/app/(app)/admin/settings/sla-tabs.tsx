@@ -1,9 +1,10 @@
 "use client";
 
-import { Button, InlineNotification, Modal, NumberInput, Select, SelectItem, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextInput, Toggle } from "@carbon/react";
+import { Button, InlineNotification, NumberInput, Select, SelectItem, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextInput, Toggle } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiFailure, CONFLICT_TEXT, failureText, fieldText, isConflict, minutesText, PRIORITY_NAMES } from "@/lib/api";
-import { Empty, timeZones, Toolbar, useList, type Named } from "./settings-kit";
+import { Empty, timeZones, Toolbar, useList, useUsersByRole, type Named } from "./settings-kit";
 
 /** 배열 또는 { items } 로 오는 목록을 읽는다. */
 function useArray<T>(path: string) {
@@ -327,12 +328,15 @@ function targetProblem(pair: { response: HM; resolution: HM }) {
   return "";
 }
 
+const STAFF_ROLES = ["admin", "agent"] as const;
+
 export function SlaPoliciesTab({ customers }: { customers: Named[] }) {
   const list = useArray<Policy>("/admin/sla-policies");
   const calendars = useArray<Calendar>("/admin/calendars");
   const teams = useList<Team>("/admin/teams");
-  const users = useList<StaffUser>("/admin/users?limit=100");
-  const staff = users.items.filter((u) => !u.isServiceAccount && u.status === "active" && (u.role === "admin" || u.role === "agent"));
+  // 서버에서 역할·상태로 걸러 끝까지 읽는다(최근 100명만 읽으면 직원이 빠질 수 있다).
+  const users = useUsersByRole<StaffUser>(STAFF_ROLES, true);
+  const staff = users.items.filter((u) => !u.isServiceAccount);
   const [note, setNote] = useState<Note>(null);
   const [form, setForm] = useState<PolicyForm | null>(null);
   const [formError, setFormError] = useState("");

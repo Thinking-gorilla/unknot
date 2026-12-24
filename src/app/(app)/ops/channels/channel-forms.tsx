@@ -1,6 +1,7 @@
 "use client";
 
-import { Button, Checkbox, InlineLoading, InlineNotification, Modal, Select, SelectItem, TextArea, TextInput } from "@carbon/react";
+import { Button, Checkbox, InlineLoading, InlineNotification, Select, SelectItem, TextArea, TextInput } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiFailure, failureText } from "@/lib/api";
 import { WORK_CHANNEL_EVENT_NAMES, WORK_CHANNEL_MODES, type ChannelOption, type WorkChannel, type WorkChannelEvent, type WorkChannelMode } from "@/lib/work-channels";

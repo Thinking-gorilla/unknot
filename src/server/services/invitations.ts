@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { App } from "../app";
-import type { Actor } from "../auth/actor";
+import { assertRecentReauth, type Actor } from "../auth/actor";
 import { checkPasswordPolicy } from "../auth/password";
 import { customers, invitations, mailDeliveries, organizations, teamMembers, teams, users, type Role } from "../db/schema";
 import { fail, invalid } from "../http/errors";
@@ -96,13 +96,23 @@ function assertMayInvite(actor: Actor, role: Role) {
   if (actor.role !== "agent" || role !== "customer") throw fail("ACTION_NOT_ALLOWED");
 }
 
+/**
+ * 초대 링크를 새로 내보내는 동작(만들기·다시 보내기)의 검사. customer 가 아닌 역할(admin·agent·member·customer_admin)의
+ * 초대는 권한을 넓히는 동작이라 최근에 다시 인증한 세션만 한다(API 명세 2.9).
+ * 훔친 세션만으로 새 관리자 계정을 만들지 못하게 한다. 취소는 권한을 줄이는 동작이라 묻지 않는다.
+ */
+function assertMayIssue(app: App, actor: Actor, role: Role) {
+  assertMayInvite(actor, role);
+  if (role !== "customer") assertRecentReauth(app, actor);
+}
+
 export async function createInvitation(
   app: App,
   actor: Actor,
   input: { email: string; role: Role; customerId?: string | null; teamId?: string | null },
   requestId: string,
 ) {
-  assertMayInvite(actor, input.role);
+  assertMayIssue(app, actor, input.role);
   const customerRole = input.role === "customer" || input.role === "customer_admin";
   if (customerRole && !input.customerId) throw invalid("customerId", "REQUIRED");
   if (!customerRole && input.customerId) throw invalid("customerId", "NOT_ALLOWED");
@@ -181,7 +191,7 @@ async function findInScope(app: App, actor: Actor, publicId: string) {
 /** 새 초대를 만들고 이전 링크를 못 쓰게 한다. */
 export async function resendInvitation(app: App, actor: Actor, publicId: string, requestId: string) {
   const old = await findInScope(app, actor, publicId);
-  assertMayInvite(actor, old.role);
+  assertMayIssue(app, actor, old.role);
   const state = invitationState(old, app.now());
   if (state === "accepted" || state === "revoked") throw invalid("state", "NOT_ALLOWED");
   const id = await app.db.transaction(async (tx) => {

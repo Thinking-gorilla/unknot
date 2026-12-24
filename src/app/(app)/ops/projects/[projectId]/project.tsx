@@ -1,20 +1,22 @@
 "use client";
 
 import {
-  Button, InlineNotification, Modal, ProgressBar, ProgressIndicator, ProgressStep, Select, SelectItem, SkeletonText, Stack, Tag, TextArea, TextInput, Toggle,
+  Button, InlineNotification, ProgressBar, ProgressIndicator, ProgressStep, Select, SelectItem, SkeletonText, Stack, Tag, TextArea, TextInput, Toggle,
 } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { MonthlyWorkReport } from "@/components/work-report";
-import { PROJECT_TABS, projectMilestones, projectTab, type ProjectTab } from "@/lib/project-workspace";
-import type { ProjectTickets } from "@/server/services/project-workspace";
+import { PROJECT_TABS, projectMilestones, projectTab, type ProjectTab, type ProjectTickets } from "@/lib/project-workspace";
 import { DevelopmentWorkspace, ProjectCalendar, ProjectWorkList, useProjectWorkspace } from "./workspace-views";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ReasonModal } from "@/components/ticket-detail";
 import {
-  api, ApiFailure, CONFLICT_TEXT, dateTime, failureText, fieldText, isConflict, newKey, STAGE_NAMES, STATUS_NAMES, STATUS_TAGS, TASK_STATUS_NAMES,
+  api, ApiFailure, CONFLICT_TEXT, dateTime, failureText, isConflict, newKey, STAGE_NAMES, STATUS_NAMES, STATUS_TAGS, TASK_STATUS_NAMES,
 } from "@/lib/api";
-import { useTicketOptions } from "@/lib/options";
+import { failureLine } from "@/lib/failure";
+import { invalidateTicketOptions, useTicketOptions } from "@/lib/options";
+import { ResultToast } from "@/components/result-toast";
 import { MembersEdit } from "@/components/project-members-edit";
 import { DeploymentOverview } from "./deployment-overview";
 import { ClearReleaseModal, DeploymentHistory, GithubSettings, ReleaseModal, ReleaseText, type CycleRelease, type DeploymentRecord, type RepoRef } from "./deployments";
@@ -95,15 +97,11 @@ const TAB_NAMES: Record<ProjectTab, string> = {
 const STATUSES = ["todo", "in_progress", "done"];
 type Note = { kind: "success" | "error" | "warning"; text: string };
 
-const failureLine = (error: unknown) => {
-  const fields = error instanceof ApiFailure ? [...new Set(error.fields.map((field) => fieldText(field.code)).filter(Boolean))] : [];
-  return `${failureText(error)}${fields.length ? ` (${fields.join(" ")})` : ""}`;
-};
-
 /** SCR-22 프로젝트 개요 · SCR-23 작업 보드. 바꾸는 버튼은 canWrite(구성원)·canManage(담당자) 일 때만 보인다. */
 export function Project({ projectId, isAdmin, initialTask }: { projectId: string; isAdmin: boolean; initialTask?: string }) {
   const [project, setProject] = useState<ProjectView | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [truncated, setTruncated] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [dialog, setDialog] = useState<null | "scope" | "confirm" | "complete" | "edit" | "members">(null);
@@ -131,28 +129,49 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
   // 주소의 ?task= 로 들어오면(문제 상세의 재발 방지 작업 등) 처음 읽은 뒤 그 작업을 연다.
   const pendingTask = useRef(initialTask);
 
-  const reload = useCallback(
-    () =>
-      Promise.all([api<ProjectView>("GET", `/projects/${projectId}`), api<{ items: Task[] }>("GET", `/projects/${projectId}/tasks`)]).then(
-        ([view, list]) => {
-          setProject(view);
-          setTasks(list.items);
-          setRevision((previous) => previous + 1);
-          const wanted = pendingTask.current ? list.items.find((task) => task.id === pendingTask.current) : undefined;
-          pendingTask.current = undefined;
-          if (wanted) setTaskEdit(wanted);
-        },
-        setError,
-      ),
-    [projectId],
-  );
+  const loaded = useRef(false);
+  // 읽기 요청의 순번. 늦게 온 옛 응답이 새 내용을 덮지 않게 한다.
+  const turn = useRef(0);
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
+
+  /**
+   * 프로젝트와 작업을 다시 읽는다. 한 번 읽은 뒤에는 실패해도 화면을 지우지 않고 알림만 띄운다
+   * (열어 둔 창과 쓰던 글이 사라지지 않는다). 없어졌거나 볼 수 없게 된 프로젝트(404·403)만 화면을 대신한다.
+   */
+  const reload = useCallback(() => {
+    const mine = ++turn.current;
+    return Promise.all([api<ProjectView>("GET", `/projects/${projectId}`), api<{ items: Task[]; truncated: boolean }>("GET", `/projects/${projectId}/tasks`)]).then(
+      ([view, list]) => {
+        if (mine !== turn.current) return;
+        loaded.current = true;
+        setProject(view);
+        setTasks(list.items);
+        setTruncated(list.truncated);
+        setError(null);
+        setRevision((previous) => previous + 1);
+        const wanted = pendingTask.current ? list.items.find((task) => task.id === pendingTask.current) : undefined;
+        pendingTask.current = undefined;
+        if (wanted) setTaskEdit(wanted);
+      },
+      (failure) => {
+        if (mine !== turn.current) return;
+        const gone = failure instanceof ApiFailure && (failure.status === 404 || failure.status === 403);
+        if (!loaded.current || gone) setError(failure);
+        else setNote({ kind: "warning", text: `최신 내용을 다시 읽지 못했습니다. ${failureText(failure)}` });
+      },
+    );
+  }, [projectId]);
   useEffect(() => {
     void reload();
   }, [reload]);
 
-  /** 바꾸고 다시 읽는다. 충돌이면 최신 내용을 읽고 알린다. */
+  /** 바꾸고 다시 읽는다. 충돌이면 최신 내용을 읽고 알린다. 한 번에 하나만 보낸다(끝나기 전에 다시 누르면 버린다). */
   const run = useCallback(
     async (action: () => Promise<unknown>, done: string | ((result: unknown) => string)) => {
+      if (running.current) return false;
+      running.current = true;
+      setBusy(true);
       setNote(null);
       try {
         const result = await action();
@@ -165,6 +184,11 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
           setNote({ kind: "warning", text: CONFLICT_TEXT });
         } else setNote({ kind: "error", text: failureLine(failure) });
         return false;
+      } finally {
+        running.current = false;
+        setBusy(false);
+        // 프로젝트의 주기·이름을 바꾸면 티켓 화면의 선택지도 달라진다.
+        invalidateTicketOptions();
       }
     },
     [reload],
@@ -216,7 +240,8 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
           </div>
         ) : null}
       </div>
-      {note ? <InlineNotification className="mt-4" kind={note.kind} lowContrast title={note.text} role={note.kind === "error" ? "alert" : "status"} onCloseButtonClick={() => setNote(null)} /> : null}
+      {/* 결과는 화면 어디에서 눌러도 보이게 떠 있는 알림으로 보여 준다(티켓 상세와 같다). */}
+      <ResultToast notice={note} onDismiss={() => setNote(null)} />
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <nav aria-label="프로젝트 보기" className="flex max-w-full gap-1 overflow-x-auto border-b border-app-border">
@@ -227,6 +252,9 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
         </nav>
         {canAddTask ? <Button size="md" onClick={() => { setParentId(null); setTaskEdit("new"); }}>새 작업</Button> : null}
       </div>
+      {truncated && view !== "overview" ? (
+        <InlineNotification className="mt-4" kind="info" lowContrast hideCloseButton title="작업이 많아 일부만 보입니다." subtitle={`${tasks.length.toLocaleString("ko-KR")}건까지 보여 주며, 끝난 작업부터 빠집니다.`} />
+      ) : null}
       {view === "overview" ? <>
       <div className="mt-6 grid gap-4 md:grid-cols-3">
         <Box title="개요">
@@ -447,8 +475,8 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
           }
         />
       ) : null}
-      {dialog === "edit" ? <ProjectEdit project={project} onClose={() => setDialog(null)} run={run} /> : null}
-      {dialog === "members" ? <MembersEdit project={project} onClose={() => setDialog(null)} run={run} /> : null}
+      {dialog === "edit" ? <ProjectEdit project={project} onClose={() => setDialog(null)} run={run} busy={busy} /> : null}
+      {dialog === "members" ? <MembersEdit project={project} onClose={() => setDialog(null)} run={run} busy={busy} /> : null}
       {taskEdit ? <TaskModal openAgent={view === "development" && taskEdit !== "new" && taskEdit.id === agentTask} project={project} isAdmin={isAdmin} task={taskEdit === "new" ? null : taskEdit} tasks={tasks} parentId={parentId} tickets={ticketRows?.data?.items ?? []} onClose={closeTask}
         onSaved={async (done) => { await reload(); if (done) setNote({ kind: "success", text: done }); }} /> : null}
     </article>
@@ -901,7 +929,7 @@ function TaskModal({ openAgent, project, isAdmin, task, tasks, parentId, tickets
 
 type Run = (action: () => Promise<unknown>, done: string) => Promise<boolean>;
 
-function ProjectEdit({ project, onClose, run }: { project: ProjectView; onClose(): void; run: Run }) {
+function ProjectEdit({ project, onClose, run, busy }: { project: ProjectView; onClose(): void; run: Run; busy: boolean }) {
   const router = useRouter();
   const [form, setForm] = useState({ name: project.name, goal: project.goal ?? "", targetDate: project.targetDate ?? "", qaDate: project.qaDate ?? "", releaseDate: project.releaseDate ?? "", description: project.description ?? "", isActive: project.isActive });
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
@@ -911,7 +939,7 @@ function ProjectEdit({ project, onClose, run }: { project: ProjectView; onClose(
       modalHeading="프로젝트 편집"
       primaryButtonText="저장"
       secondaryButtonText="취소"
-      primaryButtonDisabled={!form.name.trim()}
+      primaryButtonDisabled={!form.name.trim() || busy}
       onRequestClose={onClose}
       onRequestSubmit={async () => {
         const body: Record<string, unknown> = { expectedVersion: project.version };

@@ -32,6 +32,8 @@ type Transfer = typeof githubTransfers.$inferSelect;
 export const TRANSFER_ATTENTION = sql`exists (select 1 from ${githubTransfers} where ${githubTransfers.ticketId} = ${tickets.id} and ${githubTransfers.status} in ('needs_review', 'not_created'))`;
 
 export const NOT_CREATED_WAIT_MS = 10 * 60_000;
+/** 진행 중(in_progress)으로 이만큼 머문 이관·작업 이슈는 워커가 멈춘 것으로 보고 확인 필요로 넘긴다(코드·상태 정의서 10.1). */
+export const TRANSFER_STALE_MS = 15 * 60_000;
 export const ACTIVE = ["queued", "in_progress", "linked", "needs_review"] as const;
 export const PENDING = ["queued", "in_progress", "needs_review"] as const;
 
@@ -317,15 +319,78 @@ export async function bumpChangeSet(tx: Db, ticketId: number, actorUserId: numbe
   return row.changeSetVersion;
 }
 
-/** 주기 단계 계산용: 주기 안 코드 변경 티켓과 각 조건. */
-export async function codeTicketsOf(db: Db, cycleId: number) {
+/**
+ * 여러 티켓의 해결 조건을 한꺼번에 본다. 규칙은 readinessOf 와 같다(코드·상태 정의서 19.4).
+ * 목록·주기 단계처럼 티켓마다 따로 물으면 쿼리가 티켓 수만큼 늘어나는 곳에서 쓴다.
+ */
+export async function readinessFlags(db: Db, rows: Pick<Ticket, "id" | "changeSetVersion">[]) {
+  const out = new Map<number, { qa: boolean; deploy: boolean }>();
+  const ids = rows.map((row) => row.id);
+  if (!ids.length) return out;
+  // 변경 저장소: 제외되지 않은 병합 PR이나 참조가 있는 저장소.
+  const pulls = await db
+    .selectDistinct({ ticketId: githubTransfers.ticketId, repositoryId: githubTransfers.repositoryId })
+    .from(pullRequestLinks)
+    .innerJoin(githubTransfers, eq(githubTransfers.id, pullRequestLinks.transferId))
+    .where(and(inArray(githubTransfers.ticketId, ids), eq(githubTransfers.status, "linked"), eq(pullRequestLinks.state, "merged"), isNull(pullRequestLinks.excludedAt)));
+  const refs = await db
+    .selectDistinct({ ticketId: changeSetRefs.ticketId, repositoryId: changeSetRefs.repositoryId })
+    .from(changeSetRefs)
+    .where(inArray(changeSetRefs.ticketId, ids));
+  const qas = await db
+    .selectDistinctOn([qaResults.ticketId])
+    .from(qaResults)
+    .where(inArray(qaResults.ticketId, ids))
+    .orderBy(qaResults.ticketId, desc(qaResults.recordedAt), desc(qaResults.id));
+  const verifications = qas.length
+    ? await db
+        .selectDistinctOn([deployVerifications.qaResultId, deployVerifications.repositoryId], {
+          qaResultId: deployVerifications.qaResultId,
+          repositoryId: deployVerifications.repositoryId,
+          result: deployVerifications.result,
+          rolledBackAt: deploymentRecords.rolledBackAt,
+        })
+        .from(deployVerifications)
+        .leftJoin(deploymentRecords, eq(deploymentRecords.id, deployVerifications.deploymentRecordId))
+        .where(inArray(deployVerifications.qaResultId, qas.map((qa) => qa.id)))
+        .orderBy(deployVerifications.qaResultId, deployVerifications.repositoryId, desc(deployVerifications.createdAt), desc(deployVerifications.id))
+    : [];
+  for (const row of rows) {
+    const repositoryIds = [...new Set([...pulls, ...refs].filter((r) => r.ticketId === row.id).map((r) => r.repositoryId))];
+    const qa = qas.find((q) => q.ticketId === row.id);
+    const qaReady = !!qa && qa.result === "passed" && qa.changeSetVersion === row.changeSetVersion;
+    const deployed = (repositoryId: number) => {
+      const v = qa ? verifications.find((x) => x.qaResultId === qa.id && x.repositoryId === repositoryId) : undefined;
+      // 근거 배포가 롤백되면 그 확인은 "반영 취소됨"이다(코드·상태 정의서 15.4).
+      return qaReady && v?.result === "success" && !v.rolledBackAt;
+    };
+    out.set(row.id, { qa: qaReady, deploy: qaReady && repositoryIds.length > 0 && repositoryIds.every(deployed) });
+  }
+  return out;
+}
+
+/** 주기 단계 계산용: 주기마다 코드 변경 티켓 수와 QA·운영 반영을 채운 수. 주기 수와 상관없이 쿼리 수가 일정하다. */
+export async function codeTicketsOfCycles(db: Db, cycleIds: number[]) {
+  const out = new Map<number, { total: number; qaPassed: number; deployed: number }>(cycleIds.map((id) => [id, { total: 0, qaPassed: 0, deployed: 0 }]));
+  if (!cycleIds.length) return out;
   const rows = await db
-    .selectDistinct({ id: tickets.id, changeSetVersion: tickets.changeSetVersion, projectId: tickets.projectId })
+    .selectDistinct({ id: tickets.id, changeSetVersion: tickets.changeSetVersion, cycleId: tickets.cycleId })
     .from(tickets)
     .innerJoin(githubTransfers, and(eq(githubTransfers.ticketId, tickets.id), eq(githubTransfers.status, "linked")))
-    .where(eq(tickets.cycleId, cycleId));
-  const states = [];
-  for (const row of rows) states.push(await readinessOf(db, row));
-  return { total: rows.length, qaPassed: states.filter((s) => s.qa).length, deployed: states.filter((s) => s.deploy).length };
+    .where(inArray(tickets.cycleId, cycleIds));
+  const flags = await readinessFlags(db, rows);
+  for (const row of rows) {
+    const count = out.get(row.cycleId!)!;
+    const state = flags.get(row.id)!;
+    count.total++;
+    if (state.qa) count.qaPassed++;
+    if (state.deploy) count.deployed++;
+  }
+  return out;
+}
+
+/** 주기 단계 계산용: 주기 안 코드 변경 티켓과 각 조건. */
+export async function codeTicketsOf(db: Db, cycleId: number) {
+  return (await codeTicketsOfCycles(db, [cycleId])).get(cycleId)!;
 }
 

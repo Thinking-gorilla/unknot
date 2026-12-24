@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
 import type { z } from "zod";
 import { getApp, type App } from "../app";
-import { authenticateToken, bearerToken, denyToken, REAUTH_WINDOW_MS, requireScope, resolveSession, type Actor } from "../auth/actor";
+import { assertRecentReauth, authenticateToken, bearerToken, denyToken, requireScope, resolveSession, type Actor } from "../auth/actor";
 import type { RateScope, Role, TokenScope } from "../db/schema";
 import { sourceOf } from "../security/keys";
 import { enforceLimit } from "../services/rate-limit";
-import { ApiError, errorBody, fail } from "./errors";
+import { ApiError, errorBody, fail, logError } from "./errors";
 import { parseInput } from "./input";
 
 type Access =
@@ -40,8 +40,49 @@ export const noContent = (headers?: Headers): Result => ({ status: 204, headers 
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-export async function readJson(req: Request) {
-  const raw = await req.text();
+/** JSON 요청 본문의 한도. 가장 긴 입력(본문 20000자)과 목록 입력을 넉넉히 담는다. */
+export const JSON_BODY_LIMIT = 1024 * 1024;
+
+/**
+ * 요청 본문을 한도까지만 읽는다. Content-Length 가 한도를 넘으면 읽지 않고 거절하고,
+ * 길이를 알리지 않았거나 속였으면 읽으면서 세다가 넘는 순간 끊는다.
+ * 서명 확인과 JSON 해석보다 먼저 부른다. 인증 없는 경로가 큰 본문으로 메모리를 채우지 못하게 한다.
+ */
+export async function readBody(req: Request, limit: number): Promise<Uint8Array> {
+  const declared = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declared) && declared > limit) throw fail("PAYLOAD_TOO_LARGE");
+  if (!req.body) return new Uint8Array();
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel().catch(() => undefined);
+      throw fail("PAYLOAD_TOO_LARGE");
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+/**
+ * 서명으로 인증하는 웹훅의 본문. 서명 머리글이 없는 요청은 어차피 거절되므로 본문을 읽지 않는다.
+ */
+export function readSignedBody(req: Request, signatureHeader: string, limit: number): Promise<Uint8Array> {
+  return req.headers.get(signatureHeader) ? readBody(req, limit) : Promise.resolve(new Uint8Array());
+}
+
+export async function readJson(req: Request, limit = JSON_BODY_LIMIT) {
+  const raw = new TextDecoder().decode(await readBody(req, limit));
   if (raw.trim() === "") return {};
   try {
     const value: unknown = JSON.parse(raw);
@@ -65,17 +106,13 @@ async function authenticate(app: App, req: Request, access: Extract<Access, { ki
     if (!actor) throw fail("AUTH_REQUIRED");
   }
   if (access.roles && !access.roles.includes(actor.role)) throw fail("ACTION_NOT_ALLOWED");
-  if (access.reauth) {
-    const at = actor.session?.reauthAt?.getTime() ?? 0;
-    if (app.now().getTime() - at > REAUTH_WINDOW_MS) throw fail("REAUTH_REQUIRED");
-  }
+  if (access.reauth) assertRecentReauth(app, actor);
   return actor;
 }
 
 /** 다시 인증이 필요한 동작을 본문에 따라 가려야 할 때 핸들러 안에서 부른다. */
 export function requireReauth(app: App, actor: Actor) {
-  const at = actor.session?.reauthAt?.getTime() ?? 0;
-  if (app.now().getTime() - at > REAUTH_WINDOW_MS) throw fail("REAUTH_REQUIRED");
+  assertRecentReauth(app, actor);
 }
 
 /**
@@ -83,7 +120,7 @@ export function requireReauth(app: App, actor: Actor) {
  * 업무 규칙은 서버 함수(services)에 있고 이 래퍼와 MCP 가 같은 함수를 부른다.
  */
 export function route<A extends Access, S extends z.ZodType | undefined = undefined>(
-  options: { access: A; body?: S; app?: () => App },
+  options: { access: A; body?: S; app?: () => App; /** JSON 본문 한도(바이트). 기본 1MiB. */ bodyLimit?: number },
   handler: (ctx: Context<S extends z.ZodType ? z.infer<S> : undefined, A>) => Promise<Result>,
 ) {
   type Segment = { params: Promise<Record<string, string>> };
@@ -118,7 +155,7 @@ export function route<A extends Access, S extends z.ZodType | undefined = undefi
         const rate = access.rate ?? (access.kind === "anonymous" ? "auth_source" : undefined);
         if (rate) await enforceLimit(app.db, app.env.AUTH_SECRET, rate, source, app.now());
       }
-      const body = options.body ? parseInput(options.body, await readJson(req)) : undefined;
+      const body = options.body ? parseInput(options.body, await readJson(req, options.bodyLimit)) : undefined;
       return respond(
         await handler({
           app,
@@ -133,7 +170,7 @@ export function route<A extends Access, S extends z.ZodType | undefined = undefi
       );
     } catch (error) {
       if (error instanceof ApiError) return respond(json(errorBody(error, requestId), error.status));
-      console.error(`[api] ${requestId}`, error);
+      logError(`[api] ${requestId}`, error);
       return respond(json(errorBody(new ApiError("INTERNAL_ERROR"), requestId), 500));
     }
   }

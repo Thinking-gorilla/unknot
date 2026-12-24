@@ -1,12 +1,13 @@
 "use client";
 
 import {
-  Button, Checkbox, InlineNotification, Modal, PasswordInput, Select, SelectItem, Stack, Table, TableBody, TableCell, TableHead,
+  Button, Checkbox, InlineNotification, PasswordInput, Select, SelectItem, Stack, Table, TableBody, TableCell, TableHead,
   TableHeader, TableRow, Tag, TextInput, Toggle,
 } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import { useState } from "react";
 import { api, ApiFailure, dateTime, failureText, fieldText, ROLE_NAMES } from "@/lib/api";
-import { Empty, Toolbar, useAction, useList, type Guard, type Named } from "./settings-kit";
+import { ListMore, ListStatus, Toolbar, useAction, useList, type Guard, type Named } from "./settings-kit";
 
 // ── 사용자와 초대 ───────────────────────────────────────────────
 
@@ -91,9 +92,10 @@ function RegistrationModal({ customers, guarded, onClose, onRegistered }: {
 export function UsersTab({ customers, guarded, viewerEmail }: { customers: (Named & { isActive: boolean })[]; guarded: Guard; viewerEmail: string }) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
-  const users = useList<User>(`/admin/users?limit=100&query=${encodeURIComponent(query)}`);
-  const invitations = useList<Invitation>("/admin/invitations?limit=100");
-  const { run, banner } = useAction();
+  // 사용자와 초대는 계속 늘어난다. 한 장씩 읽고 "더 보기"로 잇는다(검색은 서버가 한다).
+  const users = useList<User>(`/admin/users?limit=100&query=${encodeURIComponent(query)}`, { paged: true });
+  const invitations = useList<Invitation>("/admin/invitations?limit=100", { paged: true });
+  const { run, banner, problem, busy } = useAction();
   const [registering, setRegistering] = useState(false);
   const [invite, setInvite] = useState<{ email: string; role: string; customerId: string } | null>(null);
   const [roleEdit, setRoleEdit] = useState<{ user: User; role: string; customerId: string } | null>(null);
@@ -116,8 +118,9 @@ export function UsersTab({ customers, guarded, viewerEmail }: { customers: (Name
 
   async function sendInvite() {
     if (!invite) return;
+    // 높은 권한의 초대는 서버가 본인 확인(REAUTH_REQUIRED)을 요구할 수 있다. 다른 고위험 동작과 같은 흐름을 탄다.
     const ok = await run(
-      () => api("POST", "/admin/invitations", { body: { email: invite.email, role: invite.role, ...(customerRole(invite.role) ? { customerId: invite.customerId || customers[0]?.id } : {}) } }),
+      () => guarded(() => api("POST", "/admin/invitations", { body: { email: invite.email, role: invite.role, ...(customerRole(invite.role) ? { customerId: invite.customerId || customers[0]?.id } : {}) } })),
       "초대 메일을 보냈습니다. 링크는 72시간 동안 유효합니다.",
     );
     if (ok) {
@@ -138,8 +141,7 @@ export function UsersTab({ customers, guarded, viewerEmail }: { customers: (Name
 
   return (
     <>
-      {roleEdit ? null : banner}
-      {users.error ? <InlineNotification kind="error" lowContrast title={users.error} /> : null}
+      {roleEdit || invite || edit ? null : banner}
       <Toolbar>
         <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
           event.preventDefault();
@@ -200,7 +202,7 @@ export function UsersTab({ customers, guarded, viewerEmail }: { customers: (Name
                 <Button
                   kind="ghost"
                   size="sm"
-                  disabled={user.email === viewerEmail}
+                  disabled={user.email === viewerEmail || busy}
                   onClick={async () => {
                     const next = user.status === "active" ? "inactive" : "active";
                     if (await run(() => api("PATCH", `/admin/users/${user.id}`, { body: { status: next } }), next === "inactive" ? "비활성으로 바꿨습니다. 세션과 토큰이 끝났습니다." : "다시 활성으로 바꿨습니다.")) void users.reload();
@@ -213,10 +215,11 @@ export function UsersTab({ customers, guarded, viewerEmail }: { customers: (Name
           ))}
         </TableBody>
       </Table>
-      {people.length === 0 && !users.error ? <Empty text="표시할 사용자가 없습니다." /> : null}
+      <ListStatus list={{ ...users, items: people }} empty="표시할 사용자가 없습니다." />
+      <ListMore list={users} />
 
       <h2 className="mb-2 mt-10 text-lg font-semibold">초대</h2>
-      {invitations.items.length === 0 ? <Empty text="보낸 초대가 없습니다." /> : null}
+      <ListStatus list={invitations} empty="보낸 초대가 없습니다." />
       {invitations.items.length ? (
         <Table size="md" aria-label="초대">
           <TableHead>
@@ -238,19 +241,19 @@ export function UsersTab({ customers, guarded, viewerEmail }: { customers: (Name
                   {row.customer ? ` · ${row.customer.name}` : ""}
                 </TableCell>
                 <TableCell>
-                  <Tag type={INVITE_STATE[row.state][1]} size="sm">
-                    {INVITE_STATE[row.state][0]}
+                  <Tag type={INVITE_STATE[row.state]?.[1] ?? "gray"} size="sm">
+                    {INVITE_STATE[row.state]?.[0] ?? row.state}
                   </Tag>
                 </TableCell>
-                <TableCell>{row.mail ? MAIL_STATE[row.mail.status] : "—"}</TableCell>
+                <TableCell>{row.mail ? (MAIL_STATE[row.mail.status] ?? row.mail.status) : "—"}</TableCell>
                 <TableCell className="whitespace-nowrap">{dateTime(row.expiresAt)}</TableCell>
                 <TableCell className="whitespace-nowrap">
                   {row.state === "pending" || row.state === "expired" ? (
                     <>
-                      <Button kind="ghost" size="sm" onClick={async () => (await run(() => api("POST", `/admin/invitations/${row.id}/resend`), "새 링크를 보냈습니다. 이전 링크는 쓸 수 없습니다.")) && void invitations.reload()}>
+                      <Button kind="ghost" size="sm" disabled={busy} onClick={async () => (await run(() => guarded(() => api("POST", `/admin/invitations/${row.id}/resend`)), "새 링크를 보냈습니다. 이전 링크는 쓸 수 없습니다.")) && void invitations.reload()}>
                         다시 보내기
                       </Button>
-                      <Button kind="ghost" size="sm" onClick={async () => (await run(() => api("POST", `/admin/invitations/${row.id}/revoke`), "초대를 취소했습니다.")) && void invitations.reload()}>
+                      <Button kind="ghost" size="sm" disabled={busy} onClick={async () => (await run(() => api("POST", `/admin/invitations/${row.id}/revoke`), "초대를 취소했습니다.")) && void invitations.reload()}>
                         취소
                       </Button>
                     </>
@@ -261,6 +264,7 @@ export function UsersTab({ customers, guarded, viewerEmail }: { customers: (Name
           </TableBody>
         </Table>
       ) : null}
+      <ListMore list={invitations} />
 
       {registering ? (
         <RegistrationModal customers={customers.filter(({ isActive }) => isActive)} guarded={guarded}
@@ -270,9 +274,10 @@ export function UsersTab({ customers, guarded, viewerEmail }: { customers: (Name
             void run(users.reload, "사용자를 등록했습니다.");
           }} />
       ) : null}
-      <Modal open={!!invite} modalHeading="초대하기" primaryButtonText="초대 메일 보내기" secondaryButtonText="취소" primaryButtonDisabled={!invite?.email} onRequestClose={() => setInvite(null)} onRequestSubmit={() => void sendInvite()}>
+      <Modal open={!!invite} modalHeading="초대하기" primaryButtonText="초대 메일 보내기" secondaryButtonText="취소" primaryButtonDisabled={!invite?.email || busy} onRequestClose={() => setInvite(null)} onRequestSubmit={() => void sendInvite()}>
         {invite ? (
           <Stack gap={5}>
+            {problem}
             <TextInput id="invite-email" type="email" labelText="이메일" helperText="이 주소로만 계정을 만들 수 있습니다." value={invite.email} onChange={(e) => setInvite({ ...invite, email: e.target.value })} />
             <Select id="invite-role" labelText="역할" value={invite.role} onChange={(e) => setInvite({ ...invite, role: e.target.value })}>
               {Object.entries(ROLE_NAMES).map(([code, name]) => (
@@ -292,6 +297,7 @@ export function UsersTab({ customers, guarded, viewerEmail }: { customers: (Name
       {roleEdit ? (
         <Modal open modalHeading={`${roleEdit.user.name}의 권한`} primaryButtonText="저장" secondaryButtonText="취소"
           primaryButtonDisabled={
+            busy ||
             (customerRole(roleEdit.role) && !roleEdit.customerId) ||
             (roleEdit.role === roleEdit.user.role && roleEdit.customerId === (roleEdit.user.customer?.id ?? ""))
           }
@@ -311,8 +317,9 @@ export function UsersTab({ customers, guarded, viewerEmail }: { customers: (Name
           </Stack>
         </Modal>
       ) : null}
-      <Modal open={!!edit} modalHeading={`${edit?.name ?? ""}의 조회 범위`} primaryButtonText="저장" secondaryButtonText="취소" onRequestClose={() => setEdit(null)} onRequestSubmit={() => void saveScope()}>
+      <Modal open={!!edit} modalHeading={`${edit?.name ?? ""}의 조회 범위`} primaryButtonText="저장" secondaryButtonText="취소" primaryButtonDisabled={busy} onRequestClose={() => setEdit(null)} onRequestSubmit={() => void saveScope()}>
         <Stack gap={5}>
+          {edit ? problem : null}
           <p className="text-sm">담당자는 지정한 고객사의 티켓과 고객사 없는 티켓을 봅니다. 저장하면 이 계정의 세션과 토큰이 끝납니다.</p>
           <Toggle id="scope-all" labelText="모든 고객사" labelA="지정한 고객사만" labelB="모든 고객사" toggled={scope.allCustomers} onToggle={(checked) => setScope({ ...scope, allCustomers: checked })} />
           {scope.allCustomers ? null : (

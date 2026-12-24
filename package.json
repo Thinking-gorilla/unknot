@@ -29,7 +29,7 @@
     "server:admin": "docker compose -f docker-compose.server.yml --env-file .env.server run --rm -it migrate node dist/admin.mjs",
     "server:backup": "scripts/server-backup.sh",
     "server:restore": "scripts/server-restore.sh",
-    "check:design": "node scripts/check-design.mjs",
+    "check:design": "node --env-file-if-exists=.env scripts/check-design.mjs",
     "audit:deps": "pnpm audit --prod --audit-level high"
   },
   "dependencies": {

@@ -1,8 +1,10 @@
 "use client";
 
 import { ClickableTile, SkeletonText } from "@carbon/react";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, ENTRY_NAMES } from "@/lib/api";
+import { softLink } from "@/lib/navigate";
 
 type Entry = { key: string; type?: string; subtype?: string | null };
 
@@ -19,6 +21,7 @@ const hrefOf = (entry: Entry) =>
  * 내 티켓은 이 화면 아래 목록이라 따로 그리지 않는다.
  */
 export function PortalCatalog() {
+  const router = useRouter();
   const [entries, setEntries] = useState<Entry[] | null>(null);
   useEffect(() => {
     api<{ entries: Entry[] }>("GET", "/portal/catalog").then(
@@ -39,7 +42,7 @@ export function PortalCatalog() {
         {shown.map((entry) => {
           const name = ENTRY_NAMES[entry.key] ?? { title: entry.key, text: "" };
           return (
-            <ClickableTile key={entry.key} href={hrefOf(entry)} className="min-h-28">
+            <ClickableTile key={entry.key} {...softLink(router.push, hrefOf(entry))} className="min-h-28">
               <span className="block font-semibold">{name.title}</span>
               <span className="mt-2 block text-sm text-(--cds-text-secondary)">{name.text}</span>
             </ClickableTile>

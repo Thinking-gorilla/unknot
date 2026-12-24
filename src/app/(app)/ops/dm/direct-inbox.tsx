@@ -1,7 +1,8 @@
 "use client";
 
 import { Add, Chat, Search, Send } from "@carbon/icons-react";
-import { Button, InlineLoading, InlineNotification, Modal, TextArea, TextInput } from "@carbon/react";
+import { Button, InlineLoading, InlineNotification, TextArea, TextInput } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";

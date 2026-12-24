@@ -335,7 +335,8 @@ const taskDetail = task.extend({
   work: z.object({
     sources: z.array(sourceInput), viewer: uuid, repositories: z.array(z.string()), missing: z.array(z.string()),
     events: z.array(z.object({ id: uuid, author: z.string(), createdAt: time, action: workInput,
-      review: reviewSnapshot.optional(), recipient: z.string().optional() })),
+      review: reviewSnapshot.optional(), recipient: z.string().optional(),
+      evidence: z.enum(["self_reported", "github"]).optional().describe("검증·QA·리뷰 기록의 근거. self_reported 는 회원의 PC가 보고한 값으로 서버가 검증하지 않았다") })),
   }),
   tickets: z.array(z.strictObject({ id: uuid, number: z.string(), title: z.string(), status: z.enum(TICKET_STATUSES) })).describe("조회 범위 안의 연결된 티켓"),
 });
@@ -654,7 +655,7 @@ export const OPERATIONS: Operation[] = [
       { name: "status", description: "todo, in_progress, done", schema: z.enum(["todo", "in_progress", "done"]) },
       { name: "cycle", description: "주기 ID 또는 backlog", schema: z.string() },
     ],
-    responses: { 200: { description: "목록", schema: z.strictObject({ items: z.array(task) }) } },
+    responses: { 200: { description: "목록", schema: z.strictObject({ items: z.array(task), truncated: z.boolean().optional().describe("2,000건을 넘어 끝난 작업부터 잘렸으면 true") }) } },
     errors: [401, 403, 404, 422, 429],
   },
   {

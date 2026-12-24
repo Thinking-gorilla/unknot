@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { jiraClient } from "../../../packages/cli/src/jira";
+import { JiraError, jiraClient } from "../../../packages/cli/src/shared/jira";
 import { sourceUrl } from "@/lib/task-work";
 import type { App } from "../app";
 import type { Actor } from "../auth/actor";
-import { fail, invalid } from "../http/errors";
+import { ApiError, fail, invalid, logError } from "../http/errors";
+import { GitHubError } from "../integrations/github";
 import { keyedHash } from "../security/keys";
 import { activeLinks, canWriteProject, usableRepo } from "./development";
 import { findProject, getTask, updateTask } from "./projects";
@@ -95,14 +96,48 @@ export async function postEntry(app: App, actor: Actor, input: Post, requestId: 
   const expires = Number(confirmation.split(".")[0]);
   if (!Number.isSafeInteger(expires) || expires <= now || signature(expires) !== confirmation) throw fail("PREVIEW_STALE");
   const reserved = await updateTask(app, actor, taskId, { expectedVersion, work: { kind: "sending", url, entry } }, requestId);
+  const label = `[task-post] ${requestId}`;
+  let remoteId: string | void;
   try {
-    const remoteId = await send(preview.note, minutes, event.createdAt);
-    if (!remoteId || !/^\d+$/.test(remoteId)) throw fail("POST_UNCONFIRMED");
+    remoteId = await send(preview.note, minutes, event.createdAt);
+  } catch (error) {
+    logError(label + " 전송 실패", error);
+    if (error instanceof ApiError && error.code !== "INTERNAL_ERROR") {
+      // 보내기 전에 걸러진 요청이다. 예약을 풀고 그 사유를 그대로 돌려준다.
+      await release(error);
+      throw error;
+    }
+    if (rejected(error)) {
+      // 원본 서비스가 요청을 받지 않았다(4xx). 등록되지 않은 것이 확실하므로 예약을 풀어 다시 보낼 수 있게 한다.
+      await release(error);
+      throw fail("ISSUE_LOOKUP_FAILED");
+    }
+    // 시간 초과, 연결 끊김, 5xx는 등록됐는지 알 수 없다. 예약을 유지해 재시도로 인한 중복을 막는다.
+    throw fail("POST_UNCONFIRMED");
+  }
+  if (!remoteId || !/^\d+$/.test(remoteId)) {
+    // 응답은 성공인데 ID를 읽지 못했다. 등록됐을 수 있으므로 예약을 유지한다.
+    logError(label + " 등록 ID 없음", Error("원본 서비스가 등록 ID를 주지 않았습니다."));
+    throw fail("POST_UNCONFIRMED");
+  }
+  try {
     const updated = await updateTask(app, actor, taskId, { expectedVersion: reserved.version,
       work: { kind: "posted", url, entry, remoteId } }, requestId);
     return { remoteId, version: updated.version };
-  } catch {
-    // 등록 결과가 불명확하면 전송 예약을 유지해 재시도로 인한 중복을 막는다.
-    throw fail("POST_UNCONFIRMED");
+  } catch (error) {
+    // 외부에는 등록됐고 기록만 실패했다(동시 수정 등). 받은 ID를 돌려줘 reconcile_task_post에 그대로 넣을 수 있게 한다.
+    logError(label + " 등록 뒤 기록 실패 remoteId=" + remoteId, error);
+    return { remoteId, recorded: false, next: "reconcile_task_post" };
   }
+
+  async function release(cause: unknown) {
+    await updateTask(app, actor, taskId, { expectedVersion: reserved.version, work: { kind: "not_sent", url, entry } }, requestId)
+      .catch((error: unknown) => logError(label + " 예약 해제 실패", error instanceof Error ? error : cause));
+  }
+}
+
+/** 원본 서비스가 요청을 거절해 아무것도 등록되지 않은 것이 확실한 실패인지. 408·429는 처리 여부를 알 수 없다고 본다. */
+function rejected(error: unknown) {
+  const status = error instanceof JiraError || error instanceof GitHubError ? error.status : undefined;
+  return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
 }

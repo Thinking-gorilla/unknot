@@ -394,6 +394,8 @@ export const projects = pgTable(
     check("projects_goal_ck", sql`char_length(goal) <= 500`),
     check("projects_version_ck", sql`version >= 1`),
     unique("projects_org_id_key").on(t.organizationId, t.id),
+    // 같은 조직의 활성 프로젝트는 이름이 겹치지 않는다. 서비스의 사전 확인 사이에 끼어든 요청도 여기서 막는다.
+    uniqueIndex("projects_org_name_key").on(t.organizationId, t.name).where(sql`is_active`),
   ],
 );
 
@@ -535,6 +537,8 @@ export const tickets = pgTable(
     index("tickets_waiting_idx").on(t.waitingSince).where(sql`status = 'waiting_for_requester'`),
     index("tickets_created_idx").on(t.organizationId, t.createdAt),
     index("tickets_resolved_idx").on(t.organizationId, t.resolvedAt).where(sql`resolved_at IS NOT NULL`),
+    // 해결 뒤 무응답 종료 대상을 워커가 찾는다(코드·상태 정의서 18.3).
+    index("tickets_resolved_sweep_idx").on(t.resolvedAt).where(sql`status = 'resolved'`),
     check("tickets_channel_values_ck", sql`channel IN ('portal', 'public_form', 'widget', 'email', 'api', 'monitoring')`),
     check("tickets_type_ck", sql`type IN ${TYPES}`),
     check("tickets_intake_type_ck", sql`intake_type IN ${TYPES}`),
@@ -815,6 +819,8 @@ export const mailDeliveries = pgTable(
     lastError: text("last_error"),
     createdAt: now("created_at"),
     sentAt: at("sent_at"),
+    /** 발송을 시도 중인 워커가 잡은 시각. 시도가 끝나면(성공·실패) 비운다. 잡힌 동안에는 다른 작업이 같은 발송을 보내지 않는다. */
+    claimedAt: at("claimed_at"),
   },
   (t) => [
     check("mail_deliveries_kind_ck", sql`kind IN ('invitation', 'password_reset', 'admin_notice', 'ticket_notice')`),
@@ -1360,6 +1366,8 @@ export const githubTransfers = pgTable(
     uniqueIndex("github_transfers_active_key").on(t.ticketId, t.repositoryId).where(sql`status IN ('queued', 'in_progress', 'linked', 'needs_review')`),
     uniqueIndex("github_transfers_issue_key").on(t.repositoryId, t.issueNumber).where(sql`status = 'linked'`),
     index("github_transfers_ticket_idx").on(t.ticketId),
+    // 처리 도중 멈춘 이관을 워커가 찾는다(코드·상태 정의서 10.1).
+    index("github_transfers_in_progress_idx").on(t.lastAttemptAt).where(sql`status = 'in_progress'`),
   ],
 );
 
@@ -1937,6 +1945,7 @@ export const taskIssueLinks = pgTable(
     ),
     uniqueIndex("task_issue_links_active_key").on(t.taskId).where(sql`status IN ('queued', 'in_progress', 'linked', 'needs_review')`),
     uniqueIndex("task_issue_links_issue_key").on(t.repositoryId, t.issueNumber).where(sql`status = 'linked'`),
+    index("task_issue_links_in_progress_idx").on(t.lastAttemptAt).where(sql`status = 'in_progress'`),
   ],
 );
 
@@ -3054,6 +3063,7 @@ export const agentJobs = pgTable("agent_jobs", {
   createdAt: now("created_at"),
   updatedAt: now("updated_at"),
 }, (t) => [
+  check("agent_jobs_state_ck", sql`state IN ('queued', 'running', 'stopping', 'success', 'failed', 'cancelled')`),
   index("agent_jobs_task_idx").on(t.taskId, t.id),
   index("agent_jobs_agent_idx").on(t.agentId, t.state),
   uniqueIndex("agent_jobs_busy").on(t.agentId).where(sql`state IN ('queued','running','stopping')`),

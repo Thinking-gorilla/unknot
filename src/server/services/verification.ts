@@ -243,30 +243,55 @@ export async function recordQa(app: App, actor: Actor, ticketPublicId: string, i
 /**
  * 배포 근거(코드·상태 정의서 15.5): 운영·성공·롤백되지 않은 기록이고, 변경 집합의 PR 병합 커밋이 모두 그 배포 커밋에 포함돼야 한다.
  */
-async function checkDeployment(app: App, tx: Db, ticket: Ticket, qa: typeof qaResults.$inferSelect, deploymentPublicId: string) {
-  const [record] = await tx.select().from(deploymentRecords).where(eq(deploymentRecords.publicId, deploymentPublicId));
-  if (!record || record.kind !== "deployment" || record.result !== "success" || !record.isProduction || record.rolledBackAt || !record.commitSha) {
-    throw invalid("deploymentId", "NOT_ALLOWED");
-  }
+async function checkDeployment(app: App, tx: Db, ticket: Ticket, qa: typeof qaResults.$inferSelect, deploymentPublicId: string, compared: Map<string, string>) {
+  const { record, included } = await deploymentTarget(app, tx, ticket, deploymentPublicId);
+  if (!record || !included) throw invalid("deploymentId", "NOT_ALLOWED");
   if (record.occurredAt < qa.recordedAt) throw invalid("deploymentId", "NOT_ALLOWED");
-  const usable = await usableRepo(tx, record.repositoryId);
-  if (!usable || !app.github || usable.installation.organizationId !== ticket.organizationId) throw invalid("deploymentId", "NOT_ALLOWED");
-  // 그 저장소의 제외되지 않은 병합 PR 커밋이 모두 포함돼야 한다(코드·상태 정의서 19.4). PR이 없는 저장소는 수동으로 확인한다.
-  const pulls = await tx
-    .select({ sha: pullRequestLinks.mergeCommitSha, excludedAt: pullRequestLinks.excludedAt })
-    .from(pullRequestLinks)
-    .innerJoin(githubTransfers, eq(githubTransfers.id, pullRequestLinks.transferId))
-    .where(and(eq(githubTransfers.ticketId, ticket.id), eq(githubTransfers.status, "linked"), eq(githubTransfers.repositoryId, record.repositoryId), eq(pullRequestLinks.state, "merged")));
-  const included = pulls.filter((p) => !p.excludedAt);
-  if (!included.length || included.some((p) => !p.sha)) throw invalid("deploymentId", "NOT_ALLOWED");
-  for (const pull of included) {
-    const status = await app.github.compareCommits(usable.installation.installationId, usable.repo.fullName, pull.sha!, record.commitSha);
+  for (const sha of included) {
+    const status = compared.get(`${record.commitSha}:${sha}`);
+    // 미리 물어본 뒤에 PR 구성이 바뀌었다. 다시 보내면 새 구성으로 확인한다.
+    if (status === undefined) throw fail("VERSION_CONFLICT");
     if (status !== "ahead" && status !== "identical") throw invalid("deploymentId", "NOT_ALLOWED");
   }
   return record;
 }
 
+/** 배포 기록과, 그 배포에 들어 있어야 하는 병합 커밋. 근거로 쓸 수 없으면 included 가 null 이다. */
+async function deploymentTarget(app: App, db: Db, ticket: Ticket, deploymentPublicId: string) {
+  const [record] = await db.select().from(deploymentRecords).where(eq(deploymentRecords.publicId, deploymentPublicId));
+  if (!record || record.kind !== "deployment" || record.result !== "success" || !record.isProduction || record.rolledBackAt || !record.commitSha) {
+    return { record: null, usable: null, included: null };
+  }
+  const usable = await usableRepo(db, record.repositoryId);
+  if (!usable || !app.github || usable.installation.organizationId !== ticket.organizationId) return { record: null, usable: null, included: null };
+  // 그 저장소의 제외되지 않은 병합 PR 커밋이 모두 포함돼야 한다(코드·상태 정의서 19.4). PR이 없는 저장소는 수동으로 확인한다.
+  const pulls = await db
+    .select({ sha: pullRequestLinks.mergeCommitSha, excludedAt: pullRequestLinks.excludedAt })
+    .from(pullRequestLinks)
+    .innerJoin(githubTransfers, eq(githubTransfers.id, pullRequestLinks.transferId))
+    .where(and(eq(githubTransfers.ticketId, ticket.id), eq(githubTransfers.status, "linked"), eq(githubTransfers.repositoryId, record.repositoryId), eq(pullRequestLinks.state, "merged")));
+  const included = pulls.filter((p) => !p.excludedAt);
+  if (!included.length || included.some((p) => !p.sha)) return { record, usable, included: null };
+  return { record, usable, included: included.map((p) => p.sha!) };
+}
+
+/**
+ * 배포 커밋이 병합 커밋을 포함하는지 GitHub 에 미리 물어 둔다. 티켓 행을 잠근 채 GitHub 응답을 기다리지 않으려고 트랜잭션 밖에서 부른다.
+ * 근거로 쓸 수 없는 배포는 빈 결과를 주고, 판정과 오류는 잠금 아래의 checkDeployment 가 한다.
+ */
+async function compareDeployment(app: App, actor: Actor, ticketPublicId: string, deploymentPublicId: string) {
+  const compared = new Map<string, string>();
+  const ticket = await staffTicket(app, actor, ticketPublicId);
+  const { record, usable, included } = await deploymentTarget(app, app.db, ticket, deploymentPublicId);
+  if (!record || !usable || !included) return compared;
+  for (const sha of included) {
+    compared.set(`${record.commitSha}:${sha}`, await app.github!.compareCommits(usable.installation.installationId, usable.repo.fullName, sha, record.commitSha!));
+  }
+  return compared;
+}
+
 export async function verifyDeploy(app: App, actor: Actor, ticketPublicId: string, input: z.infer<typeof deployInput>, requestId: string) {
+  const compared = "deploymentId" in input ? await compareDeployment(app, actor, ticketPublicId, input.deploymentId) : new Map<string, string>();
   const result = await app.db.transaction(async (tx) => {
     const ticket = await staffTicket(app, actor, ticketPublicId, tx, true);
     await codeTicket(tx, ticket);
@@ -278,7 +303,7 @@ export async function verifyDeploy(app: App, actor: Actor, ticketPublicId: strin
     const { repositoryIds } = await changeSetOf(tx, ticket.id);
     let values: typeof deployVerifications.$inferInsert;
     if ("deploymentId" in input) {
-      const record = await checkDeployment(app, tx, ticket, latest, input.deploymentId);
+      const record = await checkDeployment(app, tx, ticket, latest, input.deploymentId, compared);
       if (!repositoryIds.includes(record.repositoryId)) throw invalid("deploymentId", "NOT_ALLOWED");
       values = {
         repositoryId: record.repositoryId,

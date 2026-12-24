@@ -1,7 +1,8 @@
 "use client";
 
 import { Add, ArrowRight, Checkmark, Close, Hashtag, Pin, Search } from "@carbon/icons-react";
-import { Button, InlineLoading, InlineNotification, Modal, TextInput } from "@carbon/react";
+import { Button, InlineLoading, InlineNotification, TextInput } from "@carbon/react";
+import { Modal } from "@/components/app-modal";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { NewMessageStatus } from "@/components/new-message-status";
