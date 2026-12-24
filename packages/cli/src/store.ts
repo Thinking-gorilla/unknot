@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { join } from "node:path";
@@ -13,6 +14,7 @@ const SERVICE = "unknot-cli";
 export const configDir = () => process.env.UNKNOT_CONFIG_DIR ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "unknot");
 const configFile = () => join(configDir(), "config.json");
 const credentialFile = () => join(configDir(), "credentials.json");
+const agentFile = () => join(configDir(), "agents.json");
 
 type Config = { server?: string };
 
@@ -28,6 +30,23 @@ function writePrivate(file: string, value: unknown) {
   mkdirSync(configDir(), { recursive: true, mode: 0o700 });
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
   chmodSync(file, 0o600);
+}
+
+/**
+ * 로컬 에이전트의 장치 ID. 같은 서버·저장소·토큰이면 다시 시작해도 같은 값을 쓴다(서버에 실행기 행이 계속 늘지 않게).
+ * 토큰이 바뀌면 새 값을 만든다. 서버가 장치를 사용자와 토큰에 묶기 때문이다. 파일에는 세 값의 해시만 둔다.
+ */
+export function deviceIdFor(server: string, root: string, token: string) {
+  const key = createHash("sha256").update([server, root, token].join("\n")).digest("hex");
+  const all = readJson<Record<string, string>>(agentFile(), {});
+  if (/^[0-9a-f-]{36}$/.test(all[key] ?? "")) return all[key];
+  const id = randomUUID();
+  try {
+    writePrivate(agentFile(), { ...all, [key]: id });
+  } catch {
+    /* 설정 폴더에 쓸 수 없으면 이번 실행에서만 쓴다 */
+  }
+  return id;
 }
 
 export const readConfig = () => readJson<Config>(configFile(), {});

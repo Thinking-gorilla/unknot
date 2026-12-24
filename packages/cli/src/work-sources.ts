@@ -1,4 +1,4 @@
-import { jiraClient } from "./jira.js";
+import { jiraClient } from "./shared/jira.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 

@@ -5,6 +5,8 @@ import { lstat, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { git, inRepository, localRepository, revision } from "./engineering.js";
+import { choice, filePath } from "./shared/protocol.js";
+import { CLI_VERSION } from "./version.js";
 import { runDevelopment, type Task } from "./work.js";
 
 type Workspace = { root: string; verify?: string[]; plan?: string };
@@ -13,12 +15,15 @@ const taskRef = { taskId: z.uuid() };
 const confirmed = { ...taskRef, confirm: z.literal(true).describe("실행 전 사용자 확인이 필요합니다.") };
 const path = z.string().min(1).max(500).refine((value) =>
   !value.includes("\\") && !value.includes("\0") && value.split("/").every((p) => !!p && ![".", "..", ".git"].includes(p.toLowerCase())));
+// AI에 보낼 파일은 에이전트와 같은 규칙으로 받는다(추적 중인 소스 1~8개, 숨김 폴더 제외).
+const assisted = { ...confirmed, files: z.array(filePath).min(1).max(8),
+  provider: choice.shape.provider.default("codex"), model: choice.shape.model.default("") };
 const publish = { ...taskRef, base: z.string().regex(/^[\w][\w./-]{0,150}$/), title: z.string().trim().min(1).max(200).optional() };
 const operations = [
   ["local_task_status", "현재 작업 폴더와 커밋, 파일별 변경 상태 조회", "status", z.strictObject(taskRef)],
-  ["analyze_local_code", "현재 커밋을 Codex로 분석하고 파일과 줄 번호 기록", "analyze", z.strictObject(confirmed)],
+  ["analyze_local_code", "고른 추적 파일 1~8개와 작업 설명을 로컬 AI 도구에 보내 분석하고 근거 파일과 줄 번호 기록", "analyze", z.strictObject(assisted)],
   ["prepare_task_branch", "기준 저장소에서 작업 전용 Git 브랜치와 작업 트리 생성", "prepare", z.strictObject(confirmed)],
-  ["edit_task_code", "작업 폴더에서 Codex로 수정 후 변경 목록 반환", "edit", z.strictObject(confirmed)],
+  ["edit_task_code", "고른 추적 파일 1~8개에만 AI 수정안을 원문 일치 교체로 적용하고 변경 목록 반환", "edit", z.strictObject(assisted)],
   ["commit_task_code", "검토한 파일만 작업 브랜치에 커밋하고 기록", "commit",
     z.strictObject({ ...confirmed, files: z.array(path).min(1).max(100), note: z.string().trim().min(1).max(500) })],
   ["verify_task_code", "시작 설정에서 지정한 검증 명령을 실행하고 통과 또는 실패 기록", "verify", z.strictObject(confirmed)],
@@ -86,7 +91,11 @@ export function createExecutor(config: Workspace, remote: Remote) {
           }
         }
         args.push(...input.files);
-        options.note = input.note;
+        if ("note" in input) options.note = input.note;
+        if ("provider" in input) {
+          options.provider = input.provider;
+          options.model = input.model;
+        }
       }
       if (action === "verify") {
         if (!config.verify?.length) throw Error("UNKNOT_VERIFY_ARGV에 실행할 명령 배열을 설정하세요.");
@@ -124,7 +133,7 @@ export function createExecutor(config: Workspace, remote: Remote) {
 }
 
 export function createLocalMcp(config: Workspace, remote: Remote) {
-  const server = new McpServer({ name: "unknot-local", version: "0.2.0" });
+  const server = new McpServer({ name: "unknot-local", version: CLI_VERSION });
   const execute = createExecutor(config, remote);
   let running = false;
   for (const [name, title, action, schema] of operations) {

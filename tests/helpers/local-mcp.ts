@@ -58,6 +58,14 @@ export async function runLocalMcpTest(token: string, taskId: string) {
     expect(JSON.parse(preview.at(-1)).confirmation).toBeTruthy();
     const status = JSON.parse((await success("local_task_status"))[0]);
     expect(status.branch).toBe("unknot/" + taskId);
+    // AI 분석·수정 도구는 대상 파일을 지정해야 하고, 저장소 밖·숨김 경로와 모르는 제공자는 받지 않는다.
+    for (const name of ["analyze_local_code", "edit_task_code"]) {
+      expect((await call(name, { confirm: true })).isError).toBe(true);
+      expect((await call(name, { confirm: true, files: ["../sample.ts"] })).isError).toBe(true);
+      expect((await call(name, { confirm: true, files: [".env"] })).isError).toBe(true);
+      expect((await call(name, { confirm: true, files: ["sample.ts"], provider: "sh" })).isError).toBe(true);
+      expect((await call(name, { confirm: true, files: Array(9).fill("sample.ts") })).isError).toBe(true);
+    }
   } finally {
     await client.close();
     http.close();

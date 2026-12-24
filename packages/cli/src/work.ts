@@ -1,13 +1,19 @@
 import { createHash } from "node:crypto";
+import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
+import { z } from "zod";
 import type { Api } from "./api.js";
-import { clean, codeAssistant, draftPull, git, localRepository, revision, runLocal, verifiedFiles } from "./engineering.js";
+import { clean, draftPull, executionSignal, git, localRepository, revision, runLocal, workingDirectory } from "./engineering.js";
+import { runAI } from "./local-ai.js";
+import { mask } from "./shared/mask.js";
+import { choice, filePath, specSchema } from "./shared/protocol.js";
 import { checkPostTarget, collectSource, postSource, searchJira, type Source } from "./work-sources.js";
 
 type Options = {
   source?: string[]; project?: string; title?: string; note?: string; query?: string;
   confirm?: boolean; base?: string; plan?: string; output?: string; pr?: string; entry?: string;
+  provider?: string; model?: string;
 };
 type Entry = {
   id: string; createdAt: string;
@@ -20,9 +26,10 @@ export type Task = {
 };
 
 function required(value: string | undefined, label: string) {
-  if (!value?.trim()) throw Error(label + "을 확인하세요.");
+  if (!value?.trim()) throw Error("필요한 값이 없습니다: " + label);
   return value;
 }
+const commit = /^[0-9a-f]{40}$/;
 
 export async function runWork(api: Api, action: string, args: string[], options: Options, out: (text: string) => void) {
   if (action === "search") {
@@ -92,7 +99,10 @@ export async function runWork(api: Api, action: string, args: string[], options:
 }
 
 export async function runDevelopment(task: Task, action: string, args: string[], options: Options,
-  out: (text: string) => void, save: (work: object) => Promise<void>) {
+  out: (text: string) => void, upload: (work: object) => Promise<void>) {
+  // 서버로 올리는 설명은 모두 같은 가림 함수를 거친다.
+  const save = (work: object) => upload("note" in work && typeof work.note === "string"
+    ? { ...work, note: mask(work.note).slice(0, 6000) } : work);
   const events = [...task.work.events].reverse();
   const repo = await localRepository(task.work.repositories);
   const branch = "unknot/" + task.id;
@@ -103,16 +113,29 @@ export async function runDevelopment(task: Task, action: string, args: string[],
     await git("worktree", "add", "-b", branch, destination, sha);
     return out(destination);
   }
-  if (action === "analyze") {
+  if (action === "analyze" || action === "edit") {
+    // AI 도구가 저장소를 직접 읽거나 고치지 않는다. 고른 추적 파일만 프롬프트로 보내고, 수정은 이 명령이 원문 일치 교체로 적용한다.
+    const picked = z.array(filePath).min(1).max(8).safeParse(args.slice(1));
+    const tool = choice.safeParse({ provider: options.provider ?? "codex", model: options.model ?? "" });
+    if (!picked.success) throw Error("대상 파일을 1~8개 지정하세요. 저장소 루트 기준 경로만 쓸 수 있습니다.");
+    if (!tool.success) throw Error("--provider(codex, claude, gemini, ollama, lmstudio)와 --model을 확인하세요.");
+    const cwd = await git("rev-parse", "--show-toplevel");
+    if (await realpath(workingDirectory()) !== cwd) throw Error("저장소 루트에서 실행하세요.");
+    if (action === "edit" && await git("branch", "--show-current") !== branch) throw Error("work prepare로 만든 " + branch + " 브랜치에서 실행하세요.");
     await clean();
-    const note = await codeAssistant(task.title, task.description, false);
-    const files = await verifiedFiles(note, sha);
-    return save({ kind: "analysis", repo, sha, files, note });
+    const spec = specSchema.parse({ action, paths: picked.data, choices: { [action]: tool.data } });
+    const signal = executionSignal.getStore() ?? new AbortController().signal;
+    const result = await runAI(spec, cwd, task, repo, sha, signal, out, save);
+    if (action === "analyze") return;
+    out(result.trim());
+    return out(await git("status", "--short"));
   }
   if (action === "review") return save({ kind: "review", repo, number: Number(required(options.pr, "--pr")) });
   if (action === "qa") {
     const review = local.find((event) => event.review)?.review;
     if (!review) throw Error("먼저 PR을 조회하세요.");
+    // 서버가 준 커밋 값은 폴더 이름과 화면 확인에 쓰인다. 40자리 커밋만 받는다.
+    if (!commit.test(review.sha) || !commit.test(review.base)) throw Error("PR 커밋 정보를 확인할 수 없습니다. work review로 다시 조회하세요.");
     const { browserQa } = await import("./browser-qa.js");
     const directory = resolve(options.output ?? resolve(homedir(), ".unknot", "qa"), task.id, review.sha, String(Date.now()));
     const plan = required(options.plan, "--plan");
@@ -145,11 +168,6 @@ export async function runDevelopment(task: Task, action: string, args: string[],
     return;
   }
   if (await git("branch", "--show-current") !== branch) throw Error("work prepare로 만든 " + branch + " 브랜치에서 실행하세요.");
-  if (action === "edit") {
-    await clean();
-    out(await codeAssistant(task.title, task.description, true));
-    return out(await git("status", "--short"));
-  }
   if (action === "commit") {
     const paths = args.slice(1);
     if (!paths.length) throw Error("커밋할 파일을 지정하세요.");

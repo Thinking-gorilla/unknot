@@ -1,5 +1,14 @@
 import { z } from "zod";
 
+/**
+ * 서버와 로컬 에이전트가 주고받는 형식. 서버(src/lib/agent.ts), 브라우저 화면, CLI가 같은 파일을 읽는다.
+ * 이 폴더의 다른 파일이나 Node 전용 모듈을 가져오지 않는다.
+ *
+ * 형식을 바꾸면(칸 추가·삭제, 동작 추가, 뜻 변경) PROTOCOL_VERSION을 올린다. 서버는 다른 번호의 실행기를 받지 않는다.
+ */
+export const PROTOCOL_VERSION = 2;
+export const OUTDATED_MESSAGE = "로컬 에이전트와 서버의 버전이 다릅니다. 서버와 같은 커밋에서 pnpm cli:build 를 실행하고 에이전트를 다시 시작하세요.";
+
 export const actions = {
   classify: "업무 분류", analyze: "원인 분석", prepare: "작업 브랜치 준비", edit: "코드 수정",
   review: "코드 리뷰", flow: "분석 → 수정 → 리뷰", status: "변경 내용 확인", commit: "커밋",
@@ -10,7 +19,7 @@ export type Action = keyof typeof actions;
 export const providers = { codex: "Codex CLI", claude: "Claude Code", gemini: "Gemini CLI", ollama: "Ollama", lmstudio: "LM Studio" };
 const provider = z.enum(["codex", "claude", "gemini", "ollama", "lmstudio"]);
 const model = z.string().trim().max(160).regex(/^$|^[a-zA-Z0-9_][\w./:@+-]*$/);
-const choice = z.strictObject({ provider, model });
+export const choice = z.strictObject({ provider, model });
 export type Choice = z.infer<typeof choice>;
 export const aiStages = ["classify", "analyze", "edit", "review", "qaPlan", "summary"] as const;
 export type Stage = typeof aiStages[number];
