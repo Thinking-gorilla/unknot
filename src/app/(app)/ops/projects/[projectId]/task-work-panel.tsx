@@ -127,7 +127,7 @@ export function TaskWorkPanel({ task, members, editable, onChange }: Props) {
       {work.missing.map((gap) => <p key={gap}>{gap}</p>)}
     </div>}
     {[...owners].map(([name, person]) => <p key={name}>{name} 담당 · {person}</p>)}
-    <JiraStatus taskId={task.id} sources={work.sources} />
+    <JiraStatus task={task} sources={work.sources} editable={editable} onChange={onChange} />
     {error && <InlineNotification kind="error" lowContrast hideCloseButton title={error} role="alert" />}
     {editable && <fieldset disabled={busy}>
       <Stack gap={4}>

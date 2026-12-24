@@ -21,7 +21,7 @@ function SourceNotes({ issues }: { issues: MyIssues }) {
     issues.jira === "failed" ? "Jira에서 이슈를 읽지 못했습니다. 잠시 뒤 다시 읽어 주세요." : null,
     issues.github === "required" ? <>GitHub 이슈를 보려면 본인의 GitHub 계정 이름이 필요합니다. {account}</> : null,
     issues.failedRepositories.length ? `GitHub에서 읽지 못한 저장소: ${issues.failedRepositories.join(", ")}` : null,
-    issues.jira === "unset" && issues.github === "unset" ? "내가 구성원인 프로젝트에 연결된 Jira 키나 GitHub 저장소가 없습니다." : null,
+    issues.jira === "unset" && issues.github === "unset" ? "내가 구성원인 프로젝트에 연결된 Jira 키나 GitHub 저장소가 없습니다. 프로젝트의 연동 탭에서 확인해 주세요." : null,
     issues.truncated ? "Jira 이슈가 많아 최근에 바뀐 200건까지만 봅니다." : null,
   ].filter(Boolean);
   return lines.length ? <ul className="mb-4 space-y-2 bg-app-surface-muted p-4 text-sm">{lines.map((line, i) => <li key={i}>{line}</li>)}</ul> : null;

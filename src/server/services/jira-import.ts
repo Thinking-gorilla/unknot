@@ -7,8 +7,9 @@ import type { Actor } from "../auth/actor";
 import { projects, tasks, taskSources } from "../db/schema";
 import { ApiError, fail, invalid, logError } from "../http/errors";
 import { canWriteProject } from "./development";
-import { createTask, findProject, findTask } from "./projects";
+import { createTask, findProject, findTask, getTask, updateTask } from "./projects";
 import { jiraFailure, usersOfJira } from "./jira-accounts";
+import { importedDescription } from "./task-issues";
 import { jiraFor } from "./task-sources";
 
 /** Jira 이슈를 골라 프로젝트 작업으로 만든다(API 명세 27장, 코드·상태 정의서 23장). */
@@ -34,7 +35,7 @@ async function lookup<T>(action: Promise<T>): Promise<T> {
     throw jiraFailure(error);
   }
 }
-async function withTasks(app: App, projectId: number, items: JiraIssue[]): Promise<JiraIssueView[]> {
+async function withTasks<T extends JiraIssue>(app: App, projectId: number, items: T[]): Promise<(T & { taskId: string | null })[]> {
   const rows = items.length
     ? await app.db.select({ url: taskSources.url, taskId: tasks.publicId }).from(taskSources).innerJoin(tasks, eq(tasks.id, taskSources.taskId))
         .where(and(eq(taskSources.projectId, projectId), inArray(taskSources.url, items.map((item) => item.url))))
@@ -84,7 +85,7 @@ export async function importJiraIssues(app: App, actor: Actor, projectId: string
   if (!project.isActive) throw fail("ACTION_NOT_ALLOWED");
   const wanted = [...new Set(input.keys)];
   const allowedKeys = wanted.filter((key) => projectKeys.includes(key.split("-")[0]));
-  const found = await withTasks(app, project.id, await lookup(jira.many(allowedKeys)));
+  const found = await withTasks(app, project.id, await lookup(jira.describe(allowedKeys)));
   const people = await usersOfJira(app.db, project.id, found.flatMap((item) => item.assigneeId ?? []));
   const result: JiraImportResult = { created: [], skipped: [], failed: [] };
   for (const key of wanted) {
@@ -97,6 +98,7 @@ export async function importJiraIssues(app: App, actor: Actor, projectId: string
       try {
         const { task } = await createTask(app, actor, projectId, {
           title: issue.title.trim().slice(0, 200) || key, status: TASK_STATUS[issue.category], sources: [{ url: issue.url, title: issue.title.trim() || key }],
+          description: importedDescription(issue.description),
           assigneeId: issue.assigneeId ? people.get(issue.assigneeId) : undefined,
         }, null, requestId);
         result.created.push({ key, taskId: task.id });
@@ -111,6 +113,20 @@ export async function importJiraIssues(app: App, actor: Actor, projectId: string
     }
   }
   return result;
+}
+
+export const descriptionInput = z.strictObject({ expectedVersion: z.number().int().positive() });
+/** 설명 없이 가져온 작업의 빈 설명을 Jira 설명으로 채운다. 사람이 쓴 설명은 덮지 않는다. */
+export async function fillJiraDescription(app: App, actor: Actor, taskId: string, { expectedVersion }: z.infer<typeof descriptionInput>, requestId: string) {
+  const { task, project } = await findTask(app.db, actor, taskId);
+  const { jira, allowed } = await writable(app, actor, project.publicId);
+  if (task.version !== expectedVersion) throw fail("VERSION_CONFLICT");
+  if (task.description?.trim()) throw fail("INVALID_TRANSITION");
+  const sources = await app.db.select({ url: taskSources.url }).from(taskSources).where(eq(taskSources.taskId, task.id));
+  const keys = sources.filter(({ url }) => allowed(url)).map(({ url }) => jira.keyOf(url)).slice(0, 100);
+  const found = (await lookup(jira.describe(keys))).filter((issue) => keys.includes(issue.key) && issue.description);
+  const description = importedDescription(found.map((issue) => (found.length > 1 ? issue.key + "\n" : "") + issue.description).join("\n\n"));
+  return description ? updateTask(app, actor, taskId, { expectedVersion, description }, requestId) : getTask(app, actor, taskId);
 }
 
 /** 작업에 연결된 Jira 원본의 지금 상태. 저장하지 않는다. */

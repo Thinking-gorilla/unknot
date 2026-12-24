@@ -9,7 +9,7 @@ import type { Form } from "./forms-tab";
 import type { GitHubReturn } from "./github-tab";
 import { useList } from "./settings-kit";
 
-// 탭은 열 때 그 코드만 받는다(탭 17개를 한 번에 싣지 않는다). 받는 동안은 자리만 잡아 둔다.
+// 탭은 열 때 그 코드만 받는다(탭 16개를 한 번에 싣지 않는다). 받는 동안은 자리만 잡아 둔다.
 // 옵션은 줄마다 객체로 적어야 한다(변수로 넘기면 빌드가 실패한다).
 const Waiting = () => <SkeletonText paragraph lineCount={4} />;
 const CustomersTab = dynamic(() => import("./customers-tab").then((m) => m.CustomersTab), { loading: Waiting });
@@ -26,7 +26,6 @@ const ServicesTab = dynamic(() => import("./services-tab").then((m) => m.Service
 const IntegrationsTab = dynamic(() => import("./integrations-tab").then((m) => m.IntegrationsTab), { loading: Waiting });
 const ChannelsTab = dynamic(() => import("./channels-tab").then((m) => m.ChannelsTab), { loading: Waiting });
 const MonitoringTab = dynamic(() => import("./monitoring-tab").then((m) => m.MonitoringTab), { loading: Waiting });
-const GitHubTab = dynamic(() => import("./github-tab").then((m) => m.GitHubTab), { loading: Waiting });
 const OrganizationTab = dynamic(() => import("./organization-tab").then((m) => m.OrganizationTab), { loading: Waiting });
 const OpsAutomationSettings = dynamic(() => import("@/components/ops-automation-settings").then((m) => m.OpsAutomationSettings), { loading: Waiting });
 
@@ -37,7 +36,8 @@ export function Settings({ tab, githubReturn }: { tab?: string; githubReturn?: G
   const customers = useList<Customer>("/admin/customers?limit=100");
   const forms = useList<Form>("/admin/request-forms");
   const active = customers.items.filter((customer) => customer.isActive);
-  const [open, setOpen] = useState(tab ?? "");
+  // 예전 GitHub 탭의 주소(?tab=github)는 외부 서비스를 연다.
+  const [open, setOpen] = useState(tab === "github" ? "services" : tab ?? "");
   // 주소의 tab 값, 탭 이름, 내용을 한 줄에 둔다(순서가 어긋나지 않는다).
   const tabs: { key: string; label: string; panel: ReactNode }[] = [
     { key: "customers", label: "고객사", panel: <CustomersTab onChange={() => void customers.reload()} /> },
@@ -50,11 +50,10 @@ export function Settings({ tab, githubReturn }: { tab?: string; githubReturn?: G
     { key: "calendars", label: "영업 캘린더", panel: <CalendarsTab /> },
     { key: "sla", label: "고객 SLA 정책", panel: <SlaPoliciesTab customers={active} /> },
     { key: "policies", label: "처리 정책", panel: <PoliciesTab customers={active} /> },
-    { key: "services", label: "외부 서비스", panel: <ServicesTab guarded={guarded} onOpenGithub={() => setOpen("github")} /> },
+    { key: "services", label: "외부 서비스", panel: <ServicesTab guarded={guarded} returned={githubReturn} /> },
     { key: "integrations", label: "연동", panel: <IntegrationsTab customers={active} guarded={guarded} /> },
     { key: "channels", label: "알림 채널", panel: <ChannelsTab guarded={guarded} /> },
     { key: "monitoring", label: "모니터링 소스", panel: <MonitoringTab customers={active} guarded={guarded} /> },
-    { key: "github", label: "GitHub", panel: <GitHubTab guarded={guarded} returned={githubReturn} onOpenServices={() => setOpen("services")} /> },
     { key: "organization", label: "조직", panel: <OrganizationTab guarded={guarded} /> },
     { key: "automation", label: "자동화", panel: <OpsAutomationSettings /> },
   ];

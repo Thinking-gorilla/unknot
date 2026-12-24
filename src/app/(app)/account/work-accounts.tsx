@@ -7,7 +7,7 @@ import { api, ApiFailure, dateTime, failureText, fieldText } from "@/lib/api";
 import type { MyAccounts } from "@/lib/my-work";
 
 /** 내 업무에 쓰는 본인의 Jira·GitHub 계정(API 명세 28장). */
-export function WorkAccounts() {
+export function WorkAccounts({ onChange }: { onChange?: () => void } = {}) {
   const { guarded, dialog } = useReauth();
   const [accounts, setAccounts] = useState<MyAccounts | null>(null);
   const [editing, setEditing] = useState(false);
@@ -32,6 +32,7 @@ export function WorkAccounts() {
     setFields({});
     try {
       show(await guarded(action));
+      onChange?.();
       setNote({ kind: "success", text: done });
       setEditing(false);
       setToken("");

@@ -15,6 +15,8 @@ import { PUT as members } from "@/app/api/v1/projects/[projectId]/members/route"
 import { POST as create } from "@/app/api/v1/projects/[projectId]/tasks/route";
 import { GET as detail, PATCH as update } from "@/app/api/v1/tasks/[taskId]/route";
 import { GET as agentState, POST as agentJob } from "@/app/api/v1/tasks/[taskId]/agent/route";
+import { GET as readPcs } from "@/app/api/v1/me/pcs/route";
+import { POST as askPc } from "@/app/api/v1/me/pcs/[pcId]/requests/route";
 import { POST as analyze } from "@/app/api/v1/tasks/[taskId]/analysis/route";
 import { githubInstallations, githubRepositories } from "@/server/db/schema";
 import { createHumanUser, createOrganization } from "@/server/services/accounts";
@@ -351,7 +353,7 @@ it("PC는 본인만 선택하고 중지하며 다른 토큰은 같은 실행기�
   const owner = await connectMcp(tokens.admin);
   const stranger = await connectMcp(tokens.agent);
   const deviceId = crypto.randomUUID();
-  const info = { name: "local", repo, path: "/tmp/project", verify: true, qa: false, tools: [{ provider: "ollama", models: ["demo"] }] };
+  const info = { name: "local", repo, path: "/tmp/project", verify: true, qa: false, tools: [{ provider: "ollama", models: ["demo"] }], related: ["other/private"] };
   const sync = (report?: object) => owner.call("sync_local_agent", { deviceId, info, report, protocol: PROTOCOL_VERSION });
   const start = { kind: "start", deviceId, expectedVersion: 1, confirm: true, spec: { action: "verify" } };
   const send = (body: object, c = admin) => c.call(agentJob, "POST", "/x", { params, body });
@@ -366,7 +368,8 @@ it("PC는 본인만 선택하고 중지하며 다른 토큰은 같은 실행기�
     }
     expect((await read()).body.devices).toHaveLength(0);
     await sync();
-    expect((await read()).body.devices[0].id).toBe(deviceId);
+    // 이 프로젝트에 연결되지 않은 저장소 이름은 보여 주지 않는다.
+    expect((await read()).body.devices[0]).toMatchObject({ id: deviceId, related: [] });
     expect((await read(agent)).body.devices).toHaveLength(0);
     expect((await stranger.call("sync_local_agent", { deviceId, info, protocol: PROTOCOL_VERSION }, true)).error.code).toBe("ACTION_NOT_ALLOWED");
     expect((await send(start, agent)).status).toBe(409);
@@ -408,6 +411,79 @@ it("PC는 본인만 선택하고 중지하며 다른 토큰은 같은 실행기�
     await sync({ jobId: later.id, log: "다시 보냄", finish: "failed" });
     expect((await read()).body.jobs[0]).toMatchObject({ state: "success", report: { log: "검증 통과" } });
     expect(await sync({ jobId: crypto.randomUUID(), log: "없는 실행", finish: "success" })).toEqual({ stop: true });
+  } finally {
+    await owner.close();
+    await stranger.close();
+  }
+});
+
+it("웹에서 PC에 폴더 등록을 요청하고, 등록한 폴더마다 작업을 받는다", async () => {
+  const { params } = await newTask("PC 폴더");
+  const owner = await connectMcp(tokens.admin);
+  const stranger = await connectMcp(tokens.agent);
+  const pcId = crypto.randomUUID();
+  const web = { deviceId: crypto.randomUUID(), path: "/work/web", repo, verify: "pnpm run test", commands: ["pnpm run test"] };
+  const server = { deviceId: crypto.randomUUID(), path: "/work/server", repo: "demo/server", commands: [] };
+  const broken = { deviceId: crypto.randomUUID(), path: "/work/gone", error: "폴더가 없습니다.", commands: [] };
+  const info = (folders: object[]) => ({ name: "내 PC", qa: false, tools: [{ provider: "ollama", models: ["demo"] }], folders });
+  const sync = (folders: object[], extra: object = {}) => owner.call("sync_local_pc", { pcId, info: info(folders), protocol: PROTOCOL_VERSION, ...extra });
+  const ask = (body: object, c = admin, id = pcId) => c.call(askPc, "POST", "/x", { params: { pcId: id }, body });
+  const read = async (c = admin) => (await c.call(readPcs, "GET", "/x")).body.pcs.find((pc: { id: string }) => pc.id === pcId);
+  const devices = async () => (await admin.call(agentState, "GET", "/x", { params })).body.devices;
+  try {
+    expect(await owner.call("sync_local_pc", { pcId, info: info([]), protocol: PROTOCOL_VERSION - 1 })).toMatchObject({ outdated: true });
+    expect(await read()).toBeUndefined();
+    expect(await sync([])).toEqual({ request: null, current: false, ready: [] });
+    // 본인 PC만 보이고, 다른 사람이나 다른 토큰은 쓸 수 없다.
+    expect(await read(agent)).toBeUndefined();
+    expect((await ask({ kind: "find" }, agent)).status).toBe(404);
+    expect((await ask({ kind: "find" }, admin, "x")).status).toBe(404);
+    expect((await stranger.call("sync_local_pc", { pcId, info: info([]), protocol: PROTOCOL_VERSION }, true)).error.code).toBe("ACTION_NOT_ALLOWED");
+    expect((await ask({ kind: "run", command: "pwd" })).status).toBeGreaterThanOrEqual(400);
+
+    const { id } = (await ask({ kind: "find" })).body;
+    expect((await sync([])).request).toEqual({ id, request: { kind: "find" } });
+    expect(await sync([], { working: id })).toMatchObject({ request: null, current: true });
+    const found = [{ path: web.path, repo, commands: web.commands }];
+    await sync([], { answer: { id, state: "done", found, skipped: 1, limited: false } });
+    expect((await read()).request).toMatchObject({ id, kind: "find", state: "done", found, skipped: 1 });
+
+    // 취소한 요청은 PC에 알리고, 늦게 온 답은 버린다. 에이전트가 다시 시작돼 잊은 요청은 실패로 닫는다.
+    const second = (await ask({ kind: "find" })).body.id;
+    await sync([]);
+    expect((await ask({ kind: "cancel" })).status).toBe(200);
+    expect(await sync([], { working: second })).toMatchObject({ current: false });
+    await sync([], { answer: { id: second, state: "done", found } });
+    expect((await read()).request.state).toBe("cancelled");
+    await ask({ kind: "find" });
+    await sync([]);
+    await sync([]);
+    expect((await read()).request.state).toBe("failed");
+
+    // 폴더마다 실행기가 하나다. 쓸 수 없는 폴더는 실행기가 되지 않는다.
+    await sync([web, server, broken]);
+    const [device] = await devices();
+    expect(device).toMatchObject({ id: web.deviceId, name: "내 PC", repo, verify: true });
+    expect((await read()).folders.map((f: { error?: string }) => !!f.error)).toEqual([false, false, true]);
+    expect((await admin.call(agentJob, "POST", "/x", { params, body: { kind: "start", deviceId: web.deviceId, expectedVersion: 1, confirm: true, spec: { action: "verify" } } })).status).toBe(200);
+    expect((await sync([web, server])).ready).toEqual([web.deviceId]);
+    const one = { name: "내 PC", repo, path: web.path, verify: true, qa: false, tools: [{ provider: "ollama", models: ["demo"] }], related: ["demo/server"] };
+    const { job } = await owner.call("sync_local_agent", { deviceId: web.deviceId, info: one, protocol: PROTOCOL_VERSION });
+    expect(job.taskId).toBe(params.taskId);
+    expect((await sync([web, server])).ready).toEqual([]);
+    // 보고가 끊긴 실행을 닫아 다음 작업을 받을 수 있다.
+    t.advance(50_000);
+    expect((await ask({ kind: "find" })).status).toBe(409);
+    await sync([web, server]);
+    expect((await admin.call(agentJob, "POST", "/x", { params, body: { kind: "start", deviceId: web.deviceId, expectedVersion: 1, confirm: true, spec: { action: "verify" } } })).status).toBe(200);
+    // 등록을 풀거나 에이전트를 끄면 바로 고를 수 없다.
+    await sync([server]);
+    expect(await devices()).toHaveLength(0);
+    await sync([web]);
+    expect(await devices()).toHaveLength(1);
+    await sync([web], { disconnect: true });
+    expect(await devices()).toHaveLength(0);
+    expect((await read()).online).toBe(false);
   } finally {
     await owner.close();
     await stranger.close();

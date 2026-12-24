@@ -39,10 +39,15 @@ export async function connectWorkspace() {
   } catch {
     throw Error("UNKNOT_VERIFY_ARGV에 문자열로 구성된 JSON 배열을 입력하세요.");
   }
+  return { config: { root, plan, verify }, ...await connectServer(server, token) };
+}
+
+/** 서버의 MCP에 연결한다. 개발 권한이 있는 개인 토큰인지 함께 확인한다. */
+export async function connectServer(server: string, token: string) {
   const client = new Client({ name: "unknot-local", version: CLI_VERSION });
   await client.connect(new StreamableHTTPClientTransport(new URL(server + "/api/v1/mcp"), {
     requestInit: { headers: { authorization: "Bearer " + token }, redirect: "error" },
-  }));
+  })).catch((error) => { throw remoteError(error); });
   const names = new Set((await client.listTools()).tools.map((t) => t.name));
   if (!names.has("get_task") || !names.has("update_task")) throw Error("MCP 사용 및 프로젝트 읽기·쓰기 권한이 필요합니다.");
   const remote = async (name: string, args: Record<string, unknown>) => {
@@ -59,5 +64,5 @@ export async function connectWorkspace() {
     return data;
   };
   // 장치 ID는 여기서 만든다. 토큰을 이 함수 밖으로 내보내지 않는다.
-  return { config: { root, plan, verify }, remote, client, names, deviceId: () => deviceIdFor(server, root, token) };
+  return { remote, client, names, deviceId: (path: string) => deviceIdFor(server, path, token) };
 }

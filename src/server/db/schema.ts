@@ -3059,6 +3059,17 @@ export const localAgents = pgTable("local_agents", {
   seenAt: now("seen_at"),
 }, (t) => [index("local_agents_user_idx").on(t.userId, t.seenAt)]);
 
+/** 로컬 에이전트를 켠 PC와 등록한 저장소 폴더(코드·상태 정의서 21.4). 폴더마다 local_agents 행을 하나 쓴다. */
+export const localPcs = pgTable("local_pcs", {
+  id: id(),
+  publicId: publicId(),
+  userId: ref("user_id").notNull().references(() => users.id),
+  tokenId: ref("token_id").notNull().references(() => apiTokens.id),
+  info: jsonb("info").$type<import("@/lib/agent").PcInfo>().notNull(),
+  request: jsonb("request").$type<import("@/lib/agent").PcRequestState>(),
+  seenAt: now("seen_at"),
+}, (t) => [index("local_pcs_user_idx").on(t.userId, t.seenAt)]);
+
 export const agentJobs = pgTable("agent_jobs", {
   id: id(),
   publicId: publicId(),

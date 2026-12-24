@@ -1,6 +1,6 @@
 import { and, inArray, lt, notExists, notInArray, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
-import { agentJobs, localAgents } from "../db/schema";
+import { agentJobs, localAgents, localPcs } from "../db/schema";
 
 /**
  * 로컬 에이전트 기록 정리(물리 설계 5.2). 워커의 하루 한 번 정리 작업이 부른다.
@@ -34,5 +34,7 @@ export async function cleanupLocalAgents(db: Database, now = new Date()) {
     .delete(localAgents)
     .where(and(lt(localAgents.seenAt, old), notExists(db.select({ id: agentJobs.id }).from(agentJobs).where(sql`${agentJobs.agentId} = ${localAgents.id}`))))
     .returning({ id: localAgents.id });
-  return { failed: failed.length, jobs: jobs.length, agents: agents.length };
+  // 통신이 끊긴 PC. 폴더 목록은 PC에 있어 다시 켜면 되살아난다.
+  const pcs = await db.delete(localPcs).where(lt(localPcs.seenAt, old)).returning({ id: localPcs.id });
+  return { failed: failed.length, jobs: jobs.length, agents: agents.length, pcs: pcs.length };
 }

@@ -271,6 +271,14 @@ async function importIssue(app: App, project: Project, scope: Scope, repositoryI
   return !!creator && !!(await taskFromIssue(app, project, repositoryId, issue, creator));
 }
 
+/** 원본 이슈의 설명을 작업 설명으로 쓸 수 있게 다듬는다(5,000자까지). 비면 null. */
+export function importedDescription(text: string | null | undefined) {
+  const clean = (text ?? "").replace(/<!--[\s\S]*?-->/g, "").replace(/\r\n?/g, "\n").replaceAll("\0", "").replace(/\n{3,}/g, "\n\n").trim();
+  if (clean.length <= 5000) return clean || null;
+  const tail = "\n(원본이 길어 잘렸습니다)";
+  return clean.slice(0, 5000 - tail.length).toWellFormed() + tail;
+}
+
 /** GitHub 이슈로 작업을 만들고 연결한다. 이미 다른 작업에 있으면 null. login 을 주면 그 계정을 담당자로 본다. */
 export async function taskFromIssue(app: App, project: Project, repositoryId: number, issue: GitHubIssue, creator: number, by?: { actor: Actor; requestId: string; login: string }) {
   return app.db.transaction(async (tx) => {
@@ -287,7 +295,7 @@ export async function taskFromIssue(app: App, project: Project, repositoryId: nu
     const who = await assigneeOf(tx, project.organizationId, issue, by?.login);
     const [task] = await tx
       .insert(tasks)
-      .values({ projectId: project.id, title: (issue.title || `#${issue.number}`).slice(0, 200), assigneeUserId: who.userId, status: "todo", createdBy: creator })
+      .values({ projectId: project.id, title: (issue.title || `#${issue.number}`).slice(0, 200), description: importedDescription(issue.body), assigneeUserId: who.userId, status: "todo", createdBy: creator })
       .returning();
     await tx.insert(taskIssueLinks).values({
       organizationId: project.organizationId,

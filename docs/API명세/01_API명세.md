@@ -1178,7 +1178,7 @@ M3(F-07, F-08)의 API다. 계약의 원본은 [API·연동 명세서](../API-INT
 | 요청 | 입력 | 성공 |
 |---|---|---|
 | `POST /admin/github/installations/start` | — | 200 · `{ url }` GitHub 설치 주소(`state` 포함). state는 이 관리자 세션과 조직에 묶이고 10분 유효 |
-| `GET /integrations/github/setup?installation_id&setup_action&state&code` | GitHub가 붙인 값 | 302 → `/admin/settings?tab=github&github=connected`. state 확인 → `code`로 GitHub 사용자 인증 → 그 사용자가 접근할 수 있는 설치 목록에 `installation_id`가 있는지 확인 → 설치 계정·저장소 목록을 저장. 실패하면 기존 설정을 그대로 두고 `github=failed&reason=state\|auth\|installation\|config` |
+| `GET /integrations/github/setup?installation_id&setup_action&state&code` | GitHub가 붙인 값 | 302 → `/admin/settings?tab=services&github=connected`. state 확인 → `code`로 GitHub 사용자 인증 → 그 사용자가 접근할 수 있는 설치 목록에 `installation_id`가 있는지 확인 → 설치 계정·저장소 목록을 저장. 실패하면 기존 설정을 그대로 두고 `github=failed&reason=state\|auth\|installation\|config` |
 | `GET /admin/github/installation` | — | 200 · `{ configured, installation: { id, accountLogin, accountType, status } \| null, repositories: [{ id, fullName, isPrivate, accessible, allowed }], settingsVersion }` |
 | `PUT /admin/github/installation/repositories` | `settingsVersion`, `repositoryIds` 전체 목록(빈 목록 가능) | 200 · 위와 같다. 버전이 다르면 409, 접근할 수 없는 ID가 있으면 422(일부만 저장하지 않는다). 다시 인증 필요 |
 | `POST /admin/github/installation/sync` | — | 200 · GitHub에서 저장소 목록을 다시 읽는다 |
@@ -2073,7 +2073,7 @@ AI 호출은 90초 안에 끝나야 하고 한 번만 다시 시도한다. 답�
 
 `GET`은 `{ devices, jobs }`를 준다.
 
-- `devices`: 내 계정과 토큰으로 연결된 PC 가운데 최근 45초 안에 보고가 있었고, Git `origin`이 이 프로젝트의 저장소인 것. `{ id, name, repo, path, verify, qa, tools: [{ provider, models }] }`.
+- `devices`: 내 계정과 토큰으로 연결된 PC 가운데 최근 45초 안에 보고가 있었고, Git `origin`이 이 프로젝트의 저장소인 것. `{ id, name, repo, path, verify, qa, tools: [{ provider, models }], related }`. `related`는 그 PC가 함께 읽을 수 있는 저장소 가운데 이 프로젝트에 연결된 것의 이름이다.
 - `jobs`: 이 작업에서 내가 요청한 실행 최근 12건. `{ id, deviceId, taskId, version, spec, state, createdAt, report }`. 다른 사람의 실행은 보이지 않는다.
 
 `POST`의 입력은 두 가지다.
@@ -2087,8 +2087,8 @@ AI 호출은 90초 안에 끝나야 하고 한 번만 다시 시도한다. 답�
 
 | 칸 | 제한 |
 |---|---|
-| `action` | `classify`, `analyze`, `prepare`, `edit`, `review`, `flow`, `status`, `commit`, `verify`, `preview`, `publish`, `qaPlan`, `qa`, `summary` |
-| `paths` | 0~8개, 경로마다 400자. 숨김 폴더와 `node_modules`는 받지 않는다. `analyze`, `edit`, `flow`, `commit`에는 필수 |
+| `action` | `classify`, `investigate`, `analyze`, `prepare`, `edit`, `review`, `flow`, `status`, `commit`, `verify`, `preview`, `publish`, `qaPlan`, `qa`, `summary` |
+| `paths` | 0~8개, 경로마다 400자. 숨김 폴더와 `node_modules`는 받지 않는다. `analyze`, `edit`, `flow`, `commit`에는 필수. `investigate`는 PC가 파일을 찾으므로 쓰지 않는다 |
 | `choices` | AI 단계마다 `{ provider, model }`. `provider`는 `codex`, `claude`, `gemini`, `ollama`, `lmstudio`. PC가 알려 온 도구와 모델만 고를 수 있다 |
 | `note` | 500자. `commit`에 필수 |
 | `base` | 대상 브랜치. `preview`, `publish`에 필수 |
@@ -2105,11 +2105,11 @@ AI 호출은 90초 안에 끝나야 하고 한 번만 다시 시도한다. 답�
 
 ### 로컬 에이전트 연결: MCP `sync_local_agent`
 
-로컬 에이전트가 2.5초마다 부른다. 한 호출이 PC 등록, 진행 보고, 새 작업 받기를 함께 한다. 서비스 계정과 MCP를 허용하지 않은 토큰은 `TOKEN_NOT_ALLOWED`다.
+저장소 폴더 하나가 실행기 하나다. 에이전트는 받을 작업이 있다고 `sync_local_pc`(30장)가 알려 준 실행기로 부르고, 실행 중에는 2.5초마다 보고한다. 한 호출이 실행기 등록, 진행 보고, 새 작업 받기를 함께 한다. 서비스 계정과 MCP를 허용하지 않은 토큰은 `TOKEN_NOT_ALLOWED`다.
 
 | 입력 | 형식 | 뜻 |
 |---|---|---|
-| `protocol` | 정수 | 에이전트가 쓰는 형식 번호. 지금은 2 |
+| `protocol` | 정수 | 에이전트가 쓰는 형식 번호. 지금은 5 |
 | `deviceId` | UUID | PC가 만든 장치 ID. 처음 등록한 사용자와 토큰에 묶인다 |
 | `info` | `{ name(100자), repo, path(500자), verify, qa, tools(5개까지, 도구마다 모델 100개까지) }` | PC 정보 |
 | `report` | `{ jobId, log, finish, result, diff, confirmation }` (선택) | 실행 보고. `finish`가 있으면 마지막 보고다 |
@@ -2353,7 +2353,7 @@ DM과 새 접수 알림(13.10)이 함께 쓰는 SSE 연결이다. 신호에는 �
 
 | 요청 | 입력 | 성공 |
 |---|---|---|
-| `GET /admin/services` | — | 200 · `{ services: [서비스], github: { callbackUrl, webhookUrl, webhookReachable }, projects: [{ id, name, keys, source }], agents: [실행기] }` |
+| `GET /admin/services` | — | 200 · `{ services: [서비스], github: { callbackUrl, webhookUrl, webhookReachable }, agents: [실행기] }` |
 | `PUT /admin/services/github` ★ | `expectedVersion`, `appId`, `clientId`, `clientSecret`, `privateKey`(PEM), `webhookSecret`(16자 이상, 선택) | 200 · 서비스 |
 | `PUT /admin/services/jira` ★ | `expectedVersion`, `site`, `email`, `token` | 200 · 서비스 |
 | `PUT /admin/services/anthropic` ★ | `expectedVersion`, `apiKey`, `model` | 200 · 서비스 |
@@ -2386,6 +2386,7 @@ DM과 새 접수 알림(13.10)이 함께 쓰는 SSE 연결이다. 신호에는 �
 | `GET /projects/{projectId}/jira-issues/assignees` | 위와 같음 | — | 200 · `{ items: [{ id, name }] }` 거르기에 쓸 담당자. Jira가 주지 않으면 빈 목록 |
 | `POST /projects/{projectId}/jira-issues/import` | 위와 같음 | `keys`(1~50개) | 200 · `{ created: [{ key, taskId }], skipped: [key], failed: [key] }` |
 | `GET /tasks/{taskId}/jira-status` | 작업을 볼 수 있는 직원 | — | 200 · `{ items: [이슈] }` 작업에 연결된 Jira 원본의 지금 상태. 읽을 수 없는 이슈는 뺀다 |
+| `POST /tasks/{taskId}/jira-description` | 관리자, 프로젝트 구성원 | `expectedVersion` | 200 · 작업 상세. 비어 있는 작업 설명을 연결된 Jira 이슈의 설명으로 채운다. Jira에도 설명이 없으면 바꾸지 않는다. 작업에 설명이 있으면 `INVALID_TRANSITION` |
 
 - **이슈**: `{ key, url, title, type, status, category, assignee, taskId }`. `category`는 `new`, `indeterminate`, `done`, `taskId`는 이 프로젝트에서 이미 연결한 작업(없으면 `null`)이다.
 - `q`가 이슈 번호(`CL-123`) 모양이면 그 이슈만 찾는다. 이때 다른 조건은 쓰지 않는다. 그 밖에는 제목에서 찾는다.
@@ -2427,3 +2428,50 @@ DM과 새 접수 알림(13.10)이 함께 쓰는 SSE 연결이다. 신호에는 �
 | 422 `VALIDATION_FAILED` `DUPLICATE` | 다른 사람이 이미 연결한 Jira·GitHub 계정 |
 
 보기 모드가 `personal`인 직원은 로그인·세션 응답의 `home`이 `/ops/my-work`다. `GET /projects`는 `mine=true`를 주면 내가 구성원인 프로젝트만 준다.
+
+## 29. 프로젝트 연동 상태 (2026-12-24)
+
+프로젝트의 **연동** 탭이 쓴다. 프로젝트를 볼 수 있는 관리자·담당자의 세션 전용이다. 토큰이나 키 값은 주지 않는다.
+
+| 요청 | 성공 |
+|---|---|
+| `GET /projects/{projectId}/connections` | 200 · `{ github: { app, account, status, allowed, linked }, jira: { site, keys, source }, me: { member, jira, github } }` |
+
+- `github.app`은 GitHub App 설정 여부, `account`·`status`는 설치한 계정과 상태(설치가 없으면 `null`), `allowed`는 조직이 허용한 저장소 수, `linked`는 이 프로젝트에 연결한 저장소 수다.
+- `jira.site`는 조직이 연결한 사이트(없으면 `null`), `keys`·`source`는 이 프로젝트의 키와 출처다. 키는 `PUT /admin/services/jira/projects/{projectId}`(26장, 관리자)로 바꾼다.
+- `me.member`는 이 프로젝트의 구성원인지, `me.jira`는 쓸 수 있는 본인 Jira 연결이 있는지, `me.github`는 본인 GitHub 계정 이름이다.
+
+## 30. 내 PC와 저장소 폴더 (2026-12-24)
+
+로컬 에이전트를 켠 PC와 거기에 등록한 저장소 폴더를 웹에서 관리한다. 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 21.4다. 본인 PC만 보이고, 관리자·담당자의 세션 전용이다.
+
+| 요청 | 본문 | 성공 |
+|---|---|---|
+| `GET /me/pcs` | — | 200 · `{ pcs: [{ id, name, online, seenAt, folders, request }] }`. 최근에 통신한 순서로 10대까지 |
+| `POST /me/pcs/{pcId}/requests` ★ | 아래 표의 한 가지 | 200 · `{ id }`. PC가 받아 처리하고, 결과는 `GET /me/pcs`의 `request`로 온다 |
+
+| `kind` | 칸 | PC가 하는 일 |
+|---|---|---|
+| `find` | — | 그 PC에 폴더 선택 창을 띄우고, 고른 폴더에서 저장소를 찾아 알린다 |
+| `add` | `items: [{ path, verify\|null }]` 1~30개 | `find`로 찾은 폴더만 등록한다. 같은 저장소가 이미 있으면 폴더를 바꾼다 |
+| `verify` | `path`, `verify\|null` | 등록한 폴더의 검증 명령을 바꾼다 |
+| `remove` | `path` | 등록을 푼다. 파일은 지우지 않는다 |
+| `cancel` | — | 진행 중인 요청을 멈춘다. 떠 있는 선택 창도 닫는다 |
+
+- `folders`: `{ path, repo, error, verify, commands }`. `error`가 있으면 폴더를 쓸 수 없다. `commands`는 PC가 그 폴더에서 찾은 검증 명령이고, `verify`에는 이 가운데 하나만 넣을 수 있다.
+- `request`: `{ id, kind, state, message, found, skipped, limited }`. `state`는 `waiting`, `running`, `done`, `failed`, `cancelled`다. `found`는 `find`가 찾은 `{ path, repo, commands }`다.
+- PC가 연결돼 있지 않으면 409 `AGENT_OFFLINE`, 본인 PC가 아니면 404 `RESOURCE_NOT_FOUND`다. 새 요청은 앞의 요청을 대신한다.
+
+### MCP `sync_local_pc`
+
+로컬 에이전트만 부른다. 권한과 형식 번호 규칙은 `sync_local_agent`와 같다. PC 한 대가 폴더 수와 상관없이 2.5초마다 한 번 부른다.
+
+| 입력 | 뜻 |
+|---|---|
+| `protocol`, `pcId` | 형식 번호, PC가 만든 ID(사용자·토큰에 묶인다) |
+| `info` | `{ name, qa, tools, folders: [{ deviceId, path, repo, error, verify, commands }] }`. 폴더 30개까지. `deviceId`와 `repo`가 있고 `error`가 없는 폴더를 실행기로 등록한다 |
+| `working` | 지금 처리 중인 요청의 ID (선택) |
+| `answer` | `{ id, state, message, found, skipped, limited }` (선택). 요청의 결과 |
+| `disconnect` | true (선택). PC와 그 실행기를 바로 오프라인으로 표시한다 |
+
+응답은 `{ request, current, ready }`다. `request`는 새로 처리할 요청(없으면 `null`), `current`가 거짓이면 처리 중인 요청이 취소됐거나 바뀐 것이다. `ready`는 받아 갈 작업이 있는 `deviceId` 목록이다.

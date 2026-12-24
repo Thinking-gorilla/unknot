@@ -18,7 +18,6 @@ export type AgentToolView = {
 export type ServicesView = {
   services: ServiceView[];
   github: { callbackUrl: string; webhookUrl: string; webhookReachable: boolean };
-  projects: JiraProjectView[];
   agents: AgentToolView[];
 };
 

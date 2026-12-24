@@ -10,6 +10,7 @@ import { analysisInput, analyzeTask } from "../services/task-analysis";
 import { postEntry, resolveSource, searchSources } from "../services/task-sources";
 import { prepareWork } from "../services/task-work";
 import { syncAgent, syncInput } from "../services/local-agents";
+import { pcSyncInput, syncPc } from "../services/local-pcs";
 import type { Tool } from "./server";
 
 const ref = { taskId: uuid };
@@ -44,9 +45,12 @@ function record<S extends z.ZodRawShape>(name: string, title: string, descriptio
   }, { external });
 }
 
+const forAgent = (actor: Actor) => isStaff(actor.role) && !actor.isServiceAccount && !!actor.token?.scopes.includes("projects:read");
+
 export const workTools: Tool[] = [
+  { ...tool("sync_local_pc", "로컬 PC 연결", "전용 에이전트가 PC와 저장소 폴더를 알립니다. 대화 중 직접 호출하지 마세요.", pcSyncInput, syncPc), allowed: forAgent },
   { ...tool("sync_local_agent", "로컬 실행기 연결", "전용 에이전트가 작업을 수신하고 상태를 기록합니다. 대화 중 직접 호출하지 마세요.", syncInput, syncAgent),
-    allowed: (actor) => isStaff(actor.role) && !actor.isServiceAccount && !!actor.token?.scopes.includes("projects:read") },
+    allowed: forAgent },
   tool("get_task", "작업 상세", "작업과 원본, 이력, 검증 결과, 인계 및 최신 버전을 조회합니다.", z.strictObject(ref),
     async (app, actor, { taskId }) => {
       const task = await getTask(app, actor, taskId);

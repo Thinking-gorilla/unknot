@@ -214,7 +214,7 @@ function ConnectModal({ projectId, links, members, onClose, run }: { projectId: 
       }}
     >
       <Stack gap={5}>
-        <p className="text-sm">관리자가 운영 설정의 GitHub 탭에서 사용을 허용한 저장소만 고를 수 있습니다. 프로젝트마다 {MAX_LINKS}개까지 연결합니다.</p>
+        <p className="text-sm">관리자가 운영 설정의 외부 서비스 탭에서 사용을 허용한 저장소만 고를 수 있습니다. 프로젝트마다 {MAX_LINKS}개까지 연결합니다.</p>
         {loadError ? <InlineNotification kind="error" lowContrast hideCloseButton title={loadError} /> : null}
         {options && available.length === 0 ? (
           <InlineNotification kind="info" lowContrast hideCloseButton title="더 연결할 수 있는 저장소가 없습니다." subtitle="관리자가 GitHub App을 연결하고 사용할 저장소를 허용해야 합니다." />

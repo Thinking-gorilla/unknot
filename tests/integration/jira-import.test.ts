@@ -4,8 +4,9 @@ import { POST as login } from "@/app/api/v1/auth/login/route";
 import { GET as assigneesRoute } from "@/app/api/v1/projects/[projectId]/jira-issues/assignees/route";
 import { POST as importRoute } from "@/app/api/v1/projects/[projectId]/jira-issues/import/route";
 import { GET as issuesRoute } from "@/app/api/v1/projects/[projectId]/jira-issues/route";
+import { POST as describeRoute } from "@/app/api/v1/tasks/[taskId]/jira-description/route";
 import { GET as statusRoute } from "@/app/api/v1/tasks/[taskId]/jira-status/route";
-import { projectMembers, projects, tasks } from "@/server/db/schema";
+import { projectMembers, projects, tasks, taskSources } from "@/server/db/schema";
 import { createHumanUser, createOrganization } from "@/server/services/accounts";
 import { client, createTestApp } from "../helpers/app";
 import { resetDb } from "../helpers/db";
@@ -81,6 +82,29 @@ it("허용한 Jira 프로젝트만 찾고, 입력이 질의를 바꾸지 못한�
   expect((await member.call(assigneesRoute, "GET", "/x", { params: { projectId: project.publicId } })).body.items).toEqual([{ id: "5b:1", name: "담당" }]);
 });
 
+it("설명을 글로 가져오고, 비어 있는 작업 설명만 뒤에 채운다", async () => {
+  const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
+  const described = (text?: string) => remote.mockImplementationOnce(async (_url, init) => {
+    expect(JSON.parse(String(init?.body)).fields).toContain("description");
+    const issue = raw("CL-9");
+    return Response.json({ issues: [{ ...issue, fields: { ...issue.fields, description: text ? { type: "doc", content: [paragraph(text), { type: "mediaSingle", content: [{ type: "media" }] },
+      { type: "bulletList", content: [{ type: "listItem", content: [paragraph("견적 저장")] }] }] } : null } }] });
+  });
+  described();
+  const { taskId } = (await bring(member, ["CL-9"])).body.created[0];
+  const read = async () => (await t.db.select().from(tasks).where(eq(tasks.publicId, taskId)))[0];
+  expect((await read()).description).toBeNull();
+  const fill = (who: typeof member, expectedVersion: number) => who.call(describeRoute, "POST", "/x", { params: { taskId }, body: { expectedVersion } });
+  expect((await fill(outsider, 1)).status).toBe(404);
+  expect((await fill(member, 7)).body.error.code).toBe("VERSION_CONFLICT");
+  described();
+  expect((await fill(member, 1)).body).toMatchObject({ version: 1, description: null });
+  described("저장하면 오류가 납니다");
+  expect((await fill(member, 1)).body).toMatchObject({ version: 2, description: "저장하면 오류가 납니다\n[첨부]\n- 견적 저장" });
+  expect((await fill(member, 2)).body.error.code).toBe("INVALID_TRANSITION");
+  await t.db.delete(taskSources).where(eq(taskSources.taskId, (await read()).id));
+  await t.db.delete(tasks).where(eq(tasks.publicId, taskId));
+});
 it("이슈마다 작업을 만들고, 다시 가져와도 늘지 않으며, 상태는 읽기만 한다", async () => {
   const first = (await bring(member, ["CL-1", "CL-2", "CL-3", "CL-404", "SECRET-1"])).body;
   expect(first.created.map((item: { key: string }) => item.key)).toEqual(["CL-1", "CL-2", "CL-3"]);
