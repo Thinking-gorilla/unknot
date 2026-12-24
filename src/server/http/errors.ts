@@ -26,6 +26,8 @@ const TABLE = {
   TASK_NOT_READY: [409, "작업 상세에서 남은 완료 조건을 확인하세요."],
   TICKET_CLOSED: [409, "종료된 요청입니다. 새 요청을 접수해 주세요."],
   JIRA_NOT_CONFIGURED: [409, "이 프로젝트의 Jira 설정을 확인하세요."],
+  JIRA_ACCOUNT_REQUIRED: [409, "내 계정에서 Jira 계정을 먼저 연결해 주세요."],
+  JIRA_ACCOUNT_REJECTED: [409, "Jira가 저장된 내 토큰을 받지 않습니다. 내 계정에서 다시 연결해 주세요."],
   ISSUE_LOOKUP_FAILED: [502, "원본 이슈를 조회할 수 없습니다."],
   POST_UNCONFIRMED: [502, "외부 등록 여부를 확인한 뒤 reconcile_task_post로 처리하세요."],
   SERVICE_IN_USE: [409, "GitHub App 설치가 연결돼 있습니다. GitHub 탭에서 연결을 끊은 뒤 다시 시도해 주세요."],

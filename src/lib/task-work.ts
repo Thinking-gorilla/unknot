@@ -50,6 +50,8 @@ export const evidenceOf = (action: WorkInput): Evidence | undefined =>
 export type WorkRecord = {
   id: string;
   author: string;
+  /** 기록한 사람. 본인의 공수만 Jira에 남길 수 있다. */
+  authorId?: string;
   createdAt: string;
   action: WorkInput;
   review?: ReviewSnapshot;

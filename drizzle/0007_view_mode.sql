@@ -1,0 +1,2 @@
+ALTER TABLE "users" ADD COLUMN "view_mode" text DEFAULT 'workspace' NOT NULL;--> statement-breakpoint
+ALTER TABLE "users" ADD CONSTRAINT "users_view_mode_ck" CHECK (view_mode IN ('workspace', 'personal'));

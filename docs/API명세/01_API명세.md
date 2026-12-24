@@ -158,6 +158,8 @@ unknot이 제공하는 API의 요청과 응답을 필드 단위로 정한 문서
 | 422 | `SERVICE_REJECTED`, `SERVICE_MODEL_UNKNOWN` | 외부 서비스가 인증 정보나 모델을 받지 않음(26장) |
 | 502 | `SERVICE_UNREACHABLE` | 외부 서비스가 응답하지 않음(26장) |
 | 409 | `JIRA_NOT_CONFIGURED` | 프로젝트의 Jira 설정이 없거나 맞지 않음 |
+| 409 | `JIRA_ACCOUNT_REQUIRED` | 본인의 Jira 계정을 연결하지 않음(28장) |
+| 409 | `JIRA_ACCOUNT_REJECTED` | 저장한 본인 토큰을 Jira가 받지 않음. 만료됐거나 폐기됨 |
 | 413 | `FILE_TOO_LARGE` | 파일 크기 한도 초과 |
 | 413 | `PAYLOAD_TOO_LARGE` | 요청 본문이 한도를 넘음. JSON 요청은 1MiB, 웹훅은 GitHub 25MiB·메일 4MiB·모니터링 1MiB. 서버는 한도까지만 읽고 끊는다 **[가정]** |
 | 422 | `VALIDATION_FAILED` | 필드값 오류. `fields`에 칸별 코드 |
@@ -2373,3 +2375,55 @@ DM과 새 접수 알림(13.10)이 함께 쓰는 SSE 연결이다. 신호에는 �
 | 422 `SERVICE_REJECTED` | 서비스가 인증 정보를 받지 않음. 저장하지 않는다 |
 | 422 `SERVICE_MODEL_UNKNOWN` | 이 키로 쓸 수 없는 모델 |
 | 502 `SERVICE_UNREACHABLE` | 서비스가 응답하지 않음. 저장하지 않는다 |
+
+## 27. Jira 이슈 가져오기 (2026-12-24)
+
+세션 전용이다. 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 23장이다. 토큰은 MCP 도구(`search_task_issues`, `collect_task_issues`)를 쓴다.
+
+| 요청 | 권한 | 입력 | 성공 |
+|---|---|---|---|
+| `GET /projects/{projectId}/jira-issues` | 관리자, 프로젝트 구성원 | `q`(200자까지), `status`(`open` 기본, `todo`, `in_progress`, `done`, `all`), `assignee`(Jira 계정 ID 또는 `none`), `cursor` | 200 · `{ items: [이슈], nextCursor }` 최근에 바뀐 순서로 50건씩 |
+| `GET /projects/{projectId}/jira-issues/assignees` | 위와 같음 | — | 200 · `{ items: [{ id, name }] }` 거르기에 쓸 담당자. Jira가 주지 않으면 빈 목록 |
+| `POST /projects/{projectId}/jira-issues/import` | 위와 같음 | `keys`(1~50개) | 200 · `{ created: [{ key, taskId }], skipped: [key], failed: [key] }` |
+| `GET /tasks/{taskId}/jira-status` | 작업을 볼 수 있는 직원 | — | 200 · `{ items: [이슈] }` 작업에 연결된 Jira 원본의 지금 상태. 읽을 수 없는 이슈는 뺀다 |
+
+- **이슈**: `{ key, url, title, type, status, category, assignee, taskId }`. `category`는 `new`, `indeterminate`, `done`, `taskId`는 이 프로젝트에서 이미 연결한 작업(없으면 `null`)이다.
+- `q`가 이슈 번호(`CL-123`) 모양이면 그 이슈만 찾는다. 이때 다른 조건은 쓰지 않는다. 그 밖에는 제목에서 찾는다.
+- `skipped`는 이미 연결된 이슈, `failed`는 없어졌거나 볼 수 없거나 허용하지 않은 Jira 프로젝트의 이슈다.
+
+| 오류 | 상황 |
+|---|---|
+| 403 `ACTION_NOT_ALLOWED` | 구성원이 아니거나, 비활성 프로젝트로 가져옴 |
+| 409 `JIRA_NOT_CONFIGURED` | Jira를 연결하지 않았거나 프로젝트의 Jira 키를 고르지 않음 |
+| 502 `ISSUE_LOOKUP_FAILED` | Jira가 응답하지 않거나 요청을 받지 않음 |
+
+본인의 Jira 계정을 연결하지 않았거나 토큰이 거절되면 28장의 `JIRA_ACCOUNT_REQUIRED`, `JIRA_ACCOUNT_REJECTED`를 준다. MCP의 이슈 조회·수집·게시 도구도 같다.
+
+## 28. 내 업무와 개인 계정 연결 (2026-12-24)
+
+직원(관리자·담당자) 세션 전용이다. 규칙은 [코드·상태 정의서](../DB설계서/03_코드·상태정의서.md) 24장이다. ★는 다시 인증이 필요하다. 토큰은 어떤 응답에도 넣지 않는다.
+
+| 요청 | 입력 | 성공 |
+|---|---|---|
+| `GET /me/accounts` | — | 200 · `{ jiraSite, jira: { email, name, connectedAt, usable }\|null, github }`. `jiraSite`는 조직이 연결한 사이트(없으면 `null`), `usable`이 거짓이면 다시 연결해야 한다 |
+| `PUT /me/accounts/jira` ★ | `email`, `token` | 200 · 위와 같음. Jira에 물어 확인한 뒤 저장 |
+| `DELETE /me/accounts/jira` | — | 200 · 위와 같음 |
+| `PUT /me/accounts/github` | `login`(비우려면 `null`) | 200 · 위와 같음 |
+| `PUT /me/view-mode` | `mode`(`workspace`, `personal`) | 200 · `{ mode, home }` 보기 모드와 그 모드의 첫 화면 |
+| `GET /me/work` | — | 200 · `{ items: [작업 + project { id, name }], truncated, openTickets }` 처리할 작업(500건까지)과 내가 담당인 열린 티켓 수 |
+| `GET /me/work/issues` | — | 200 · `{ items: [이슈], truncated, jira, github, failedRepositories }` 새로 배정된 이슈 |
+| `POST /me/work/import` | `items`(1~50개): `[{ url, projectId }]` | 200 · `{ created: [{ url, taskId }], skipped: [url], failed: [url] }` |
+| `POST /tasks/{taskId}/post` | `expectedVersion`, `url`, `entry`, `confirmation` | 200 · `confirmation`이 없으면 미리보기, 있으면 본인 이름으로 게시. MCP의 `preview_task_post`·`post_task_entry`와 같은 함수다 |
+
+- **이슈**: `{ source: jira\|github, url, key, title, status, category, projects: [{ id, name }], task }`. `projects`는 가져올 수 있는 프로젝트, `task`는 이미 연결된 다른 사람의 작업 `{ id, projectId, title, assignee }`이다.
+- `jira`·`github`: `ok`, `unset`(쓸 키·저장소가 없음), `required`(본인 계정을 연결하지 않음), `rejected`(토큰 거절), `failed`(응답 없음). 한쪽이 실패해도 다른 쪽은 준다.
+- Jira는 최근에 바뀐 200건까지 읽고, 더 있으면 `truncated`가 참이다.
+- `failed`는 더는 나에게 배정되지 않았거나, 끝났거나, 읽지 못한 이슈다.
+
+| 오류 | 상황 |
+|---|---|
+| 409 `JIRA_NOT_CONFIGURED` | 조직이 Jira를 연결하지 않음 |
+| 422 `SERVICE_REJECTED` / 502 `SERVICE_UNREACHABLE` | 연결할 때 Jira가 인증 정보를 받지 않음 / 응답하지 않음. 저장하지 않는다 |
+| 422 `VALIDATION_FAILED` `DUPLICATE` | 다른 사람이 이미 연결한 Jira·GitHub 계정 |
+
+보기 모드가 `personal`인 직원은 로그인·세션 응답의 `home`이 `/ops/my-work`다. `GET /projects`는 `mine=true`를 주면 내가 구성원인 프로젝트만 준다.

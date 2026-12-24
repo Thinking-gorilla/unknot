@@ -10,13 +10,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const actor = await requireActor();
   const [cookieStore, projectLinks] = await Promise.all([
     cookies(),
-    isStaff(actor.role) ? listActiveProjectLinks(getApp(), actor) : [],
+    isStaff(actor.role) ? listActiveProjectLinks(getApp(), actor, actor.viewMode === "personal") : [],
   ]);
-  const { userPublicId: id, name, role, organizationName } = actor;
+  const { userPublicId: id, name, role, organizationName, viewMode } = actor;
   const initialSidebarExpanded = cookieStore.get("unknot_sidebar")?.value !== "false";
   const initialProjectsExpanded = cookieStore.get("unknot_projects_expanded")?.value !== "false";
   return (
-    <Shell viewer={{ id, name, role, organizationName }} initialSidebarExpanded={initialSidebarExpanded}
+    <Shell viewer={{ id, name, role, organizationName, viewMode }} initialSidebarExpanded={initialSidebarExpanded}
       initialProjectsExpanded={initialProjectsExpanded} projectLinks={projectLinks}>
       {children}
     </Shell>

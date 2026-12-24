@@ -14,12 +14,12 @@ type Task = typeof tasks.$inferSelect;
 
 export async function workHistory(db: Db, taskId: number): Promise<WorkRecord[]> {
   const rows = await db.select({
-    id: taskWorkEvents.publicId, author: users.name, createdAt: taskWorkEvents.createdAt, detail: taskWorkEvents.detail,
+    id: taskWorkEvents.publicId, author: users.name, authorId: users.publicId, createdAt: taskWorkEvents.createdAt, detail: taskWorkEvents.detail,
   }).from(taskWorkEvents).innerJoin(users, eq(users.id, taskWorkEvents.actorId))
     .where(eq(taskWorkEvents.taskId, taskId)).orderBy(taskWorkEvents.id);
-  return rows.map(({ id, author, createdAt, detail }) => {
+  return rows.map(({ id, author, authorId, createdAt, detail }) => {
     const evidence = evidenceOf(detail.action);
-    return { id, author, createdAt: createdAt.toISOString(), ...detail, ...(evidence ? { evidence } : {}) };
+    return { id, author, authorId, createdAt: createdAt.toISOString(), ...detail, ...(evidence ? { evidence } : {}) };
   });
 }
 

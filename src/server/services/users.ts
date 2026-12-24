@@ -2,7 +2,7 @@ import { and, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm"
 import type { App } from "../app";
 import type { Actor } from "../auth/actor";
 import { checkPasswordPolicy } from "../auth/password";
-import { agentCustomerAccess, apiTokens, customers, teamMembers, teams, userSessions, users, type Role, type TokenRevokeReason } from "../db/schema";
+import { agentCustomerAccess, apiTokens, customers, jiraAccounts, teamMembers, teams, userSessions, users, type Role, type TokenRevokeReason } from "../db/schema";
 import { fail, invalid } from "../http/errors";
 import { createHumanUser, reserveHumanEmail, type Db } from "./accounts";
 import { audit } from "./audit";
@@ -217,6 +217,7 @@ export async function updateUser(
     // 비활성이 되거나 직원이 아니게 되면 저장소 담당을 지운다(코드·상태 정의서 19.2).
     if ((statusChanged && status === "inactive") || (roleChanged && role !== "admin" && role !== "agent")) {
       await clearOwners(tx, actor, requestId, [user.id]);
+      await tx.delete(jiraAccounts).where(eq(jiraAccounts.userId, user.id));
     }
     return user.id;
   });

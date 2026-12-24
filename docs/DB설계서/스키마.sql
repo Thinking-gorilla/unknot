@@ -41,6 +41,8 @@ CREATE TABLE users (
   customer_id        bigint,
   all_customers      boolean NOT NULL DEFAULT false,
   status             text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+  -- 화면 보기 모드. 메뉴와 첫 화면만 바꾸고 권한에는 쓰지 않는다
+  view_mode          text NOT NULL DEFAULT 'workspace' CONSTRAINT users_view_mode_ck CHECK (view_mode IN ('workspace', 'personal')),
   password_changed_at timestamptz NOT NULL DEFAULT now(),
   last_login_at      timestamptz,
   created_at         timestamptz NOT NULL DEFAULT now(),
@@ -2595,5 +2597,26 @@ DO $$ BEGIN
   IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'unknot_app') THEN
     GRANT SELECT, INSERT, UPDATE ON service_connections TO unknot_app;
     GRANT USAGE, SELECT ON SEQUENCE service_connections_id_seq TO unknot_app;
+  END IF;
+END $$;
+
+-- 본인의 Jira 계정(마이그레이션 0006, 코드·상태 정의서 24장)
+CREATE TABLE "jira_accounts" (
+	"user_id" bigint PRIMARY KEY NOT NULL,
+	"organization_id" bigint NOT NULL,
+	"site" text NOT NULL,
+	"email" text NOT NULL,
+	"account_id" text NOT NULL,
+	"account_name" text NOT NULL,
+	"token_sealed" text NOT NULL,
+	"connected_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "jira_accounts_account_key" UNIQUE("organization_id","account_id")
+);
+
+ALTER TABLE "jira_accounts" ADD CONSTRAINT "jira_accounts_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "jira_accounts" ADD CONSTRAINT "jira_accounts_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;
+DO $$ BEGIN
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'unknot_app') THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON jira_accounts TO unknot_app;
   END IF;
 END $$;

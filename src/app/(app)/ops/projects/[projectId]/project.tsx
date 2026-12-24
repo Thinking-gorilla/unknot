@@ -6,6 +6,7 @@ import {
 import { Modal } from "@/components/app-modal";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useViewer } from "@/components/viewer";
 import { MonthlyWorkReport } from "@/components/work-report";
 import { PROJECT_TABS, projectMilestones, projectTab, type ProjectTab, type ProjectTickets } from "@/lib/project-workspace";
 import { DevelopmentWorkspace, ProjectCalendar, ProjectWorkList, useProjectWorkspace } from "./workspace-views";
@@ -24,6 +25,7 @@ import { RepositorySection, type RepoLink } from "./repositories";
 import { ReleaseGroups } from "./release-groups";
 import { Gantt } from "./gantt";
 import { AgentPanel } from "./agent-panel";
+import { JiraImport } from "./jira-import";
 import { TaskWorkPanel } from "./task-work-panel";
 import type { TaskWork } from "@/lib/task-work";
 import { IssueBadge, issueLocked, TaskIssue, type TaskGithub } from "./task-issue";
@@ -98,7 +100,7 @@ const STATUSES = ["todo", "in_progress", "done"];
 type Note = { kind: "success" | "error" | "warning"; text: string };
 
 /** SCR-22 프로젝트 개요 · SCR-23 작업 보드. 바꾸는 버튼은 canWrite(구성원)·canManage(담당자) 일 때만 보인다. */
-export function Project({ projectId, isAdmin, initialTask }: { projectId: string; isAdmin: boolean; initialTask?: string }) {
+export function Project({ projectId, isAdmin, initialTask, openAgent = false }: { projectId: string; isAdmin: boolean; initialTask?: string; openAgent?: boolean }) {
   const [project, setProject] = useState<ProjectView | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [truncated, setTruncated] = useState(false);
@@ -110,8 +112,12 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
   const initialParent = params.get("parentTicket");
   const [parentId, setParentId] = useState(initialParent);
   const [taskEdit, setTaskEdit] = useState<Task | "new" | null>(() => initialParent ? "new" : null);
+  const [importing, setImporting] = useState(false);
   const [agentTask, setAgentTask] = useState("");
-  const [boardPerson, setBoardPerson] = useState("");
+  const viewer = useViewer();
+  // 고르기 전에는 보기 모드를 따른다. 개인 모드면 내 작업부터 보인다.
+  const [pickedPerson, setBoardPerson] = useState<string | null>(null);
+  const boardPerson = pickedPerson ?? (viewer?.viewMode === "personal" ? viewer.id : "");
   const [boardCycle, setBoardCycle] = useState("current");
   const [revision, setRevision] = useState(0);
   const view = projectTab(params.get("tab"));
@@ -123,6 +129,7 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
     if (url.searchParams.has("parentTicket") || url.searchParams.has("task")) {
       url.searchParams.delete("parentTicket");
       url.searchParams.delete("task");
+      url.searchParams.delete("open");
       window.history.replaceState(null, "", url);
     }
   };
@@ -211,7 +218,11 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
   const boardTasks = tasks.filter((task) => !boardPerson || (task.assignee?.id ?? "none") === boardPerson);
   const current = boardTasks.filter((task) => boardCycle === "all" || task.cycleId === (boardCycle === "current" ? cycle?.id : boardCycle || null));
   const backlog = boardCycle === "current" ? boardTasks.filter((task) => !task.cycleId) : [];
-  const boardPeople = [...new Map(tasks.flatMap((task) => task.assignee ? [[task.assignee.id, task.assignee.name] as const] : []))];
+  // 나는 맡은 작업이 없어도 고를 수 있다. 빠지면 내 것만 거르면서 "전체"로 보인다.
+  const boardPeople = [...new Map([
+    ...(viewer ? [[viewer.id, "나"] as const] : []),
+    ...tasks.flatMap((task) => task.assignee && task.assignee.id !== viewer?.id ? [[task.assignee.id, task.assignee.name] as const] : []),
+  ])];
   const owners = project.members.filter((m) => m.role === "owner");
   const canAddTask = project.canWrite && project.isActive;
   const repos: RepoRef[] = project.repositories.map((l) => ({ id: l.repository.id, label: l.label, fullName: l.repository.fullName }));
@@ -250,8 +261,18 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
               className={`shrink-0 border-b-2 px-3 py-2 text-sm ${view === tab ? "border-(--cds-link-primary) font-semibold" : "border-transparent hover:bg-app-surface-hover"}`}>{TAB_NAMES[tab]}</Link>
           ))}
         </nav>
-        {canAddTask ? <Button size="md" onClick={() => { setParentId(null); setTaskEdit("new"); }}>새 작업</Button> : null}
+        {canAddTask ? (
+          <div className="flex gap-2">
+            <Button size="md" kind="tertiary" onClick={() => setImporting(true)}>Jira에서 가져오기</Button>
+            <Button size="md" onClick={() => { setParentId(null); setTaskEdit("new"); }}>새 작업</Button>
+          </div>
+        ) : null}
       </div>
+      {importing ? <JiraImport projectId={project.id} isAdmin={isAdmin} onClose={() => setImporting(false)} onImported={(text, kind) => {
+        setImporting(false);
+        setNote({ kind, text });
+        void reload();
+      }} /> : null}
       {truncated && view !== "overview" ? (
         <InlineNotification className="mt-4" kind="info" lowContrast hideCloseButton title="작업이 많아 일부만 보입니다." subtitle={`${tasks.length.toLocaleString("ko-KR")}건까지 보여 주며, 끝난 작업부터 빠집니다.`} />
       ) : null}
@@ -477,7 +498,7 @@ export function Project({ projectId, isAdmin, initialTask }: { projectId: string
       ) : null}
       {dialog === "edit" ? <ProjectEdit project={project} onClose={() => setDialog(null)} run={run} busy={busy} /> : null}
       {dialog === "members" ? <MembersEdit project={project} onClose={() => setDialog(null)} run={run} busy={busy} /> : null}
-      {taskEdit ? <TaskModal openAgent={view === "development" && taskEdit !== "new" && taskEdit.id === agentTask} project={project} isAdmin={isAdmin} task={taskEdit === "new" ? null : taskEdit} tasks={tasks} parentId={parentId} tickets={ticketRows?.data?.items ?? []} onClose={closeTask}
+      {taskEdit ? <TaskModal openAgent={taskEdit !== "new" && ((view === "development" && taskEdit.id === agentTask) || (openAgent && taskEdit.id === initialTask))} project={project} isAdmin={isAdmin} task={taskEdit === "new" ? null : taskEdit} tasks={tasks} parentId={parentId} tickets={ticketRows?.data?.items ?? []} onClose={closeTask}
         onSaved={async (done) => { await reload(); if (done) setNote({ kind: "success", text: done }); }} /> : null}
     </article>
   );

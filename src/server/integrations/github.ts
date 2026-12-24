@@ -49,7 +49,7 @@ export type GitHub = {
   closingIssues(installationId: number, fullName: string, prNumber: number): Promise<number[]>;
   verifySignature(raw: Uint8Array, signature: string | null): boolean;
   /** 범위(라벨 또는 마일스톤 제목) 안의 열린 이슈. PR은 뺀다. */
-  listIssues(installationId: number, fullName: string, scope: { label?: string; milestone?: string; limit?: number }): Promise<GitHubIssue[]>;
+  listIssues(installationId: number, fullName: string, scope: { label?: string; milestone?: string; assignee?: string; limit?: number }): Promise<GitHubIssue[]>;
   /** GitHub Project(v2)에 이슈를 등록하고 항목 ID를 준다. 이미 있으면 그 항목 ID. */
   addProjectItem(installationId: number, projectId: string, fullName: string, issueNumber: number): Promise<string>;
   /** base 가 head 에 포함되는지: ahead·identical 이면 포함. */
@@ -368,6 +368,7 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
       const auth = await as(installationId);
       const params = new URLSearchParams({ state: "open", per_page: String(scope.limit ?? 100) });
       if (scope.label) params.set("labels", scope.label);
+      if (scope.assignee) params.set("assignee", scope.assignee);
       if (scope.milestone) {
         const milestones = (await request(`/repos/${fullName}/milestones?state=open&per_page=100`, { auth })) as { number: number; title: string }[];
         const found = milestones.find((m) => m.title === scope.milestone);

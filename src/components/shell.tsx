@@ -3,7 +3,7 @@
 import {
   Activity, AddAlt, Application, Chat, ChartLine, ChevronDown, ChevronRight, Close, Dashboard, Document,
   Email, Help, Logout, Notification, Settings,
-  TextAlignLeft, Ticket, Time, UserAvatar, WarningAlt,
+  TaskView, TextAlignLeft, Ticket, Time, UserAvatar, WarningAlt,
 } from "@carbon/icons-react";
 import {
   Breadcrumb, BreadcrumbItem, Header, HeaderGlobalAction, HeaderGlobalBar,
@@ -15,11 +15,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { HeaderAppearance } from "@/components/appearance-settings";
 import { NotificationBell } from "@/components/notification-bell";
+import { ViewModeSwitch } from "@/components/view-mode-switch";
 import { ViewerProvider } from "@/components/viewer";
 import { api, ROLE_NAMES } from "@/lib/api";
 import { reloadTo } from "@/lib/navigate";
+import { PERSONAL_MENU, type ViewMode } from "@/lib/view-mode";
 
-export type ShellViewer = { id: string; name: string; role: string; organizationName: string };
+export type ShellViewer = { id: string; name: string; role: string; organizationName: string; viewMode: ViewMode };
 
 const STAFF = ["admin", "agent"];
 const REQUESTERS = ["member", "customer", "customer_admin"];
@@ -44,6 +46,7 @@ const NAV: NavGroup[] = [
   },
   {
     id: "development", label: "개발·배포", items: [
+      { href: "/ops/my-work", label: "내 업무", icon: TaskView, roles: STAFF },
       { href: PROJECTS_PATH, label: "프로젝트", icon: Application, roles: STAFF },
     ],
   },
@@ -94,7 +97,7 @@ function Location({ group, item, pathname }: { group?: string; item?: NavItem; p
   );
 }
 
-function AppNavigation({ groups, current, pathname, projectLinks, projectsExpanded, onToggleProjects, onNavigate, idPrefix, collapsed = false }: {
+function AppNavigation({ groups, current, pathname, projectLinks, projectsExpanded, onToggleProjects, onNavigate, idPrefix, collapsed = false, viewMode }: {
   groups: NavGroup[];
   current?: string;
   pathname: string;
@@ -104,6 +107,7 @@ function AppNavigation({ groups, current, pathname, projectLinks, projectsExpand
   onNavigate?: () => void;
   idPrefix: string;
   collapsed?: boolean;
+  viewMode?: ViewMode;
 }) {
   const showProjects = !collapsed && projectLinks.length > 0;
   const projectListId = `${idPrefix}-active-projects`;
@@ -114,6 +118,7 @@ function AppNavigation({ groups, current, pathname, projectLinks, projectsExpand
 
   return (
     <nav aria-label="주 메뉴" className="app-sidebar-nav">
+      {viewMode && !collapsed ? <div className="px-4 pt-2 pb-3"><ViewModeSwitch mode={viewMode} /></div> : null}
       {groups.map((group) => (
         <section key={group.id} aria-labelledby={`${idPrefix}-${group.id}`} className="app-sidebar-group">
           <h2 id={`${idPrefix}-${group.id}`} className="app-sidebar-label">
@@ -188,10 +193,17 @@ export function Shell({ viewer, initialSidebarExpanded, initialProjectsExpanded,
   const router = useRouter();
   const groups = NAV.map((group) => ({ ...group, items: group.items.filter((item) => item.roles.includes(viewer.role)) }))
     .filter((group) => group.items.length > 0);
+  // 숨긴 메뉴의 화면도 링크로 열 수 있다. 현재 위치는 모든 메뉴에서 찾는다.
   const current = groups.flatMap((group) => group.items.map((item) => ({ group: group.label, item })))
     .filter(({ item }) => pathname === item.href || pathname.startsWith(`${item.href}/`))
     .sort((a, b) => b.item.href.length - a.item.href.length)[0];
   const staff = STAFF.includes(viewer.role);
+  const personal = staff && viewer.viewMode === "personal";
+  const menu = personal
+    ? [{ id: "personal", label: "내 공간", items: groups.flatMap((group) => group.items).filter((item) => PERSONAL_MENU.includes(item.href))
+        .map((item) => (item.href === PROJECTS_PATH ? { ...item, label: "내 프로젝트" } : item)) }]
+    : groups;
+  const viewMode = staff ? viewer.viewMode : undefined;
   const [sidebarExpanded, setSidebarExpanded] = useState(initialSidebarExpanded);
   const [projectsExpanded, setProjectsExpanded] = useState(initialProjectsExpanded);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -283,12 +295,12 @@ export function Shell({ viewer, initialSidebarExpanded, initialProjectsExpanded,
 
       <div className="app-workspace" data-sidebar-collapsed={!sidebarExpanded || undefined}>
         <aside id="app-desktop-menu" className="app-sidebar-desktop cds--g10">
-          <AppNavigation groups={groups} current={current?.item.href} pathname={pathname} projectLinks={projectLinks}
+          <AppNavigation groups={menu} viewMode={viewMode} current={current?.item.href} pathname={pathname} projectLinks={projectLinks}
             projectsExpanded={projectsExpanded} onToggleProjects={toggleProjects}
             idPrefix="app-side-nav" collapsed={!sidebarExpanded} />
         </aside>
         <main id="main" tabIndex={-1} className="app-content">
-          <ViewerProvider viewer={{ id: viewer.id, role: viewer.role }}>{children}</ViewerProvider>
+          <ViewerProvider viewer={{ id: viewer.id, role: viewer.role, viewMode: viewMode ?? "workspace" }}>{children}</ViewerProvider>
         </main>
       </div>
 
@@ -312,7 +324,7 @@ export function Shell({ viewer, initialSidebarExpanded, initialProjectsExpanded,
               <Close size={20} aria-hidden />
             </button>
           </div>
-          <AppNavigation groups={groups} current={current?.item.href} pathname={pathname} projectLinks={projectLinks} idPrefix="app-drawer-nav"
+          <AppNavigation groups={menu} viewMode={viewMode} current={current?.item.href} pathname={pathname} projectLinks={projectLinks} idPrefix="app-drawer-nav"
             projectsExpanded={projectsExpanded} onToggleProjects={toggleProjects}
             onNavigate={() => mobileDrawer.current?.close()} />
         </div>

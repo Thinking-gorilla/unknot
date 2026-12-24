@@ -40,7 +40,7 @@ const NO_ID = "00000000-0000-0000-0000-000000000000";
 const PAUSED = "저장소를 쓸 수 없어 동기화를 멈췄습니다(설치·허용·접근 확인).";
 const markerLine = (marker: string) => `<!-- unknot:task:${marker} -->`;
 /** unknot 이 만든 이슈(이관·작업 식별표). 가져오기에서 뺀다. */
-const madeByUnknot = (issue: GitHubIssue) => issue.byApp || /<!-- unknot:(transfer|task):/.test(issue.body ?? "");
+export const madeByUnknot = (issue: GitHubIssue) => issue.byApp || /<!-- unknot:(transfer|task):/.test(issue.body ?? "");
 
 export const issueInput = z.strictObject({ title: text(256), body: z.string().max(19_000).default(""), repositoryId: uuid.optional() });
 export const manualLinkInput = z.strictObject({ issueNumber: z.number().int().min(1), reason: text(500) });
@@ -199,8 +199,9 @@ export async function getTaskIssue(app: App, actor: Actor, taskPublicId: string)
 
 // ── 동기화 ─────────────────────────────────────────────────────
 
-async function assigneeOf(db: Db, organizationId: number, issue: GitHubIssue) {
-  const login = issue.assignees[0] ?? null;
+/** 담당자가 여럿이면 이미 정한 계정(kept)을 유지한다. */
+async function assigneeOf(db: Db, organizationId: number, issue: GitHubIssue, kept?: string | null) {
+  const login = kept && issue.assignees.includes(kept) ? kept : (issue.assignees[0] ?? null);
   if (!login) return { login: null, userId: null };
   const [row] = await db.select({ userId: githubAccounts.userId }).from(githubAccounts).where(and(eq(githubAccounts.organizationId, organizationId), eq(githubAccounts.login, login)));
   return { login, userId: row?.userId ?? null };
@@ -209,7 +210,7 @@ async function assigneeOf(db: Db, organizationId: number, issue: GitHubIssue) {
 /** GitHub 현재 값을 작업에 반영한다: 제목, 열림·닫힘, 담당자. */
 async function applyIssue(app: App, tx: Db, link: Link, issue: GitHubIssue) {
   const [task] = await tx.select().from(tasks).where(eq(tasks.id, link.taskId)).for("update");
-  const who = await assigneeOf(tx, link.organizationId, issue);
+  const who = await assigneeOf(tx, link.organizationId, issue, link.assigneeLogin);
   const events = await workHistory(tx, task.id);
   const set: Partial<Task> = { title: (issue.title || task.title).slice(0, 200) };
   const full = new Set(events.flatMap(({ id, action }) => action.kind === "handoff" && !action.repo ? [id] : []));
@@ -267,7 +268,11 @@ const inScope = (scope: Scope, issue: GitHubIssue) =>
 async function importIssue(app: App, project: Project, scope: Scope, repositoryId: number, issue: GitHubIssue) {
   if (madeByUnknot(issue) || !inScope(scope, issue)) return false;
   const creator = await importer(app.db, project);
-  if (!creator) return false;
+  return !!creator && !!(await taskFromIssue(app, project, repositoryId, issue, creator));
+}
+
+/** GitHub 이슈로 작업을 만들고 연결한다. 이미 다른 작업에 있으면 null. login 을 주면 그 계정을 담당자로 본다. */
+export async function taskFromIssue(app: App, project: Project, repositoryId: number, issue: GitHubIssue, creator: number, by?: { actor: Actor; requestId: string; login: string }) {
   return app.db.transaction(async (tx) => {
     // 같은 이슈는 작업 하나에만(코드·상태 정의서 15.6). 저장소를 쓰는 다른 프로젝트가 먼저 가져왔으면 건너뛴다.
     await tx.execute(sql`select pg_advisory_xact_lock(${repositoryId}, ${issue.number})`);
@@ -275,11 +280,11 @@ async function importIssue(app: App, project: Project, scope: Scope, repositoryI
       .select({ id: taskIssueLinks.id })
       .from(taskIssueLinks)
       .where(and(eq(taskIssueLinks.repositoryId, repositoryId), eq(taskIssueLinks.issueNumber, issue.number), ne(taskIssueLinks.status, "not_created")));
-    if (taken) return false;
+    if (taken) return null;
     const [collected] = await tx.select().from(taskSources)
       .where(and(eq(taskSources.projectId, project.id), eq(taskSources.url, issue.url.toLowerCase())));
-    if (collected) return false;
-    const who = await assigneeOf(tx, project.organizationId, issue);
+    if (collected) return null;
+    const who = await assigneeOf(tx, project.organizationId, issue, by?.login);
     const [task] = await tx
       .insert(tasks)
       .values({ projectId: project.id, title: (issue.title || `#${issue.number}`).slice(0, 200), assigneeUserId: who.userId, status: "todo", createdBy: creator })
@@ -299,7 +304,8 @@ async function importIssue(app: App, project: Project, scope: Scope, repositoryI
       assigneeLogin: who.login,
       syncedAt: app.now(),
     });
-    return true;
+    if (by) await audit(tx, by, { action: "task.created", targetType: "task", targetId: task.publicId, after: { title: task.title, source: "github" } });
+    return task.publicId;
   });
 }
 

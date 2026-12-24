@@ -4,6 +4,14 @@
 type Credentials = { JIRA_URL?: string; JIRA_EMAIL?: string; JIRA_TOKEN?: string };
 type Issue = { key: string; fields: { summary: string } };
 
+export type JiraIssue = {
+  key: string; url: string; title: string; type: string | null;
+  status: string; category: "new" | "indeterminate" | "done"; assignee: string | null; assigneeId: string | null;
+};
+type RawIssue = { key: string; fields: { summary: string; issuetype?: { name: string } | null; assignee?: { accountId?: string; displayName: string } | null;
+  status: { name: string; statusCategory: { key: string } } } };
+const DETAIL = ["summary", "status", "assignee", "issuetype"];
+
 /** Jira가 응답한 실패. status가 4xx면 요청이 반영되지 않은 것이 확실하다. */
 export class JiraError extends Error {
   constructor(readonly status: number) {
@@ -28,6 +36,11 @@ export function jiraClient({ JIRA_URL, JIRA_EMAIL, JIRA_TOKEN }: Credentials | N
     return await response.json() as T;
   }
   const source = (issue: Issue) => ({ url: site.origin + "/browse/" + issue.key, title: issue.fields.summary.slice(0, 500) });
+  const detail = ({ key, fields }: RawIssue): JiraIssue => {
+    const category = fields.status.statusCategory.key;
+    return { ...source({ key, fields }), key, type: fields.issuetype?.name ?? null, status: fields.status.name,
+      category: category === "done" || category === "indeterminate" ? category : "new", assignee: fields.assignee?.displayName ?? null, assigneeId: fields.assignee?.accountId ?? null };
+  };
   function keyOf(url: string) {
     const key = url.match(/\/browse\/([A-Z][A-Z0-9_]*-[1-9]\d*)$/)?.[1];
     if (!key || url !== site.origin + "/browse/" + key) throw Error("등록한 Jira 사이트의 이슈 주소가 필요합니다.");
@@ -38,6 +51,10 @@ export function jiraClient({ JIRA_URL, JIRA_EMAIL, JIRA_TOKEN }: Credentials | N
     /** 이 토큰의 계정 이름. 연결 확인에 쓴다. */
     async myself() {
       return (await request<{ displayName: string }>("myself")).displayName;
+    },
+    async account() {
+      const { accountId, displayName } = await request<{ accountId: string; displayName: string }>("myself");
+      return { id: accountId, name: displayName };
     },
     /** 이 계정이 볼 수 있는 프로젝트. 최대 1,000개. */
     async projects() {
@@ -61,6 +78,23 @@ export function jiraClient({ JIRA_URL, JIRA_EMAIL, JIRA_TOKEN }: Credentials | N
         cursor = page.nextPageToken;
       } while (cursor && results.length < limit);
       return results.slice(0, limit);
+    },
+    /** 상태와 담당자까지 한 장(50건) 읽는다. */
+    async page(jql: string, cursor?: string) {
+      const query = new URLSearchParams({ jql, fields: DETAIL.join(","), maxResults: "50" });
+      if (cursor) query.set("nextPageToken", cursor);
+      const result = await request<{ issues: RawIssue[]; nextPageToken?: string }>("search/jql?" + query);
+      return { items: result.issues.map(detail), nextCursor: result.nextPageToken ?? null };
+    },
+    /** 번호로 여러 건을 읽는다(100건까지). 없거나 볼 수 없는 이슈는 빠진다. */
+    async many(keys: string[]) {
+      if (!keys.length) return [];
+      return (await request<{ issues: RawIssue[] }>("issue/bulkfetch", { issueIdsOrKeys: keys, fields: DETAIL })).issues.map(detail);
+    },
+    async assignees(projectKeys: string[]) {
+      const query = new URLSearchParams({ projectKeys: projectKeys.join(","), maxResults: "1000" });
+      return (await request<{ accountId: string; displayName: string }[]>("user/assignable/multiProjectSearch?" + query))
+        .map(({ accountId, displayName }) => ({ id: accountId, name: displayName }));
     },
     async get(url: string) {
       return source(await request<Issue>("issue/" + keyOf(url) + "?fields=summary"));
