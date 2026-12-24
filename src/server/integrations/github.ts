@@ -31,7 +31,12 @@ export type GitHubReleasePull = {
   mergeCommit?: { oid: string } | null;
 };
 
+/** 개인 토큰으로 연결할 때의 값(코드·상태 정의서 22.5). login 은 토큰 주인의 계정 이름. */
+export type PersonalToken = { token: string; login: string };
+
 export type GitHub = {
+  /** 개인 토큰으로 연결했는지. 설치와 웹훅이 없다. */
+  personal?: boolean;
   taskCode?(installationId: number, fullName: string, paths: string[]): Promise<{ sha: string; files: string[] }>;
   taskReview?(installationId: number, fullName: string, number: number): Promise<import("@/lib/task-work").ReviewSnapshot>;
   installUrl(state: string): string;
@@ -107,10 +112,28 @@ export async function inspectApp(env: Env) {
   return { slug: raw.slug, clientId: raw.client_id ?? null, permissions: raw.permissions ?? {}, events: raw.events ?? [] };
 }
 
-export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | null {
-  if (!isGitHubConfigured(env)) return null;
+/** 개인 토큰의 주인, 만료 시각, 빠진 권한을 읽는다. 세부 권한 토큰의 권한은 GitHub가 알려 주지 않는다. */
+export async function inspectToken(env: Env, token: string) {
+  const response = await fetch(`${env.GITHUB_API_URL.replace(/\/+$/, "")}/user`, {
+    signal: AbortSignal.timeout(15_000),
+    headers: { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "unknot", authorization: `token ${token}` },
+  });
+  if (!response.ok) throw new GitHubError("permission", `GitHub ${response.status}`, response.status);
+  const raw = (await response.json()) as { id?: number; login?: string };
+  if (!raw.login || !Number.isSafeInteger(raw.id) || raw.id! <= 0) throw new GitHubError("unknown", "GitHub 계정을 읽지 못했습니다.");
+  const expires = Date.parse(response.headers.get("github-authentication-token-expiration") ?? "");
+  // 이 머리글은 classic 토큰에만 값이 있다.
+  const scopes = response.headers.get("x-oauth-scopes")?.split(",").map((scope) => scope.trim());
+  return {
+    userId: raw.id!, login: raw.login, expiresAt: Number.isNaN(expires) ? null : new Date(expires).toISOString(),
+    missing: token.startsWith("ghp_") && !scopes?.includes("repo") ? ["repo"] : [],
+  };
+}
+
+export function createGitHub(env: Env, doFetch: typeof fetch = fetch, personal?: PersonalToken): GitHub | null {
+  if (!personal && !isGitHubConfigured(env)) return null;
   const api = env.GITHUB_API_URL.replace(/\/+$/, "");
-  const key = env.GITHUB_APP_PRIVATE_KEY!.replace(/\\n/g, "\n");
+  const key = (env.GITHUB_APP_PRIVATE_KEY ?? "").replace(/\\n/g, "\n");
   const tokens = new Map<number, { token: string; expiresAt: number }>();
 
   const appJwt = () => signAppJwt(env.GITHUB_APP_ID!, key);
@@ -154,7 +177,7 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
     tokens.set(installationId, { token: result.token, expiresAt: Date.parse(result.expires_at) });
     return result.token;
   }
-  const as = async (installationId: number) => `token ${await installationToken(installationId)}`;
+  const as = async (installationId: number) => `token ${personal?.token ?? (await installationToken(installationId))}`;
   const releasePullFields = "number title state baseRefName headRefName headRefOid isCrossRepository mergeCommit { oid }";
 
   async function releaseQuery<T>(installationId: number, fullName: string, query: string, variables: Record<string, unknown>, allowMissingPulls = false) {
@@ -183,6 +206,7 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
     assignees?: { login: string }[] | null;
     node_id?: string;
     performed_via_github_app?: { slug: string } | null;
+    user?: { login: string } | null;
     pull_request?: unknown;
   };
   const issueOf = (raw: RawIssue): GitHubIssue => ({
@@ -191,7 +215,10 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
     state: raw.state,
     stateReason: raw.state_reason,
     body: raw.body,
-    byApp: raw.performed_via_github_app?.slug === env.GITHUB_APP_SLUG,
+    // 개인 토큰이면 주인이 직접 쓴 이슈와 작성자가 같다. 식별표까지 있어야 unknot이 만든 것이다.
+    byApp: personal
+      ? raw.user?.login.toLowerCase() === personal.login.toLowerCase() && /<!-- unknot:(transfer|task):/.test(raw.body ?? "")
+      : raw.performed_via_github_app?.slug === env.GITHUB_APP_SLUG,
     title: raw.title ?? "",
     labels: (raw.labels ?? []).map((l) => (typeof l === "string" ? l : (l.name ?? ""))).filter(Boolean),
     milestone: raw.milestone?.title ?? null,
@@ -208,7 +235,24 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
     mergeCommitSha: raw.merged_at && raw.merge_commit_sha ? raw.merge_commit_sha : null,
   });
 
+  /** 개인 토큰은 Checks API를 쓸 수 없다. Actions 실행과 커밋 상태로 판단한다(코드·상태 정의서 22.5). */
+  async function commitChecksOk(installationId: number, fullName: string, sha: string) {
+    const auth = await as(installationId);
+    type Run = { workflow_id: number; event: string; status: string; conclusion: string | null };
+    const [{ workflow_runs: runs, total_count: total }, status] = (await Promise.all([
+      request(`/repos/${fullName}/actions/runs?head_sha=${sha}&per_page=100`, { auth }),
+      request(`/repos/${fullName}/commits/${sha}/status`, { auth }),
+    ])) as [{ workflow_runs: Run[]; total_count: number }, { state: string; total_count: number }];
+    // 최근 것부터 온다. 같은 워크플로를 다시 돌렸으면 마지막 결과만 본다.
+    const latest = new Map<string, Run>();
+    for (const run of runs) if (!latest.has(`${run.workflow_id}:${run.event}`)) latest.set(`${run.workflow_id}:${run.event}`, run);
+    return total <= runs.length
+      && [...latest.values()].every((run) => run.status === "completed" && ["success", "neutral", "skipped"].includes(run.conclusion ?? ""))
+      && (!status.total_count || status.state === "success");
+  }
+
   return {
+    personal: !!personal,
     installUrl: (state) => `https://github.com/apps/${env.GITHUB_APP_SLUG}/installations/new?state=${encodeURIComponent(state)}`,
     async existingBranches(installationId, fullName, names) {
       const args = names.map((_, i) => `$ref${i}:String!`).join(",");
@@ -244,6 +288,7 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
       return Object.values(repo).filter((pull) => pull !== null);
     },
     async verifyInstallation(code, installationId) {
+      if (personal) return null;
       const exchanged = await doFetch("https://github.com/login/oauth/access_token", {
         method: "POST",
         headers: { accept: "application/json", "content-type": "application/json" },
@@ -258,11 +303,11 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
     async listRepositories(installationId) {
       const repos: GitHubRepo[] = [];
       for (let page = 1; page <= 20; page++) {
-        const result = (await request(`/installation/repositories?per_page=100&page=${page}`, { auth: await as(installationId) })) as {
-          repositories: { id: number; full_name: string; private: boolean }[];
-        };
-        repos.push(...result.repositories.map((r) => ({ repoId: r.id, fullName: r.full_name, isPrivate: r.private })));
-        if (result.repositories.length < 100) break;
+        type Page = { id: number; full_name: string; private: boolean }[];
+        const result = (await request(`${personal ? "/user/repos" : "/installation/repositories"}?per_page=100&page=${page}`, { auth: await as(installationId) })) as Page | { repositories: Page };
+        const list = Array.isArray(result) ? result : result.repositories;
+        repos.push(...list.map((r) => ({ repoId: r.id, fullName: r.full_name, isPrivate: r.private })));
+        if (list.length < 100) break;
       }
       return repos;
     },
@@ -307,7 +352,7 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
         merged: boolean; closed: boolean; reviewDecision: string | null;
         latestOpinionatedReviews: { nodes: Review[]; pageInfo: { hasNextPage: boolean } };
         reviews: { nodes: (Review & { comments: { nodes: { path: string; line: number | null; body: string }[] } })[] };
-        commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
+        commits?: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
       };
       const query = `query($owner:String!, $name:String!, $number:Int!) {
         repository(owner:$owner, name:$name) {
@@ -318,7 +363,7 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
               pageInfo { hasNextPage }
             }
             reviews(last:30) { nodes { author { login } state body comments(first:10) { nodes { path line body } } } }
-            commits(last:1) { nodes { commit { statusCheckRollup { state } } } }
+            ${personal ? "" : "commits(last:1) { nodes { commit { statusCheckRollup { state } } } }"}
           }
         }
       }`;
@@ -328,10 +373,10 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
       const approved = latest.nodes.some((r) => r.state === "APPROVED" && r.commit?.oid === pull.headRefOid)
         && !latest.nodes.some((r) => r.state === "CHANGES_REQUESTED") && !latest.pageInfo.hasNextPage
         && (!pull.reviewDecision || pull.reviewDecision === "APPROVED");
-      const checks = pull.commits.nodes[0]?.commit.statusCheckRollup;
+      const checks = pull.commits?.nodes[0]?.commit.statusCheckRollup;
       return {
         sha: pull.headRefOid, base: pull.baseRefOid, merged: pull.merged, closed: pull.closed, approved,
-        checksOk: !checks || checks.state === "SUCCESS",
+        checksOk: personal ? await commitChecksOk(installationId, fullName, pull.headRefOid) : !checks || checks.state === "SUCCESS",
         branch: pull.headRefName, fork: pull.isCrossRepository,
         reviews: pull.reviews.nodes.map((r) => ({
           author: r.author?.login ?? "—", state: r.state,
@@ -363,7 +408,7 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
       };
       return (result.data?.repository?.pullRequest?.closingIssuesReferences.nodes ?? []).filter((n) => n.repository.nameWithOwner.toLowerCase() === fullName.toLowerCase()).map((n) => n.number);
     },
-    verifySignature: (raw, signature) => verifyWebhookSignature(env.GITHUB_WEBHOOK_SECRET!, raw, signature),
+    verifySignature: (raw, signature) => !personal && verifyWebhookSignature(env.GITHUB_WEBHOOK_SECRET!, raw, signature),
     async listIssues(installationId, fullName, scope) {
       const auth = await as(installationId);
       const params = new URLSearchParams({ state: "open", per_page: String(scope.limit ?? 100) });

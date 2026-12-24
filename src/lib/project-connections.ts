@@ -9,7 +9,7 @@ export type Blocked = { text: string; by: "settings" | "keys" | "owner" | "me" }
 
 /** GitHub 를 쓰는 데 처음 막힌 단계. 앞 단계가 풀려야 뒤 단계를 할 수 있어 하나만 알린다. */
 export function githubBlocked({ github, me }: ProjectConnections): Blocked | null {
-  if (!github.app) return { text: "조직의 GitHub App이 아직 설정되지 않았습니다.", by: "settings" };
+  if (!github.app) return { text: "조직의 GitHub 연결이 아직 설정되지 않았습니다.", by: "settings" };
   if (!github.account) return { text: "저장소가 있는 GitHub 조직에 App이 설치되지 않았습니다.", by: "settings" };
   if (github.status !== "active") return { text: "GitHub에서 App 설치가 중지됐습니다.", by: "settings" };
   if (!github.allowed) return { text: "사용을 허용한 저장소가 없습니다.", by: "settings" };

@@ -45,7 +45,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build --build-arg BUILD_ID=${{ github.sha }} -t unknot:ci .
       # 이미지의 운영체제 패키지와 라이브러리에서 고칠 수 있는 높은 등급 취약점이 있으면 실패한다.
-      - uses: aquasecurity/trivy-action@0.28.0
+      # 태그는 나중에 다른 코드로 바뀔 수 있어 커밋으로 고정한다.
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: unknot:ci
           severity: HIGH,CRITICAL

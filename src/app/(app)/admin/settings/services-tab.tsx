@@ -1,11 +1,11 @@
 "use client";
 
-import { Button, InlineNotification, Link, PasswordInput, SkeletonText, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextArea, TextInput } from "@carbon/react";
+import { Button, InlineNotification, Link, PasswordInput, RadioButton, RadioButtonGroup, SkeletonText, Stack, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextArea, TextInput } from "@carbon/react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Modal } from "@/components/app-modal";
 import { LoadError } from "@/components/list-state";
 import { api, ApiFailure, dateTime, failureText, fieldText } from "@/lib/api";
-import { githubRegistrationUrl, type AgentToolView, type CheckError, type ServiceName, type ServicesView, type ServiceView } from "@/lib/services";
+import { githubRegistrationUrl, githubTokenUrl, type AgentToolView, type CheckError, type ServiceName, type ServicesView, type ServiceView } from "@/lib/services";
 import { GitHubTab, type GitHubReturn } from "./github-tab";
 import { Empty, useAction, type Guard } from "./settings-kit";
 
@@ -30,6 +30,7 @@ const TOOLS: Record<AgentToolView["tools"][number]["provider"], { name: string; 
   lmstudio: { name: "LM Studio" },
 };
 const ERROR_TEXT: Record<string, Record<string, string>> = {
+  token: { INVALID_FORMAT: "github_pat_ 또는 ghp_로 시작하는 토큰 전체를 붙여 넣어 주세요." },
   site: { INVALID_FORMAT: "https://회사이름.atlassian.net 형식으로 입력해 주세요." },
   privateKey: { INVALID_FORMAT: "내려받은 .pem 파일의 내용 전체를 붙여 넣어 주세요." },
   webhookSecret: { TOO_SHORT: "16자 이상이어야 합니다." },
@@ -41,7 +42,7 @@ function Status({ item }: { item: ServiceView }) {
 }
 function detail({ service, config, source }: ServiceView) {
   if (!source) return "—";
-  if (service === "github") return config.slug ?? "—";
+  if (service === "github") return config.mode === "token" ? `${config.login} · 개인 토큰` : (config.slug ?? "—");
   if (service === "jira") return [config.site?.replace("https://", ""), config.account ?? config.email].filter(Boolean).join(" · ");
   return config.model ?? "—";
 }
@@ -62,7 +63,11 @@ export function ServicesTab({ guarded, returned }: { guarded: Guard; returned?: 
   if (!view) return loadError ? <LoadError text={loadError} onRetry={() => void load()} /> : <SkeletonText paragraph lineCount={4} />;
   const put = (next: ServiceView) => setView((now) => now && { ...now, services: now.services.map((item) => (item.service === next.service ? next : item)) });
   const find = (service: ServiceName) => view.services.find((item) => item.service === service)!;
-  const missing = find("github").config.missing ?? [];
+  const github = find("github").config;
+  const missing = github.missing ?? [];
+  const lastCheck = find("github").checkedAt;
+  // 마지막 확인을 기준으로 14일 안에 끝나면 알린다.
+  const expiring = github.expiresAt && lastCheck && Date.parse(github.expiresAt) - Date.parse(lastCheck) < 14 * 86_400_000;
 
   return (
     <>
@@ -95,7 +100,10 @@ export function ServicesTab({ guarded, returned }: { guarded: Guard; returned?: 
                   {item.source === "env" ? <span className="block text-xs text-(--cds-text-helper)">환경 파일 값</span> : null}
                   {item.checkError ? <span className="block max-w-xs text-xs text-(--cds-text-error)">{CHECK_TEXT[item.checkError]}</span> : null}
                 </TableCell>
-                <TableCell className="break-all">{detail(item)}</TableCell>
+                <TableCell className="break-all">
+                  {detail(item)}
+                  {item.config.expiresAt ? <span className="block text-xs text-(--cds-text-helper)">만료 {dateTime(item.config.expiresAt)}</span> : null}
+                </TableCell>
                 <TableCell>{item.checkedAt ? dateTime(item.checkedAt) : "—"}</TableCell>
                 <TableCell>
                   <div className="flex flex-wrap justify-end gap-1">
@@ -123,13 +131,19 @@ export function ServicesTab({ guarded, returned }: { guarded: Guard; returned?: 
           })}
         </TableBody>
       </Table>
-      {missing.length ? (
+      {expiring ? (
+        <InlineNotification className="mt-4" kind="warning" lowContrast hideCloseButton title="GitHub 토큰이 곧 만료됩니다."
+          subtitle={`${dateTime(github.expiresAt!)}에 만료됩니다. 새 토큰을 만들어 변경에서 넣어 주세요. 프로젝트의 저장소 연결은 그대로 유지됩니다.`} />
+      ) : null}
+      {missing.length && github.mode === "token" ? (
+        <InlineNotification className="mt-4" kind="warning" lowContrast hideCloseButton title="GitHub 토큰에 repo 권한이 없습니다." subtitle="비공개 저장소를 읽거나 이슈를 만들 수 없습니다. 권한을 넣은 토큰으로 변경해 주세요." />
+      ) : missing.length ? (
         <InlineNotification className="mt-4" kind="warning" lowContrast hideCloseButton title="GitHub App에 빠진 권한이나 이벤트가 있습니다."
           subtitle={`${missing.join(", ")} — GitHub의 App 설정에서 추가하고 설치 화면에서 승인한 뒤 연결 확인을 눌러 주세요.`} />
       ) : null}
       <p className="mt-4 text-sm text-(--cds-text-secondary)">프로젝트에서 쓸 저장소와 Jira 키는 각 프로젝트의 <strong>연동</strong> 탭에서 고릅니다.</p>
 
-      <h2 className="mb-2 mt-8 text-lg font-semibold">GitHub 설치와 저장소</h2>
+      <h2 className="mb-2 mt-8 text-lg font-semibold">{github.mode === "token" ? "GitHub 저장소" : "GitHub 설치와 저장소"}</h2>
       <GitHubTab guarded={guarded} returned={returned} revision={find("github").version} />
 
       <h2 className="mb-2 mt-8 text-lg font-semibold">내 PC의 AI 도구</h2>
@@ -208,7 +222,11 @@ const External = ({ href, children }: { href: string; children: ReactNode }) => 
 
 function ConnectModal({ item, info, guarded, onClose, onSaved }: { item: ServiceView; info: ServicesView["github"]; guarded: Guard; onClose: () => void; onSaved: (next: ServiceView) => void }) {
   const { service, config } = item;
-  const saved = item.source === "settings";
+  // 저장한 연결이 App이면 App, 아니면 준비가 간단한 개인 토큰부터 보여 준다.
+  const [method, setMethod] = useState<"token" | "app">(service === "github" && item.source && config.mode !== "token" ? "app" : "token");
+  const byToken = service === "github" && method === "token";
+  // 연결 방법을 바꾸면 이어 쓸 값이 없다.
+  const saved = item.source === "settings" && (service !== "github" || (config.mode === "token") === byToken);
   const [values, setValues] = useState<Record<string, string>>(
     service === "github" ? { appId: config.appId ?? "", clientId: config.clientId ?? "" }
       : service === "jira" ? { site: config.site ?? "", email: config.email ?? "" }
@@ -227,9 +245,10 @@ function ConnectModal({ item, info, guarded, onClose, onSaved }: { item: Service
     if (busy) return;
     setBusy(true);
     setErrors({});
-    const body = { expectedVersion: item.version, ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value)) };
+    const used = Object.entries(values).filter(([key]) => service !== "github" || (key === "token") === byToken);
+    const body = { expectedVersion: item.version, ...Object.fromEntries(used.map(([key, value]) => [key, value.trim()]).filter(([, value]) => value)) };
     try {
-      onSaved(await guarded(() => api<ServiceView>("PUT", `/admin/services/${service}`, { body })));
+      onSaved(await guarded(() => api<ServiceView>("PUT", `/admin/services/${service}${byToken ? "/token" : ""}`, { body })));
     } catch (failure) {
       setBusy(false);
       if (failure instanceof ApiFailure && failure.code === "REAUTH_CANCELLED") return;
@@ -239,11 +258,34 @@ function ConnectModal({ item, info, guarded, onClose, onSaved }: { item: Service
   }
 
   return (
-    <Modal open size="md" modalHeading={`${SERVICES[service].name} ${saved ? "연결 변경" : "연결"}`} primaryButtonText={busy ? "확인하는 중…" : "확인하고 저장"} secondaryButtonText="취소" primaryButtonDisabled={busy} onRequestClose={onClose} onRequestSubmit={() => void save()}>
+    <Modal open size="md" modalHeading={`${SERVICES[service].name} ${item.source === "settings" ? "연결 변경" : "연결"}`} primaryButtonText={busy ? "확인하는 중…" : "확인하고 저장"} secondaryButtonText="취소" primaryButtonDisabled={busy} onRequestClose={onClose} onRequestSubmit={() => void save()}>
       <Stack gap={6}>
         {errors.general ? <InlineNotification kind="error" lowContrast hideCloseButton title={errors.general} /> : null}
         {service === "github" ? (
+          <RadioButtonGroup legendText="연결 방법" name="github-method" valueSelected={method} disabled={busy} onChange={(value) => { setMethod(value === "app" ? "app" : "token"); setErrors({}); }}>
+            <RadioButton id="github-method-token" value="token" labelText="개인 토큰" />
+            <RadioButton id="github-method-app" value="app" labelText="GitHub App" />
+          </RadioButtonGroup>
+        ) : null}
+        {byToken ? (
           <>
+            <TextInput id="service-token-owner" labelText="저장소가 있는 GitHub 조직 이름 (선택)" helperText="비우면 GitHub 화면의 Resource owner에서 고릅니다." value={owner} onChange={(event) => setOwner(event.target.value.trim())} />
+            <ol className="list-decimal space-y-2 pl-5 text-sm">
+              <li><External href={githubTokenUrl(owner)}>GitHub 토큰 만들기 화면 열기</External> — 필요한 권한이 채워져 있습니다.</li>
+              <li><strong>Resource owner</strong>가 저장소가 있는 조직인지 확인하고, <strong>Only select repositories</strong>에서 쓸 저장소를 고릅니다.</li>
+              <li><strong>Generate token</strong>을 누르고 토큰을 복사해 아래에 넣습니다.</li>
+              <li>저장한 뒤 이 화면의 GitHub 저장소에서 사용할 저장소를 허용합니다.</li>
+            </ol>
+            <PasswordInput {...field("token")} labelText="개인 토큰" helperText="보안을 위해 변경할 때마다 새로 넣습니다." autoComplete="new-password" />
+            <ul className="list-disc space-y-1 pl-5 text-xs text-(--cds-text-secondary)">
+              <li>unknot이 만드는 이슈와 댓글은 토큰을 만든 사람의 이름으로 남습니다.</li>
+              <li>조직이 토큰 승인을 요구하면 승인 전에는 비공개 저장소가 보이지 않습니다. 승인 뒤 <strong>저장소 다시 읽기</strong>를 누르세요.</li>
+              <li>이슈·PR·배포의 변경이 자동으로 들어오지 않습니다. 자동 반영이 필요하면 GitHub App을 쓰세요.</li>
+            </ul>
+          </>
+        ) : service === "github" ? (
+          <>
+            {config.mode === "token" ? <InlineNotification kind="info" lowContrast hideCloseButton title="저장하면 토큰 연결이 끊깁니다." subtitle="App을 설치할 때까지 저장소를 쓸 수 없습니다. 설치하면 프로젝트의 저장소 연결이 이어집니다." /> : null}
             <TextInput id="service-owner" labelText="GitHub 조직 이름 (선택)" helperText="저장소가 있는 조직. 비우면 개인 계정에 App을 만듭니다." value={owner} onChange={(event) => setOwner(event.target.value.trim())} />
             <ol className="list-decimal space-y-2 pl-5 text-sm">
               <li><External href={githubRegistrationUrl(info, owner)}>GitHub App 등록 화면 열기</External> — 권한과 주소가 채워져 있습니다. 이름만 겹치지 않게 바꾸고 만드세요.</li>

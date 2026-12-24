@@ -86,9 +86,9 @@ export async function operationsOverview(app: App, actor: Actor) {
       repository: row.repo.fullName,
       reason:
         row.installation.status !== "active"
-          ? "GitHub 설치가 중지되거나 삭제됐습니다."
+          ? "GitHub 연결이 중지되거나 끊겼습니다."
           : !row.repo.accessible
-            ? "앱이 저장소에 접근할 수 없습니다."
+            ? "GitHub 연결로 저장소에 접근할 수 없습니다."
             : "운영 설정에서 허용하지 않은 저장소입니다.",
     })),
   ].slice(0, ITEMS);
