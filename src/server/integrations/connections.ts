@@ -27,6 +27,10 @@ export function openSecrets(app: App, row: Pick<ServiceRow, "secretSealed">): Se
   return text === null ? null : (JSON.parse(text) as Secrets);
 }
 
+/** 개인 토큰으로 저장한 GitHub 연결이면 그 값. App 연결이면 undefined. */
+export const personalToken = (config: Record<string, unknown>, secrets: Secrets) =>
+  config.mode === "token" ? { token: secrets.token, login: String(config.login ?? "") } : undefined;
+
 /** 연결 값을 환경 값의 모양으로 바꾼다. 어댑터는 출처를 모른다. */
 export function serviceEnv(app: App, service: ServiceName, config: Record<string, unknown>, secrets: Secrets): Env {
   const text = (key: string) => String(config[key] ?? "");
@@ -48,7 +52,7 @@ function build(app: App, row: ServiceRow) {
     return row.service === "jira" ? {} : null;
   }
   const env = serviceEnv(app, row.service, row.config, secrets);
-  if (row.service === "github") return createGitHub(env);
+  if (row.service === "github") return createGitHub(env, fetch, personalToken(row.config, secrets));
   if (row.service === "anthropic") return createTriageModel(env);
   return { JIRA_URL: env.JIRA_URL, JIRA_EMAIL: env.JIRA_EMAIL, JIRA_TOKEN: env.JIRA_TOKEN };
 }

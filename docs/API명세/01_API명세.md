@@ -1169,7 +1169,7 @@ M3(F-07, F-08)의 API다. 계약의 원본은 [API·연동 명세서](../API-INT
 
 ### 14.1 GitHub 설정 값
 
-운영 설정의 **외부 서비스** 탭에서 넣거나(26장), 아래 환경 값으로 넣는다. 둘 다 있으면 운영 설정 값을 쓴다.
+운영 설정의 **외부 서비스** 탭에서 개인 토큰이나 GitHub App으로 연결하거나(26장), 아래 환경 값으로 App을 넣는다. 둘 다 있으면 운영 설정 값을 쓴다. 개인 토큰은 환경 값으로 받지 않는다.
 
 서버 환경 값 `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY`(PEM, 줄바꿈은 `\n`), `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_WEBHOOK_SECRET`. 하나라도 없으면 GitHub 기능은 "설정 없음"으로 보이고 설치 시작·이관은 `GITHUB_NOT_CONFIGURED`(409)다. GitHub App 설정: 설치 중 사용자 인증(OAuth) 요청 켜기, Callback URL `{APP_URL}/api/v1/integrations/github/setup`(OAuth 요청을 켜면 GitHub가 Setup URL을 쓰지 않고 여기로 돌려보낸다), Webhook URL `{APP_URL}/api/v1/webhooks/github`, 저장소 권한 Issues 읽기·쓰기와 Pull requests·Contents·Checks·Commit statuses·Deployments·Metadata 읽기, GitHub Projects에 등록하려면 조직 권한 Projects 읽기·쓰기. 이벤트 Issues, Pull request, Check run, Deployment status, Deployment review, Release(설치 변경 이벤트는 GitHub가 늘 보낸다).
 
@@ -1179,10 +1179,12 @@ M3(F-07, F-08)의 API다. 계약의 원본은 [API·연동 명세서](../API-INT
 |---|---|---|
 | `POST /admin/github/installations/start` | — | 200 · `{ url }` GitHub 설치 주소(`state` 포함). state는 이 관리자 세션과 조직에 묶이고 10분 유효 |
 | `GET /integrations/github/setup?installation_id&setup_action&state&code` | GitHub가 붙인 값 | 302 → `/admin/settings?tab=services&github=connected`. state 확인 → `code`로 GitHub 사용자 인증 → 그 사용자가 접근할 수 있는 설치 목록에 `installation_id`가 있는지 확인 → 설치 계정·저장소 목록을 저장. 실패하면 기존 설정을 그대로 두고 `github=failed&reason=state\|auth\|installation\|config` |
-| `GET /admin/github/installation` | — | 200 · `{ configured, installation: { id, accountLogin, accountType, status } \| null, repositories: [{ id, fullName, isPrivate, accessible, allowed }], settingsVersion }` |
+| `GET /admin/github/installation` | — | 200 · `{ configured, mode, installation: { id, accountLogin, accountType, status } \| null, repositories: [{ id, fullName, isPrivate, accessible, allowed }], settingsVersion }` |
 | `PUT /admin/github/installation/repositories` | `settingsVersion`, `repositoryIds` 전체 목록(빈 목록 가능) | 200 · 위와 같다. 버전이 다르면 409, 접근할 수 없는 ID가 있으면 422(일부만 저장하지 않는다). 다시 인증 필요 |
 | `POST /admin/github/installation/sync` | — | 200 · GitHub에서 저장소 목록을 다시 읽는다 |
 | `POST /admin/github/installation/disconnect` | — | 200 · 설치를 `removed`로 바꾼다(GitHub의 설치는 지우지 않는다). 다시 인증 필요 |
+
+`mode`는 `app`, `token`(개인 토큰), `null`(연결 안 됨)이다. 개인 토큰이면 설치 단계가 없다. `installations/start`는 `GITHUB_NOT_CONFIGURED`, 설치 복귀는 `reason=config`이고, 허용·다시 읽기는 App과 같다.
 
 ### 14.3 프로젝트 저장소
 
@@ -1223,7 +1225,7 @@ AI 초안의 본문에는 담당자가 확인한 요약, 원본 티켓 참조, �
 
 | 코드 | HTTP | 뜻 |
 |---|---|---|
-| `GITHUB_NOT_CONFIGURED` | 409 | 서버에 GitHub App 설정이 없다 |
+| `GITHUB_NOT_CONFIGURED` | 409 | GitHub 연결 설정이 없다. 개인 토큰 연결에서 App 설치를 시작했다 |
 | `REPOSITORY_NOT_USABLE` | 409 | 프로젝트 저장소가 없거나 허용·접근이 풀렸거나 설치가 활성이 아니다 |
 | `PREVIEW_STALE` | 409 | 미리보기 뒤 대상이나 전송 근거가 바뀌었다 |
 | `TRANSFER_PENDING` | 409 | 이관이 끝나지 않아 해결할 수 없다 |
@@ -2355,6 +2357,7 @@ DM과 새 접수 알림(13.10)이 함께 쓰는 SSE 연결이다. 신호에는 �
 |---|---|---|
 | `GET /admin/services` | — | 200 · `{ services: [서비스], github: { callbackUrl, webhookUrl, webhookReachable }, agents: [실행기] }` |
 | `PUT /admin/services/github` ★ | `expectedVersion`, `appId`, `clientId`, `clientSecret`, `privateKey`(PEM), `webhookSecret`(16자 이상, 선택) | 200 · 서비스 |
+| `PUT /admin/services/github/token` ★ | `expectedVersion`, `token`(`github_pat_` 또는 `ghp_`로 시작) | 200 · 서비스. 토큰의 주인을 확인하고 저장소 목록까지 읽은 뒤 저장한다. App 설치가 연결돼 있어도 바꿀 수 있다 |
 | `PUT /admin/services/jira` ★ | `expectedVersion`, `site`, `email`, `token` | 200 · 서비스 |
 | `PUT /admin/services/anthropic` ★ | `expectedVersion`, `apiKey`, `model` | 200 · 서비스 |
 | `POST /admin/services/{service}/check` | — | 200 · 서비스. 지금 쓰는 값(환경 값 포함)으로 확인하고, 실패도 200에 `checkError`로 준다 |
@@ -2365,6 +2368,7 @@ DM과 새 접수 알림(13.10)이 함께 쓰는 SSE 연결이다. 신호에는 �
 - **서비스**: `{ service, source, config, version, checkedAt, checkError }`. `source`는 `settings`(운영 설정), `env`(환경 파일), `null`(연결 안 됨)이다. 저장한 적이 없으면 `version`은 0이다.
 - **실행기**: 로그인한 관리자 본인의 로컬 에이전트 `{ id, name, repo, online, seenAt, tools: [{ provider, models, login }] }`. 최근 통신 순으로 10대까지다.
 - 비밀값 칸(`clientSecret`, `privateKey`, `webhookSecret`, `token`, `apiKey`)을 비우면 저장된 값을 유지한다. 처음 저장하거나 App ID·사이트·이메일을 바꿀 때 비우면 `VALIDATION_FAILED`다. `webhookSecret`은 처음에도 비울 수 있고, 그러면 서버가 임의의 값을 만들어 웹훅을 모두 거절한다.
+- 개인 토큰 연결의 `config`는 `{ mode: "token", login, userId, expiresAt, missing }`이다. 토큰은 저장된 값을 이어 쓰지 않고 바꿀 때마다 넣는다.
 - GitHub의 앱 이름(`slug`)과 권한은 GitHub에서 읽는다. Client secret은 이 단계에서 확인할 수 없고, 설치를 연결할 때(14.2) 확인된다.
 
 | 오류 | 상황 |
@@ -2437,7 +2441,7 @@ DM과 새 접수 알림(13.10)이 함께 쓰는 SSE 연결이다. 신호에는 �
 |---|---|
 | `GET /projects/{projectId}/connections` | 200 · `{ github: { app, account, status, allowed, linked }, jira: { site, keys, source }, me: { member, jira, github } }` |
 
-- `github.app`은 GitHub App 설정 여부, `account`·`status`는 설치한 계정과 상태(설치가 없으면 `null`), `allowed`는 조직이 허용한 저장소 수, `linked`는 이 프로젝트에 연결한 저장소 수다.
+- `github.app`은 GitHub 연결 설정 여부(App 또는 개인 토큰), `account`·`status`는 설치한 계정(토큰이면 주인)과 상태(설치가 없으면 `null`), `allowed`는 조직이 허용한 저장소 수, `linked`는 이 프로젝트에 연결한 저장소 수다.
 - `jira.site`는 조직이 연결한 사이트(없으면 `null`), `keys`·`source`는 이 프로젝트의 키와 출처다. 키는 `PUT /admin/services/jira/projects/{projectId}`(26장, 관리자)로 바꾼다.
 - `me.member`는 이 프로젝트의 구성원인지, `me.jira`는 쓸 수 있는 본인 Jira 연결이 있는지, `me.github`는 본인 GitHub 계정 이름이다.
 

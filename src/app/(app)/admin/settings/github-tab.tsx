@@ -13,6 +13,7 @@ import { Empty, Toolbar, useAction, type Guard } from "./settings-kit";
 type GitHubRepo = { id: string; fullName: string; isPrivate: boolean; accessible: boolean; allowed: boolean };
 type GitHubView = {
   configured: boolean;
+  mode: "app" | "token" | null;
   installation: { id: string; accountLogin: string; accountType: string; status: string } | null;
   repositories: GitHubRepo[];
   settingsVersion: number;
@@ -63,6 +64,7 @@ export function GitHubTab({ guarded, returned, revision }: { guarded: Guard; ret
 
   if (!view) return loadError ? <LoadError text={loadError} onRetry={() => void load()} /> : <SkeletonText paragraph lineCount={4} />;
   const installation = view.installation;
+  const byToken = view.mode === "token";
   const allowed = picked ?? new Set(view.repositories.filter((r) => r.allowed).map((r) => r.id));
   const changed = picked !== null && (view.repositories.some((r) => r.allowed !== picked.has(r.id)));
   const toggle = (id: string, on: boolean) => {
@@ -99,10 +101,12 @@ export function GitHubTab({ guarded, returned, revision }: { guarded: Guard; ret
       ) : null}
       {banner}
       <p className="mb-4 max-w-3xl text-sm text-(--cds-text-secondary)">
-        담당자가 티켓을 GitHub 이슈로 이관하고, 이슈와 PR 진행을 티켓에서 봅니다. 저장소가 있는 GitHub 조직에 App을 설치하고, 그 설치가 접근할 수 있는 저장소 가운데 쓸 것만 허용합니다.
+        {byToken
+          ? "담당자가 티켓을 GitHub 이슈로 이관하고, 코드를 분석하고, PR을 확인합니다. 토큰이 접근할 수 있는 저장소 가운데 쓸 것만 허용합니다. 토큰을 바꾸거나 연결을 해제하려면 위 표를 쓰세요."
+          : "담당자가 티켓을 GitHub 이슈로 이관하고, 이슈와 PR 진행을 티켓에서 봅니다. 저장소가 있는 GitHub 조직에 App을 설치하고, 그 설치가 접근할 수 있는 저장소 가운데 쓸 것만 허용합니다."}
       </p>
       <Toolbar>
-        {view.configured ? (
+        {view.configured && !byToken ? (
           <Button size="md" kind={installation ? "tertiary" : "primary"} disabled={busy} onClick={() => void start()}>
             {installation ? "다른 설치로 다시 연결" : "GitHub App 설치"}
           </Button>
@@ -112,7 +116,7 @@ export function GitHubTab({ guarded, returned, revision }: { guarded: Guard; ret
             저장소 다시 읽기
           </Button>
         ) : null}
-        {installation ? (
+        {installation && !byToken ? (
           <Button size="md" kind="danger--ghost" disabled={busy} onClick={() => setConfirming(true)}>
             연결 끊기
           </Button>
@@ -123,7 +127,7 @@ export function GitHubTab({ guarded, returned, revision }: { guarded: Guard; ret
         <>
           <dl className="mb-6 flex flex-wrap gap-x-10 gap-y-2 text-sm">
             <div>
-              <dt className="text-xs text-(--cds-text-helper)">설치 계정</dt>
+              <dt className="text-xs text-(--cds-text-helper)">{byToken ? "토큰 계정" : "설치 계정"}</dt>
               <dd className="font-mono">{installation.accountLogin}</dd>
             </div>
             <div>
@@ -144,7 +148,7 @@ export function GitHubTab({ guarded, returned, revision }: { guarded: Guard; ret
           ) : null}
           <h3 className="mb-2 text-base font-semibold">사용할 저장소</h3>
           {view.repositories.length === 0 ? (
-            <Empty text="이 설치가 접근할 수 있는 저장소가 없습니다. GitHub에서 설치의 저장소 접근을 고친 뒤 다시 읽어 주세요." />
+            <Empty text={byToken ? "이 토큰이 접근할 수 있는 저장소가 없습니다. 토큰의 Resource owner와 고른 저장소, 조직의 승인 여부를 확인한 뒤 다시 읽어 주세요." : "이 설치가 접근할 수 있는 저장소가 없습니다. GitHub에서 설치의 저장소 접근을 고친 뒤 다시 읽어 주세요."} />
           ) : (
             <Table size="md" aria-label="사용할 저장소">
               <TableHead>
@@ -198,10 +202,10 @@ export function GitHubTab({ guarded, returned, revision }: { guarded: Guard; ret
               ) : null}
             </div>
           ) : null}
-          <p className="mt-2 text-xs text-(--cds-text-helper)">허용을 풀면 그 저장소를 쓰는 프로젝트는 새 이관을 할 수 없습니다. 이미 연결된 이슈의 진행은 계속 받아 옵니다. 저장은 비밀번호를 다시 확인합니다.</p>
+          <p className="mt-2 text-xs text-(--cds-text-helper)">허용을 풀면 그 저장소를 쓰는 프로젝트는 새 이관을 할 수 없습니다.{byToken ? "" : " 이미 연결된 이슈의 진행은 계속 받아 옵니다."} 저장은 비밀번호를 다시 확인합니다.</p>
         </>
       ) : (
-        <Empty text={view.configured ? "연결된 GitHub App 설치가 없습니다." : "위 표에서 GitHub를 먼저 연결해 주세요. 그다음 여기서 App을 설치합니다."} />
+        <Empty text={view.configured ? byToken ? "저장소 목록이 없습니다. 위 표의 변경에서 토큰을 다시 넣어 주세요." : "연결된 GitHub App 설치가 없습니다." : "위 표에서 GitHub를 먼저 연결해 주세요."} />
       )}
 
       {installation ? <GithubAccounts /> : null}

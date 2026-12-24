@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, asc, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { App } from "../app";
 import { isStaff, type Actor } from "../auth/actor";
@@ -15,7 +15,7 @@ import {
   webhookDeliveries,
   type TicketEventKind,
 } from "../db/schema";
-import { GitHubError, type GitHubIssue } from "../integrations/github";
+import { GitHubError, type GitHubIssue, type GitHubRepo } from "../integrations/github";
 import { GITHUB_TRANSFER_QUEUE, GITHUB_WEBHOOK_QUEUE } from "../integrations/queue";
 import { fail, invalid } from "../http/errors";
 import { bodyText, text, uuid } from "../http/input";
@@ -70,6 +70,7 @@ async function activeInstallation(db: Db, organizationId: number) {
 
 export async function startInstallation(app: App, actor: Actor) {
   const gh = github(app);
+  if (gh.personal) throw fail("GITHUB_NOT_CONFIGURED");
   const state = randomBytes(24).toString("base64url");
   await app.db.insert(githubSetupStates).values({
     organizationId: actor.organizationId,
@@ -82,7 +83,7 @@ export async function startInstallation(app: App, actor: Actor) {
 
 /** 설치 복귀. 실패해도 기존 설정은 그대로 두고 화면으로 돌려보낼 결과만 준다. */
 export async function completeSetup(app: App, actor: Actor, query: URLSearchParams, requestId: string): Promise<"connected" | "state" | "auth" | "installation" | "config"> {
-  if (!app.github) return "config";
+  if (!app.github || app.github.personal) return "config";
   const state = query.get("state") ?? "";
   const installationId = Number(query.get("installation_id"));
   const code = query.get("code") ?? "";
@@ -98,25 +99,46 @@ export async function completeSetup(app: App, actor: Actor, query: URLSearchPara
   if (taken && taken.organizationId !== actor.organizationId) return "installation";
   const repos = await app.github.listRepositories(installationId).catch(() => null);
   if (!repos) return "installation";
-  await app.db.transaction(async (tx) => {
-    const current = await activeInstallation(tx, actor.organizationId);
-    if (current && current.installationId !== installationId) {
-      await tx.update(githubInstallations).set({ status: "removed", updatedAt: now }).where(eq(githubInstallations.id, current.id));
-    }
-    const [installation] = taken
-      ? await tx
-          .update(githubInstallations)
-          .set({ status: "active", accountLogin: verified.accountLogin, accountType: verified.accountType, updatedAt: now, connectedBy: actor.userId })
-          .where(eq(githubInstallations.id, taken.id))
-          .returning()
-      : await tx
-          .insert(githubInstallations)
-          .values({ organizationId: actor.organizationId, installationId, accountLogin: verified.accountLogin, accountType: verified.accountType, connectedBy: actor.userId })
-          .returning();
-    await syncRepos(tx, installation, repos, now);
-    await audit(tx, { actor, requestId }, { action: "github.connected", targetType: "github_installation", targetId: installation.publicId, after: { accountLogin: verified.accountLogin } });
-  });
+  await app.db.transaction((tx) => connectAccount(tx, actor, { installationId, ...verified }, repos, now, requestId));
   return "connected";
+}
+
+/** 이 연결을 조직의 활성 연결로 만들고 저장소 목록을 맞춘다. 개인 토큰의 installationId 는 -(GitHub 사용자 ID)다. */
+export async function connectAccount(tx: Tx, actor: Actor, account: { installationId: number; accountLogin: string; accountType: "Organization" | "User" }, repos: GitHubRepo[], now: Date, requestId: string) {
+  const current = await activeInstallation(tx, actor.organizationId);
+  if (current && current.installationId !== account.installationId) {
+    await tx.update(githubInstallations).set({ status: "removed", updatedAt: now }).where(eq(githubInstallations.id, current.id));
+  }
+  const values = { accountLogin: account.accountLogin, accountType: account.accountType, connectedBy: actor.userId };
+  const [taken] = await tx.select().from(githubInstallations).where(eq(githubInstallations.installationId, account.installationId));
+  if (taken && taken.organizationId !== actor.organizationId) throw fail("REPOSITORY_NOT_USABLE");
+  const [installation] = taken
+    ? await tx.update(githubInstallations).set({ ...values, status: "active", updatedAt: now }).where(eq(githubInstallations.id, taken.id)).returning()
+    : await tx.insert(githubInstallations).values({ ...values, organizationId: actor.organizationId, installationId: account.installationId }).returning();
+  await adoptRepos(tx, installation, repos);
+  await syncRepos(tx, installation, repos, now);
+  await audit(tx, { actor, requestId }, { action: "github.connected", targetType: "github_installation", targetId: installation.publicId, after: { accountLogin: account.accountLogin } });
+}
+
+/** 개인 토큰 연결을 끊는다. App 설치는 건드리지 않는다. */
+export async function dropTokenAccount(tx: Tx, organizationId: number, now: Date) {
+  await tx.update(githubInstallations).set({ status: "removed", updatedAt: now })
+    .where(and(eq(githubInstallations.organizationId, organizationId), ne(githubInstallations.status, "removed"), lt(githubInstallations.installationId, 0)));
+}
+
+/** 토큰을 바꾸거나 토큰과 App을 오가도 프로젝트의 저장소 연결이 이어지게, 같은 저장소의 행을 새 연결로 옮긴다. */
+async function adoptRepos(tx: Tx, installation: typeof githubInstallations.$inferSelect, repos: GitHubRepo[]) {
+  const rows = await tx.select({ id: githubRepositories.id, repoId: githubRepositories.repoId, ref: githubInstallations.id, from: githubInstallations.installationId })
+    .from(githubRepositories)
+    .innerJoin(githubInstallations, eq(githubInstallations.id, githubRepositories.installationRef))
+    .where(eq(githubRepositories.organizationId, installation.organizationId))
+    .orderBy(desc(githubRepositories.syncedAt), desc(githubRepositories.id));
+  const own = new Set(rows.filter((row) => row.ref === installation.id).map((row) => row.repoId));
+  for (const { repoId } of repos) {
+    if (own.has(repoId)) continue;
+    const old = rows.find((row) => row.repoId === repoId && (row.from < 0 || installation.installationId < 0));
+    if (old) await tx.update(githubRepositories).set({ installationRef: installation.id }).where(eq(githubRepositories.id, old.id));
+  }
 }
 
 async function syncRepos(tx: Db, installation: typeof githubInstallations.$inferSelect, repos: { repoId: number; fullName: string; isPrivate: boolean }[], now: Date) {
@@ -140,6 +162,7 @@ export async function installationView(app: App, actor: Actor) {
     : [];
   return {
     configured: !!app.github,
+    mode: app.github ? (app.github.personal ? ("token" as const) : ("app" as const)) : null,
     installation: installation ? { id: installation.publicId, accountLogin: installation.accountLogin, accountType: installation.accountType, status: installation.status } : null,
     repositories: repos.map((r) => ({ id: r.publicId, fullName: r.fullName, isPrivate: r.isPrivate, accessible: r.accessible, allowed: r.allowed })),
     settingsVersion: installation?.settingsVersion ?? 0,

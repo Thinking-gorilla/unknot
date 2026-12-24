@@ -5,7 +5,7 @@ export type CheckError = "rejected" | "model" | "unreachable" | "unreadable";
 export type ServiceView = {
   service: ServiceName;
   source: "settings" | "env" | null;
-  config: { appId?: string; slug?: string; clientId?: string; webhook?: boolean; missing?: string[]; site?: string; email?: string; account?: string; model?: string };
+  config: { /** GitHub를 개인 토큰으로 연결했으면 token. 없으면 App. */ mode?: "token"; login?: string; userId?: number; expiresAt?: string | null; appId?: string; slug?: string; clientId?: string; webhook?: boolean; missing?: string[]; site?: string; email?: string; account?: string; model?: string };
   version: number;
   checkedAt: string | null;
   checkError: CheckError | null;
@@ -29,6 +29,16 @@ export const GITHUB_PERMISSIONS: Record<string, "read" | "write"> = {
 export const GITHUB_OPTIONAL_PERMISSIONS: Record<string, "read" | "write"> = { organization_projects: "write" };
 /** 웹훅을 쓸 때 구독할 이벤트. 설치 변경 이벤트는 GitHub가 늘 보낸다. */
 export const GITHUB_EVENTS = ["issues", "pull_request", "check_run", "deployment_status", "deployment_review", "release"];
+
+/** 개인 토큰에 필요한 저장소 권한. 토큰은 Checks API를 쓸 수 없어 Actions를 대신 읽는다. Metadata는 늘 포함된다. */
+export const GITHUB_TOKEN_PERMISSIONS: Record<string, "read" | "write"> = {
+  issues: "write", pull_requests: "read", contents: "read", actions: "read", statuses: "read", deployments: "read",
+};
+/** 권한을 채운 세부 권한 토큰 만들기 화면. owner 는 저장소가 있는 조직이나 계정. */
+export function githubTokenUrl(owner: string) {
+  const query = new URLSearchParams({ name: "unknot", description: "unknot", expires_in: "90", ...(owner ? { target_name: owner } : {}), ...GITHUB_TOKEN_PERMISSIONS });
+  return `https://github.com/settings/personal-access-tokens/new?${query}`;
+}
 
 /** 권한과 주소를 채운 GitHub App 등록 화면의 주소. 조직을 비우면 개인 계정에 만든다. */
 export function githubRegistrationUrl(info: ServicesView["github"], owner: string) {

@@ -4,15 +4,20 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { POST as checkRoute } from "@/app/api/v1/admin/services/[service]/check/route";
 import { POST as disconnectRoute } from "@/app/api/v1/admin/services/[service]/disconnect/route";
 import { PUT as putAnthropic } from "@/app/api/v1/admin/services/anthropic/route";
+import { PUT as putToken } from "@/app/api/v1/admin/services/github/token/route";
+import { POST as startInstall } from "@/app/api/v1/admin/github/installations/start/route";
+import { GET as installationRoute } from "@/app/api/v1/admin/github/installation/route";
 import { PUT as putGithub } from "@/app/api/v1/admin/services/github/route";
 import { PUT as putKeys } from "@/app/api/v1/admin/services/jira/projects/[projectId]/route";
 import { GET as jiraProjects } from "@/app/api/v1/admin/services/jira/projects/route";
 import { PUT as putJira } from "@/app/api/v1/admin/services/jira/route";
 import { GET as listServices } from "@/app/api/v1/admin/services/route";
 import { POST as login } from "@/app/api/v1/auth/login/route";
-import { githubRegistrationUrl } from "@/lib/services";
-import { auditLogs, githubInstallations, projects, serviceConnections } from "@/server/db/schema";
+import { githubRegistrationUrl, githubTokenUrl } from "@/lib/services";
+import { auditLogs, githubInstallations, githubRepositories, projects, serviceConnections } from "@/server/db/schema";
 import { refreshConnections } from "@/server/integrations/connections";
+import { connectAccount } from "@/server/services/github";
+import { usableRepo } from "@/server/services/development";
 import { createHumanUser, createOrganization } from "@/server/services/accounts";
 import { jiraKeysOf, jiraOf } from "@/server/services/service-connections";
 import { client, createTestApp } from "../helpers/app";
@@ -26,6 +31,7 @@ const agent = client({ ip: "198.51.100.211" });
 const pem = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 const jira = { site: "https://demo.atlassian.net", email: "bot@example.test", token: "jira-secret-token" };
 const app42 = { appId: "42", clientId: "Iv1.demo", clientSecret: "client-secret-value", privateKey: pem };
+let tokenRepos = [{ id: 1, full_name: "demo/web", private: true }, { id: 2, full_name: "demo/api", private: true }];
 let orgId = 0;
 let userId = 0;
 let project = { id: 0, publicId: "" };
@@ -38,6 +44,8 @@ const remote = vi.fn(async (input: string | URL | Request): Promise<Response> =>
     return Response.json({ values: [{ key: start ? "CLP" : "CL", name: "프로젝트" }], isLast: start > 0 });
   }
   if (url.endsWith("/app")) return Response.json({ slug: "unknot-demo", client_id: "Iv1.demo", permissions: { issues: "write", metadata: "read" }, events: [] });
+  if (url.endsWith("/user")) return Response.json({ id: 500, login: "octo" }, { headers: { "github-authentication-token-expiration": "2027-01-05 00:00:00 UTC" } });
+  if (url.includes("/user/repos")) return Response.json(tokenRepos);
   if (url.includes("/v1/models/")) return Response.json({ id: "claude-haiku-5-5", type: "model", display_name: "Haiku", created_at: "2026-01-01T00:00:00Z" });
   throw Error("예상하지 않은 요청 " + url);
 });
@@ -176,4 +184,55 @@ it("App 등록 주소에는 권한과 콜백을 채우고, 웹훅을 받을 수 
   expect(url.searchParams.getAll("events[]")).toContain("deployment_review");
   const local = new URL(githubRegistrationUrl({ ...info, webhookReachable: false }, ""));
   expect([local.pathname, local.searchParams.get("webhook_active"), local.searchParams.get("webhook_url")]).toEqual(["/settings/apps/new", "false", null]);
+});
+
+it("개인 토큰은 저장하면서 저장소를 읽고, App과 오가도 저장소 연결이 이어진다", async () => {
+  const token = "github_pat_" + "a".repeat(40);
+  const put = async (value: string) => admin.call(putToken, "PUT", "/admin/services/github/token", { body: { expectedVersion: (await rowOf("github"))?.version ?? 0, token: value } });
+  const before = t.app.github;
+  expect((await agent.call(putToken, "PUT", "/x", { body: { expectedVersion: 0, token } })).status).toBe(403);
+  for (const wrong of ["", "gho_" + "a".repeat(40), "github_pat_a b" + "a".repeat(40)]) expect((await put(wrong)).status).toBe(422);
+  expect(remote).not.toHaveBeenCalled();
+  refuse(401);
+  expect((await put(token)).body.error.code).toBe("SERVICE_REJECTED");
+  expect(t.app.github).toBe(before);
+
+  // App 설치가 연결된 상태에서 바로 바꿀 수 있고, 허용과 저장소 행이 유지된다.
+  const actor = { userId, organizationId: orgId } as Parameters<typeof connectAccount>[1];
+  const connect = (installationId: number) => t.db.transaction((tx) => connectAccount(tx, actor, { installationId, accountLogin: "demo", accountType: "Organization" }, [{ repoId: 1, fullName: "demo/web", isPrivate: true }], t.app.now(), "r"));
+  await connect(70);
+  const [web] = await t.db.update(githubRepositories).set({ allowed: true }).where(eq(githubRepositories.repoId, 1)).returning();
+  const saved = (await put(token)).body;
+  expect(saved.config).toEqual({ mode: "token", login: "octo", userId: 500, expiresAt: "2027-01-05T00:00:00.000Z", missing: [] });
+  for (const kept of [saved, await rowOf("github"), await t.db.select().from(auditLogs)]) expect(JSON.stringify(kept)).not.toContain(token);
+  expect(t.app.github).toMatchObject({ personal: true });
+  expect(t.app.github!.verifySignature(Buffer.from("{}"), "sha256=" + "0".repeat(64))).toBe(false);
+  const view = (await admin.call(installationRoute, "GET", "/x")).body;
+  expect(view).toMatchObject({ mode: "token", installation: { accountLogin: "octo", status: "active" } });
+  expect(view.repositories.map((r: { fullName: string; allowed: boolean }) => [r.fullName, r.allowed])).toEqual([["demo/api", false], ["demo/web", true]]);
+  expect((await usableRepo(t.db, web.id))?.installation.installationId).toBe(-500);
+  expect((await admin.call(startInstall, "POST", "/x")).body.error.code).toBe("GITHUB_NOT_CONFIGURED");
+
+  // 새 토큰이 볼 수 없는 저장소는 접근 끊김이 된다. classic 토큰은 repo 범위를 확인한다.
+  tokenRepos = tokenRepos.slice(0, 1);
+  expect((await put("ghp_" + "b".repeat(36))).body.config.missing).toEqual(["repo"]);
+  expect((await t.db.select().from(githubRepositories).where(eq(githubRepositories.repoId, 2)))[0].accessible).toBe(false);
+
+  // App으로 바꾸면 설치할 때까지 쓸 수 없고, 설치하면 같은 저장소가 이어진다.
+  expect((await admin.call(putGithub, "PUT", "/x", { body: { expectedVersion: (await rowOf("github")).version, ...app42 } })).status).toBe(200);
+  expect(await usableRepo(t.db, web.id)).toBeNull();
+  await connect(70);
+  expect((await usableRepo(t.db, web.id))?.installation.installationId).toBe(70);
+
+  await put(token);
+  const off = await admin.call(disconnectRoute, "POST", "/x", { ...params("github"), body: { expectedVersion: (await rowOf("github")).version } });
+  expect(off.body).toMatchObject({ source: null, config: {} });
+  expect(await usableRepo(t.db, web.id)).toBeNull();
+  expect((await rowOf("github")).secretSealed).toBeNull();
+});
+
+it("토큰 만들기 주소에는 필요한 권한만 채운다", () => {
+  const query = new URL(githubTokenUrl("acme")).searchParams;
+  expect([query.get("target_name"), query.get("issues"), query.get("contents"), query.get("actions")]).toEqual(["acme", "write", "read", "read"]);
+  expect(new URL(githubTokenUrl("")).searchParams.has("target_name")).toBe(false);
 });

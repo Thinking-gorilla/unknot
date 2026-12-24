@@ -8,11 +8,12 @@ import type { App } from "../app";
 import type { Actor } from "../auth/actor";
 import { githubInstallations, projects, serviceConnections } from "../db/schema";
 import { fail, invalid, logError } from "../http/errors";
-import { openSecrets, refreshConnections, sealSecrets, serviceEnv, type Secrets, type ServiceRow } from "../integrations/connections";
-import { GitHubError, inspectApp } from "../integrations/github";
+import { openSecrets, personalToken, refreshConnections, sealSecrets, serviceEnv, type Secrets, type ServiceRow } from "../integrations/connections";
+import { createGitHub, GitHubError, inspectApp, inspectToken } from "../integrations/github";
 import { randomToken } from "../security/keys";
-import type { Db } from "./accounts";
+import type { Db, Tx } from "./accounts";
 import { audit } from "./audit";
+import { connectAccount, dropTokenAccount } from "./github";
 import { listAgentTools } from "./local-agents";
 
 /** 외부 서비스 연결(API 명세 26장, 코드·상태 정의서 22장). 확인에 성공한 값만 저장하고 비밀값은 내보내지 않는다. */
@@ -27,6 +28,7 @@ export const githubInput = z.strictObject({
   privateKey: secret(10_000),
   webhookSecret: z.string().trim().min(16).max(200).optional(),
 });
+export const githubTokenInput = z.strictObject({ expectedVersion, token: z.string().trim().max(500).regex(/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/) });
 export const jiraInput = z.strictObject({
   expectedVersion,
   // 서버가 이 주소로 요청을 보낸다. 임의의 호스트를 받지 않는다.
@@ -80,6 +82,7 @@ function view(app: App, service: ServiceName, row: ServiceRow | undefined): Serv
 async function verify(app: App, service: ServiceName, config: Config, secrets: Secrets): Promise<{ error: CheckError } | { error: null; config: Config }> {
   const env = serviceEnv(app, service, config, secrets);
   try {
+    if (service === "github" && config.mode === "token") return { error: null, config: { mode: "token", ...(await inspectToken(env, secrets.token)) } };
     if (service === "github") {
       const info = await inspectApp(env);
       if (info.clientId && info.clientId !== config.clientId) return { error: "rejected" };
@@ -96,9 +99,12 @@ async function verify(app: App, service: ServiceName, config: Config, secrets: S
   } catch (error) {
     logError(`[services] ${service} 연결 확인 실패`, error);
     if (error instanceof Anthropic.NotFoundError) return { error: "model" };
-    const status = error instanceof JiraError || error instanceof GitHubError || error instanceof Anthropic.APIError ? error.status : undefined;
-    return { error: status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429 ? "rejected" : "unreachable" };
+    return { error: refused(error) ? "rejected" : "unreachable" };
   }
+}
+function refused(error: unknown) {
+  const status = error instanceof JiraError || error instanceof GitHubError || error instanceof Anthropic.APIError ? error.status : undefined;
+  return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
 }
 const FAILURE = { rejected: "SERVICE_REJECTED", model: "SERVICE_MODEL_UNKNOWN", unreachable: "SERVICE_UNREACHABLE", unreadable: "SERVICE_REJECTED" } as const;
 
@@ -110,7 +116,9 @@ async function assertAppFree(db: Db, actor: Actor, before: string | undefined, a
   if (used) throw fail("SERVICE_IN_USE");
 }
 
-async function save(app: App, actor: Actor, service: ServiceName, version: number, config: Config, given: Record<string, string | undefined>, sameAccount: (old: Config) => boolean, requestId: string) {
+async function save(app: App, actor: Actor, service: ServiceName, version: number, config: Config, given: Record<string, string | undefined>, sameAccount: (old: Config) => boolean, requestId: string,
+  /** 확인한 값으로 저장과 같은 트랜잭션에서 할 일을 준비한다. */
+  prepare?: (config: Config) => Promise<(tx: Tx, now: Date) => Promise<void>>) {
   const before = await rowOf(app.db, actor, service);
   if ((before?.version ?? 0) !== version) throw fail("VERSION_CONFLICT");
   const current = view(app, service, before);
@@ -122,12 +130,15 @@ async function save(app: App, actor: Actor, service: ServiceName, version: numbe
     if (!next) throw invalid(key, "REQUIRED");
     secrets[key] = next;
   }
-  if (service === "github") await assertAppFree(app.db, actor, current.config.appId, config.appId);
+  // 개인 토큰으로 바꿀 때는 App 설치를 끊지 않아도 된다. 저장소 연결을 토큰 쪽으로 옮긴다.
+  const swap = service === "github" && config.mode !== "token";
+  if (swap) await assertAppFree(app.db, actor, current.config.appId, config.appId);
   const result = await verify(app, service, config, secrets);
   if (result.error) throw fail(FAILURE[result.error]);
+  const also = await prepare?.(result.config);
   await app.db.transaction(async (tx) => {
     // 확인하는 동안 다른 관리자가 저장했을 수 있다.
-    if (service === "github") await assertAppFree(tx, actor, current.config.appId, config.appId);
+    if (swap) await assertAppFree(tx, actor, current.config.appId, config.appId);
     const now = app.now();
     const values = { config: result.config, secretSealed: sealSecrets(app, secrets), checkedAt: now, checkError: null, updatedBy: actor.userId, updatedAt: now };
     const [saved] = before
@@ -135,6 +146,7 @@ async function save(app: App, actor: Actor, service: ServiceName, version: numbe
           .where(and(eq(serviceConnections.id, before.id), eq(serviceConnections.version, version))).returning()
       : await tx.insert(serviceConnections).values({ ...values, organizationId: actor.organizationId, service }).onConflictDoNothing().returning();
     if (!saved) throw fail("VERSION_CONFLICT");
+    await also?.(tx, now);
     await audit(tx, { actor, requestId }, { action: "service_connection.saved", targetType: "service_connection", targetId: service,
       before: current.source === "settings" ? current.config : null, after: result.config });
   });
@@ -159,8 +171,21 @@ export async function saveGithub(app: App, actor: Actor, input: z.infer<typeof g
   // 웹훅을 쓰지 않으면 아무도 모르는 값을 둔다. 서명이 맞지 않아 웹훅은 모두 거절된다.
   const webhookSecret = input.webhookSecret ?? (same ? undefined : randomToken(32));
   const config: Config = { appId: input.appId, clientId: input.clientId, webhook: !!input.webhookSecret || (same && !!old?.webhook) };
-  return save(app, actor, "github", input.expectedVersion, config, { privateKey, clientSecret: input.clientSecret, webhookSecret }, (o) => o.appId === input.appId, requestId);
+  return save(app, actor, "github", input.expectedVersion, config, { privateKey, clientSecret: input.clientSecret, webhookSecret }, (o) => o.appId === input.appId, requestId,
+    // 토큰에서 App으로 바꾸면 App을 설치할 때까지 저장소를 쓸 수 없다. 설치하면 연결이 이어진다.
+    async () => (tx, now) => dropTokenAccount(tx, actor.organizationId, now));
 }
+
+/** 개인 토큰으로 연결한다(코드·상태 정의서 22.5). 설치 단계가 없어 저장할 때 저장소 목록까지 읽는다. */
+export const saveGithubToken = (app: App, actor: Actor, input: z.infer<typeof githubTokenInput>, requestId: string) =>
+  save(app, actor, "github", input.expectedVersion, { mode: "token" }, { token: input.token }, () => false, requestId, async (config) => {
+    const account = { installationId: -config.userId!, accountLogin: config.login!, accountType: "User" as const };
+    const repos = await createGitHub(app.env, fetch, personalToken(config, { token: input.token }))!.listRepositories(account.installationId).catch((error: unknown) => {
+      logError("[services] GitHub 저장소 조회 실패", error);
+      throw fail(refused(error) ? "SERVICE_REJECTED" : "SERVICE_UNREACHABLE");
+    });
+    return (tx, now) => connectAccount(tx, actor, account, repos, now, requestId);
+  });
 
 export const saveJira = (app: App, actor: Actor, input: z.infer<typeof jiraInput>, requestId: string) =>
   save(app, actor, "jira", input.expectedVersion, { site: input.site, email: input.email }, { token: input.token }, (o) => o.site === input.site && o.email === input.email, requestId);
@@ -192,7 +217,10 @@ export async function disconnectService(app: App, actor: Actor, service: Service
     const row = await rowOf(tx, actor, service, true);
     if (!row?.secretSealed) throw fail("SERVICE_NOT_CONNECTED");
     if (row.version !== version) throw fail("VERSION_CONFLICT");
-    if (service === "github") await assertAppFree(tx, actor, (row.config as Config).appId, fromEnv(app, "github")?.appId);
+    if (service === "github") {
+      await assertAppFree(tx, actor, (row.config as Config).appId, fromEnv(app, "github")?.appId);
+      await dropTokenAccount(tx, actor.organizationId, app.now());
+    }
     await tx.update(serviceConnections).set({ secretSealed: null, config: {}, checkedAt: null, checkError: null, version: row.version + 1, updatedBy: actor.userId, updatedAt: app.now() })
       .where(eq(serviceConnections.id, row.id));
     await audit(tx, { actor, requestId }, { action: "service_connection.disconnected", targetType: "service_connection", targetId: service, before: row.config });
