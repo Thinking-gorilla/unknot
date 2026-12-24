@@ -9,7 +9,7 @@
     "start": "next start",
     "start:worker": "tsx src/worker/index.ts",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "cli:build": "tsc -p packages/cli/tsconfig.json",
     "agent": "pnpm --silent cli:build && node packages/cli/dist/agent.js",
     "test": "vitest run",
