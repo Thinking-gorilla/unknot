@@ -36,7 +36,7 @@ import { ApiError, fail, invalid, type FieldError } from "../http/errors";
 import { bodyText, optionalText, text, uuid } from "../http/input";
 import { sha256 } from "../security/keys";
 import type { Db } from "./accounts";
-import { audit, securityEvent, type AuditBy } from "./audit";
+import { audit, type AuditBy } from "./audit";
 import { afterCursor, cursorTime, iso, pageOf } from "./paging";
 import { intakeProjectId } from "./customer-projects";
 import { customerInScope, projectScope, staffCustomerScope, ticketScope } from "./scope";
@@ -47,13 +47,15 @@ import { developmentOf, TRANSFER_ATTENTION } from "./development";
 import { autoTriage } from "./triage-run";
 import { assertApproved, canAccessApproval, ensureApproval } from "./approvals";
 import { canWriteProject } from "./development";
-import { publishedReleaseOf } from "./ticket-release-updates";
+import { activeSubtypes, ALLOWED_EXTRA, findVisible, isOwner, publishedReleaseOf, ticketNumber, type TicketFields } from "./ticket-core";
 import { primaryOf } from "./relations";
 import { syncOla } from "./ola";
 import { attachDeadlines } from "./sla";
 import { allowedExtraFor, applyRequestRules, settingsOf } from "./request-config";
 import { slaCondition, slaSummary } from "./sla-state";
 import { replyTokenHash, replyTokenOf } from "./reply-token";
+
+export { activeSubtypes, ALLOWED_EXTRA, findVisible, isOwner, ticketNumber, type TicketFields } from "./ticket-core";
 
 export const TICKET_TYPES = ["incident", "bug", "service_request", "improvement"] as const;
 export const TICKET_STATUSES = ["new", "in_progress", "waiting_for_requester", "resolved", "closed"] as const;
@@ -84,24 +86,6 @@ export const portalTicketInput = z.strictObject({
   attachments: z.array(z.strictObject({ uploadId: uuid })).max(MAX_ATTACHMENTS).optional(),
   configVersion: z.number().int().min(1).optional().describe("요청 양식 설정 버전(API 명세 21.1). 다르면 409"),
 });
-
-export type TicketFields = {
-  type: TicketType;
-  subtype?: string | null;
-  title: string;
-  body: string;
-  environment?: string | null;
-  reproSteps?: string | null;
-  expectedResult?: string | null;
-  doneCriteria?: string | null;
-};
-
-export const ALLOWED_EXTRA: Record<TicketType, (keyof TicketFields)[]> = {
-  incident: [],
-  bug: ["environment", "reproSteps", "expectedResult"],
-  service_request: [],
-  improvement: ["expectedResult", "doneCriteria"],
-};
 
 /** 유형에 맞지 않는 칸을 거절하고 세부 유형을 정한다. */
 export async function checkTicketFields(db: Db, organizationId: number, input: TicketFields) {
@@ -141,8 +125,6 @@ export async function checkTicketFields(db: Db, organizationId: number, input: T
   };
 }
 
-export const ticketNumber = (number: number) => `TKT-${number}`;
-
 /** 티켓, 요청자 참여 행, 접수 이력을 만든다. 번호는 조직별 순번 행에서 받는다. */
 export async function insertTicket(
   tx: Db,
@@ -154,6 +136,8 @@ export async function insertTicket(
     formId?: number | null;
     requesterUserId: number | null;
     replyEmail?: string | null;
+    /** 첨부를 트랜잭션 밖에서 먼저 복사할 때 저장 경로에 쓰려고 미리 정한 식별값. 없으면 DB 가 만든다. */
+    publicId?: string;
   },
 ) {
   const projectId = input.projectId === undefined
@@ -167,6 +151,7 @@ export async function insertTicket(
   const [ticket] = await tx
     .insert(tickets)
     .values({
+      ...(input.publicId ? { publicId: input.publicId } : {}),
       organizationId: input.organizationId,
       number: counter.number,
       customerId: input.customerId,
@@ -255,7 +240,7 @@ const stable = (value: unknown): string =>
 /** "같은 입력"의 기준. 입력 정리를 마친 본문 필드 전체의 해시다. */
 export const requestHashOf = (value: unknown) => sha256(stable(value));
 
-type SubmissionScope = { userId: number } | { formId: number } | { widgetId: number };
+export type SubmissionScope = { userId: number } | { formId: number } | { widgetId: number };
 
 /**
  * 같은 범위·같은 제출 키의 요청을 직렬화하고 이전 결과를 찾는다.
@@ -341,41 +326,98 @@ export function contentMatches(contentType: string, head: Uint8Array) {
   }
 }
 
+type UploadOwner = { userId: number } | { formId: number };
+type UploadItem = { uploadId: string; claim?: string };
+type UploadRow = typeof uploads.$inferSelect;
+
+/** 트랜잭션 밖에서 확인하고 복사해 둔 첨부. attachUploads 가 DB 에 확정하고 settleUploads 가 저장소를 정리한다. */
+export type PreparedUploads = {
+  items: UploadItem[];
+  /** 확인을 통과해 최종 위치로 복사한 파일. ready 가 false 면 비어 있다. */
+  files: { uploadId: number; tempKey: string; finalKey: string; etag: string }[];
+  /** 확인을 통과하지 못했으면 false. 오류는 attachUploads 가 트랜잭션 안에서 던진다(재전송 판정이 먼저다). */
+  ready: boolean;
+  /** attachUploads 가 DB 에 기록했는지. 커밋 뒤 임시 파일을 지울지 정한다. */
+  attached: boolean;
+};
+
+const usableUpload = (upload: UploadRow | undefined, item: UploadItem, owner: UploadOwner, organizationId: number, now: Date): upload is UploadRow =>
+  !!upload &&
+  ("userId" in owner
+    ? upload.uploaderUserId === owner.userId
+    : upload.formId === owner.formId && !!item.claim && upload.claimHash === sha256(item.claim)) &&
+  upload.status === "pending" &&
+  upload.expiresAt > now &&
+  upload.organizationId === organizationId;
+
 /**
- * 임시 업로드를 티켓의 첨부로 확정한다. 실제 크기와 형식을 확인하고, 서명 주소로는 쓸 수 없는 최종 위치로 복사한다.
- * 없거나, 올리지 않았거나, 기한이 지났거나, 내 것이 아니면 UPLOAD_NOT_READY.
+ * 임시 업로드를 확인하고 최종 위치로 복사한다. 저장소 호출이 느려도 티켓 번호표나 티켓 행 잠금을 붙들지 않도록 트랜잭션 밖에서 부른다.
+ * 실제 크기와 형식을 확인하고, 복사한 파일이 확인한 파일과 같은지(etag) 다시 본다. 확인과 복사 사이에 내용을 바꿔 올린 파일은 받지 않는다.
+ * 없거나, 올리지 않았거나, 기한이 지났거나, 내 것이 아니면 ready 가 false 다.
+ */
+export async function prepareUploads(
+  app: App,
+  target: { organizationId: number; ticketPublicId: string },
+  items: UploadItem[],
+  owner: UploadOwner,
+): Promise<PreparedUploads> {
+  const prepared: PreparedUploads = { items, files: [], ready: true, attached: false };
+  if (items.length === 0) return prepared;
+  const refuse = async () => {
+    await settleUploads(app, prepared, false);
+    return { ...prepared, files: [], ready: false };
+  };
+  if (new Set(items.map((item) => item.uploadId)).size !== items.length || !uuid.safeParse(target.ticketPublicId).success) return refuse();
+  const now = app.now();
+  const rows = await app.db.select().from(uploads).where(inArray(uploads.publicId, items.map((item) => item.uploadId)));
+  // 저장소를 부르기 전에 행부터 본다. 이미 붙인 업로드(같은 요청의 재전송)는 저장소를 건드리지 않고 끝난다.
+  if (!items.every((item) => usableUpload(rows.find((row) => row.publicId === item.uploadId), item, owner, target.organizationId, now))) return refuse();
+  try {
+    for (const item of items) {
+      const upload = rows.find((row) => row.publicId === item.uploadId)!;
+      const stored = await app.storage.head(upload.storageKey);
+      if (!stored || stored.size !== upload.sizeBytes) return refuse();
+      if (!contentMatches(upload.contentType, await app.storage.readStart(upload.storageKey, 512))) return refuse();
+      const finalKey = `attachments/${target.organizationId}/${target.ticketPublicId}/${randomUUID()}`;
+      const copied = await app.storage.copy(upload.storageKey, finalKey);
+      prepared.files.push({ uploadId: upload.id, tempKey: upload.storageKey, finalKey, etag: stored.etag });
+      // 복사 결과가 etag 를 주지 않는 저장소는 복사본을 다시 조회한다.
+      const copiedEtag = copied.etag || (await app.storage.head(finalKey))?.etag;
+      if (!stored.etag || copiedEtag !== stored.etag) return refuse();
+    }
+  } catch (error) {
+    await settleUploads(app, prepared, false);
+    throw error;
+  }
+  return prepared;
+}
+
+/**
+ * 확인해 둔 업로드를 티켓의 첨부로 기록한다. DB 작업만 하므로 접수·답변 트랜잭션 안에서 부른다.
+ * 그 사이 다른 요청이 같은 업로드를 붙였거나 기한이 지났으면 UPLOAD_NOT_READY.
  */
 export async function attachUploads(
   app: App,
   tx: Db,
   ticket: { id: number; publicId: string; organizationId: number },
-  items: { uploadId: string; claim?: string }[],
-  owner: { userId: number } | { formId: number },
+  prepared: PreparedUploads,
+  owner: UploadOwner,
   place: { messageId?: number; visibility?: "public" | "internal" } = {},
 ) {
-  if (items.length === 0) return;
-  if (new Set(items.map((item) => item.uploadId)).size !== items.length) throw fail("UPLOAD_NOT_READY");
+  if (prepared.items.length === 0) return;
+  if (!prepared.ready) throw fail("UPLOAD_NOT_READY");
   const now = app.now();
   const rows = await tx
     .select()
     .from(uploads)
-    .where(inArray(uploads.publicId, items.map((item) => item.uploadId)))
+    .where(inArray(uploads.publicId, prepared.items.map((item) => item.uploadId)))
     .for("update");
-  for (const item of items) {
+  for (const item of prepared.items) {
     const upload = rows.find((row) => row.publicId === item.uploadId);
-    const mine =
-      upload &&
-      ("userId" in owner
-        ? upload.uploaderUserId === owner.userId
-        : upload.formId === owner.formId && !!item.claim && upload.claimHash === sha256(item.claim));
-    if (!upload || !mine || upload.status !== "pending" || upload.expiresAt <= now || upload.organizationId !== ticket.organizationId) {
+    const file = prepared.files.find((entry) => entry.uploadId === upload?.id);
+    if (!usableUpload(upload, item, owner, ticket.organizationId, now) || !file || !file.finalKey.startsWith(`attachments/${ticket.organizationId}/${ticket.publicId}/`)) {
       throw fail("UPLOAD_NOT_READY");
     }
-    const stored = await app.storage.head(upload.storageKey);
-    if (!stored || stored.size !== upload.sizeBytes) throw fail("UPLOAD_NOT_READY");
-    if (!contentMatches(upload.contentType, await app.storage.readStart(upload.storageKey, 512))) throw fail("UPLOAD_NOT_READY");
-    const finalKey = `attachments/${ticket.organizationId}/${ticket.publicId}/${randomUUID()}`;
-    const copied = await app.storage.copy(upload.storageKey, finalKey);
     await tx.update(uploads).set({ status: "attached" }).where(eq(uploads.id, upload.id));
     await tx.insert(attachments).values({
       ticketId: ticket.id,
@@ -383,14 +425,43 @@ export async function attachUploads(
       fileName: upload.fileName,
       contentType: upload.contentType,
       sizeBytes: upload.sizeBytes,
-      storageKey: finalKey,
-      storageEtag: copied.etag || stored.etag,
+      storageKey: file.finalKey,
+      storageEtag: file.etag,
       createdBy: "userId" in owner ? owner.userId : null,
       messageId: place.messageId ?? null,
       visibility: place.visibility ?? "public",
     });
-    await app.storage.remove(upload.storageKey).catch(() => undefined);
   }
+  prepared.attached = true;
+}
+
+/**
+ * 트랜잭션이 끝난 뒤 저장소를 정리한다. 커밋됐으면 임시 파일을, 아니면 복사해 둔 최종 파일을 지운다.
+ * 롤백된 요청의 임시 파일은 그대로 남아 같은 요청을 다시 보낼 수 있다. 지우기에 실패해도 요청은 그대로 끝낸다.
+ */
+export async function settleUploads(app: App, prepared: PreparedUploads, committed: boolean) {
+  const keep = committed && prepared.attached;
+  for (const file of prepared.files) await app.storage.remove(keep ? file.tempKey : file.finalKey).catch(() => undefined);
+}
+
+/** 업로드 확인 → 트랜잭션 → 저장소 정리를 한 흐름으로 묶는다. run 은 DB 트랜잭션을 실행하고 그 안에서 attachUploads 를 부른다. */
+export async function withUploads<T>(
+  app: App,
+  target: { organizationId: number; ticketPublicId: string },
+  items: UploadItem[],
+  owner: UploadOwner,
+  run: (prepared: PreparedUploads) => Promise<T>,
+): Promise<T> {
+  const prepared = await prepareUploads(app, target, items, owner);
+  let result: T;
+  try {
+    result = await run(prepared);
+  } catch (error) {
+    await settleUploads(app, prepared, false);
+    throw error;
+  }
+  await settleUploads(app, prepared, true);
+  return result;
 }
 
 // ── 포털 접수 ───────────────────────────────────────────────────
@@ -413,24 +484,30 @@ export async function createTicket(app: App, actor: Actor, input: z.infer<typeof
   const { customerId: customerPublicId, attachments: files = [], configVersion, ...fields } = input;
   const requestHash = requestHashOf({ ...fields, customerId: customerPublicId ?? null, attachments: files.map((f) => f.uploadId) });
   const by: AuditBy = { actor, requestId };
-  const result = await app.db.transaction(async (tx) => {
-    const replay = await findReplay(tx, { userId: actor.userId }, key, requestHash);
-    if (replay) return { created: false, ticketId: replay.id };
-    await applyRequestRules(tx, actor.organizationId, isStaff(actor.role) ? "staff" : "portal", fields, configVersion);
-    const checked = await checkTicketFields(tx, actor.organizationId, fields);
-    const ticket = await insertTicket(tx, {
-      ...checked,
-      organizationId: actor.organizationId,
-      customerId,
-      channel: actor.token ? "api" : "portal",
-      requesterUserId: actor.userId,
-    });
-    await attachUploads(app, tx, ticket, files, { userId: actor.userId });
-    await recordSubmission(tx, actor.organizationId, { userId: actor.userId }, key, requestHash, ticket.id);
-    await routeNewTicket(app, tx, ticket, isCustomerRole(actor.role));
-    await audit(tx, by, { action: "ticket.created", targetType: "ticket", targetId: ticket.publicId, after: { channel: ticket.channel, type: ticket.type } });
-    return { created: true, ticketId: ticket.id };
-  });
+  // 첨부는 트랜잭션 밖에서 확인·복사한다. 저장 경로에 넣을 티켓 식별값을 미리 정한다.
+  const publicId = randomUUID();
+  const owner = { userId: actor.userId };
+  const result = await withUploads(app, { organizationId: actor.organizationId, ticketPublicId: publicId }, files, owner, (prepared) =>
+    app.db.transaction(async (tx) => {
+      const replay = await findReplay(tx, { userId: actor.userId }, key, requestHash);
+      if (replay) return { created: false, ticketId: replay.id };
+      await applyRequestRules(tx, actor.organizationId, isStaff(actor.role) ? "staff" : "portal", fields, configVersion);
+      const checked = await checkTicketFields(tx, actor.organizationId, fields);
+      const ticket = await insertTicket(tx, {
+        ...checked,
+        publicId,
+        organizationId: actor.organizationId,
+        customerId,
+        channel: actor.token ? "api" : "portal",
+        requesterUserId: actor.userId,
+      });
+      await attachUploads(app, tx, ticket, prepared, owner);
+      await recordSubmission(tx, actor.organizationId, { userId: actor.userId }, key, requestHash, ticket.id);
+      await routeNewTicket(app, tx, ticket, isCustomerRole(actor.role));
+      await audit(tx, by, { action: "ticket.created", targetType: "ticket", targetId: ticket.publicId, after: { channel: ticket.channel, type: ticket.type } });
+      return { created: true, ticketId: ticket.id };
+    }),
+  );
   return { created: result.created, ticket: await ticketDetailById(app, actor, result.ticketId) };
 }
 
@@ -457,8 +534,9 @@ export function ageCondition(bucket: (typeof AGE_BUCKETS)[number], now: Date) {
   return to === null ? sql`${hours} >= ${from}` : sql`${hours} >= ${from} and ${hours} < ${to}`;
 }
 
-/** 조직 시간대의 날짜와 같은지. */
-export const onLocalDate = (column: AnyColumn, timezone: string, date: string) => sql`(${column} at time zone ${timezone})::date = ${date}::date`;
+/** 조직 시간대의 그 날짜에 든 시각인지. 날짜 경계를 시각으로 바꿔 범위로 비교하므로 시각 컬럼의 인덱스를 쓴다. */
+export const onLocalDate = (column: AnyColumn, timezone: string, date: string) =>
+  sql`(${column} >= (${date}::date::timestamp at time zone ${timezone}) and ${column} < ((${date}::date + 1)::timestamp at time zone ${timezone}))`;
 
 export type StaffFilters = {
   open?: boolean;
@@ -615,7 +693,24 @@ export async function listTickets(
   const direction = sort === "oldest" ? "asc" : "desc";
   const rows = await app.db
     .select({
-      ticket: tickets,
+      // 목록에 쓰는 칸만 읽는다. 본문·추가 항목 같은 큰 칸은 상세에서만 읽는다.
+      ticket: {
+        publicId: tickets.publicId,
+        number: tickets.number,
+        title: tickets.title,
+        type: tickets.type,
+        status: tickets.status,
+        version: tickets.version,
+        channel: tickets.channel,
+        priority: tickets.priority,
+        urgency: tickets.urgency,
+        impact: tickets.impact,
+        waitingSince: tickets.waitingSince,
+        reopenRequestedAt: tickets.reopenRequestedAt,
+        intakeReviewedAt: tickets.intakeReviewedAt,
+        createdAt: tickets.createdAt,
+        updatedAt: tickets.updatedAt,
+      },
       requesterName: requester.name,
       assigneeRow: { id: assignee.publicId, name: assignee.name },
       teamRow: { id: teams.publicId, name: teams.name },
@@ -669,24 +764,6 @@ export async function listTickets(
   };
 }
 
-/** 조회 범위 안의 티켓을 찾는다. 범위 밖을 식별값으로 직접 부른 요청은 보안 이벤트로 남긴다. */
-export async function findVisible(app: App, actor: Actor, where: SQL, db: Db = app.db, lock = false) {
-  const select = db.select().from(tickets).where(and(where, await ticketScope(db, actor)));
-  const [ticket] = lock ? await select.for("update") : await select;
-  if (ticket) return ticket;
-  const [hidden] = await app.db.select({ id: tickets.id }).from(tickets).where(and(where, eq(tickets.organizationId, actor.organizationId)));
-  if (hidden) {
-    await securityEvent(app.db, {
-      kind: "out_of_scope_access",
-      organizationId: actor.organizationId,
-      userId: actor.userId,
-      apiTokenId: actor.token?.id ?? null,
-      detail: { target: "ticket" },
-    });
-  }
-  throw fail("RESOURCE_NOT_FOUND");
-}
-
 type Ticket = typeof tickets.$inferSelect;
 
 /** 요청자 쪽(요청자·참여자·그 고객사의 고객사 관리자)인지. */
@@ -698,8 +775,6 @@ export async function isRequesterSide(db: Db, actor: Actor, ticket: Ticket) {
     .where(and(eq(ticketParticipants.ticketId, ticket.id), eq(ticketParticipants.userId, actor.userId)));
   return !!row;
 }
-
-export const isOwner = (actor: Actor, ticket: Ticket) => actor.role === "admin" || (actor.role === "agent" && ticket.assigneeUserId === actor.userId);
 
 /** 지금 이 사람이 할 수 있는 동작(코드·상태 정의서 9.3, FSD §8). 화면이 버튼을 고르고 서버도 같은 규칙으로 막는다. */
 export function actionsFor(actor: Actor, ticket: Ticket, ctx: { requesterSide: boolean; reopenWindowOpen: boolean }) {
@@ -995,14 +1070,6 @@ export async function attachmentUrl(app: App, actor: Actor, publicId: string) {
   if (!file || (file.visibility === "internal" && !isStaff(actor.role))) throw fail("RESOURCE_NOT_FOUND");
   await findVisible(app, actor, eq(tickets.id, file.ticketId));
   return app.storage.presignGet(file.storageKey, file.fileName, DOWNLOAD_URL_SECONDS);
-}
-
-export async function activeSubtypes(db: Db, organizationId: number) {
-  return db
-    .select({ code: serviceSubtypes.code, name: serviceSubtypes.name })
-    .from(serviceSubtypes)
-    .where(and(eq(serviceSubtypes.organizationId, organizationId), eq(serviceSubtypes.isActive, true)))
-    .orderBy(asc(serviceSubtypes.sortOrder), asc(serviceSubtypes.id));
 }
 
 export async function ticketOptions(app: App, actor: Actor) {

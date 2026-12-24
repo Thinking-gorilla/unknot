@@ -285,7 +285,8 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
     async taskReview(installationId, fullName, number) {
       type Review = { author: { login: string } | null; state: string; body: string; commit: { oid: string } | null };
       type Pull = {
-        headRefOid: string; baseRefOid: string; merged: boolean; closed: boolean; reviewDecision: string | null;
+        headRefOid: string; baseRefOid: string; headRefName: string; isCrossRepository: boolean;
+        merged: boolean; closed: boolean; reviewDecision: string | null;
         latestOpinionatedReviews: { nodes: Review[]; pageInfo: { hasNextPage: boolean } };
         reviews: { nodes: (Review & { comments: { nodes: { path: string; line: number | null; body: string }[] } })[] };
         commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
@@ -293,7 +294,7 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
       const query = `query($owner:String!, $name:String!, $number:Int!) {
         repository(owner:$owner, name:$name) {
           pullRequest(number:$number) {
-            headRefOid baseRefOid merged closed reviewDecision
+            headRefOid baseRefOid headRefName isCrossRepository merged closed reviewDecision
             latestOpinionatedReviews(first:100) {
               nodes { state author { login } commit { oid } }
               pageInfo { hasNextPage }
@@ -313,6 +314,7 @@ export function createGitHub(env: Env, doFetch: typeof fetch = fetch): GitHub | 
       return {
         sha: pull.headRefOid, base: pull.baseRefOid, merged: pull.merged, closed: pull.closed, approved,
         checksOk: !checks || checks.state === "SUCCESS",
+        branch: pull.headRefName, fork: pull.isCrossRepository,
         reviews: pull.reviews.nodes.map((r) => ({
           author: r.author?.login ?? "—", state: r.state,
           body: [r.body, ...r.comments.nodes.map((c) => c.path + (c.line ? ":" + c.line : "") + " " + c.body)]

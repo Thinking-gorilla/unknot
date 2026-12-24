@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { App } from "../app";
 import { isStaff, type Actor } from "../auth/actor";
@@ -25,6 +25,7 @@ import { assertApproved } from "./approvals";
 import { assertNotDuplicate } from "./relations";
 import { audit } from "./audit";
 import { notify } from "./notify";
+import { createIssueOnce, markedIssues, moveStale, repoContext, STALE_MESSAGE, staleCondition } from "./issue-creation";
 import { iso } from "./paging";
 import { ACTIVE, bumpChangeSet, canWriteProject, NOT_CREATED_WAIT_MS, projectRepositoryView, repoOwners, targetLink, transferView } from "./development";
 import { findVisible, ticketNumber } from "./tickets";
@@ -38,7 +39,6 @@ type Transfer = typeof githubTransfers.$inferSelect;
 
 const STATE_TTL_MS = 10 * 60_000;
 const PREVIEW_TTL_MS = 30 * 60_000;
-const MAX_ATTEMPTS = 5;
 const NO_ID = "00000000-0000-0000-0000-000000000000";
 
 export const reposInput = z.strictObject({ settingsVersion: z.number().int().min(1), repositoryIds: z.array(uuid).max(500) });
@@ -410,15 +410,6 @@ async function lockTransfer(tx: Tx, id: number) {
   return row;
 }
 
-async function repoContext(db: Db, transfer: Transfer) {
-  const [row] = await db
-    .select({ repo: githubRepositories, installation: githubInstallations })
-    .from(githubRepositories)
-    .innerJoin(githubInstallations, eq(githubInstallations.id, githubRepositories.installationRef))
-    .where(eq(githubRepositories.id, transfer.repositoryId));
-  return row;
-}
-
 async function linkIssue(app: App, tx: Tx, transfer: Transfer, issue: GitHubIssue, kind: "created" | "reconciled" | "manual", by: { userId: number | null; reason?: string }) {
   const now = app.now();
   await tx
@@ -463,17 +454,14 @@ async function failTransfer(app: App, tx: Tx, transfer: Transfer, status: "not_c
   });
 }
 
-/**
- * 이관 작업(워커). 만들기 전에 식별표로 기존 이슈를 대조해, 응답 유실 뒤 다시 돌아도 이슈를 두 번 만들지 않는다.
- * 일시 오류(생성 안 됨이 확실)는 큐가 다시 시도하게 던지고, 결과 불명은 확인 필요로 둔다.
- */
+/** 이관 작업(워커). 이슈를 한 번만 만드는 규칙은 issue-creation.ts 에 있다. */
 export async function processTransfer(app: App, transferPublicId: string) {
   const [found] = await app.db.select().from(githubTransfers).where(eq(githubTransfers.publicId, transferPublicId));
   if (!found) return "missing" as const;
   const started = await app.db.transaction(async (tx) => {
     const transfer = await lockTransfer(tx, found.id);
     if (transfer.status !== "queued") return null;
-    const context = await repoContext(tx, transfer);
+    const context = await repoContext(tx, transfer.repositoryId);
     if (!app.github || !context || context.installation.status !== "active" || !context.repo.allowed || !context.repo.accessible) {
       await failTransfer(app, tx, transfer, "not_created", { kind: "config", message: app.github ? "저장소를 쓸 수 없습니다(설치·허용·접근 확인)." : "GitHub 설정이 없습니다." });
       return null;
@@ -488,27 +476,27 @@ export async function processTransfer(app: App, transferPublicId: string) {
   });
   if (!started) return "skipped" as const;
   const { transfer, context } = started;
-  const gh = app.github!;
-  const installationId = context.installation.installationId;
-  try {
-    const existing = (await gh.findIssuesByMarker(installationId, context.repo.fullName, transfer.marker)).filter((i) => i.byApp);
-    if (existing.length > 1) {
-      await app.db.transaction(async (tx) => failTransfer(app, tx, transfer, "needs_review", { kind: "unknown", message: `같은 식별표의 이슈가 ${existing.length}건입니다.` }));
-      return "needs_review" as const;
-    }
-    const issue = existing[0] ?? (await gh.createIssue(installationId, context.repo.fullName, { title: transfer.title, body: transfer.body }));
-    await app.db.transaction((tx) => linkIssue(app, tx, transfer, issue, existing[0] ? "reconciled" : "created", { userId: null }));
-    return "linked" as const;
-  } catch (error) {
-    const gerror = error instanceof GitHubError ? error : new GitHubError("unknown", "처리 중 오류");
-    if (gerror.kind === "temporary" && transfer.attempts < MAX_ATTEMPTS) {
-      await app.db.transaction((tx) => failTransfer(app, tx, transfer, "queued", gerror));
-      throw gerror;
-    }
-    const status = gerror.kind === "unknown" || gerror.kind === "temporary" ? "needs_review" : "not_created";
-    await app.db.transaction((tx) => failTransfer(app, tx, transfer, status, gerror));
-    return status;
-  }
+  return createIssueOnce(app, context, transfer, {
+    linked: (issue, reconciled) => app.db.transaction((tx) => linkIssue(app, tx, transfer, issue, reconciled ? "reconciled" : "created", { userId: null })),
+    failed: (status, error) => app.db.transaction((tx) => failTransfer(app, tx, transfer, status, error)),
+  });
+}
+
+/**
+ * 진행 중으로 남은 이관을 확인 필요로 넘긴다(코드·상태 정의서 10.1). 워커가 GitHub 호출 도중 멈추면 이슈가 만들어졌는지 알 수 없고,
+ * 다시 온 큐 작업은 queued 가 아니라서 건너뛴다. 확인 필요가 되면 다시 대조·수동 연결·미생성 확정으로 풀 수 있다.
+ */
+export async function sweepStaleTransfers(app: App) {
+  const stale = staleCondition(app, githubTransfers);
+  const rows = await app.db.select({ id: githubTransfers.id }).from(githubTransfers).where(stale).orderBy(asc(githubTransfers.lastAttemptAt), asc(githubTransfers.id)).limit(200);
+  return moveStale(rows.map((row) => row.id), "이관", (id) =>
+    app.db.transaction(async (tx) => {
+      const [transfer] = await tx.select().from(githubTransfers).where(and(eq(githubTransfers.id, id), stale)).for("update");
+      if (!transfer) return false;
+      await failTransfer(app, tx, transfer, "needs_review", { kind: "unknown", message: STALE_MESSAGE });
+      return true;
+    }),
+  );
 }
 
 /** 복구 명령의 대상: 경로의 티켓에 속한 이관이어야 한다(API·연동 명세 §9). */
@@ -544,13 +532,13 @@ export async function retryTransfer(app: App, actor: Actor, ticketPublicId: stri
 }
 
 export async function reconcileTransfer(app: App, actor: Actor, ticketPublicId: string, transferPublicId: string, requestId: string) {
-  const gh = github(app);
+  github(app);
   const transfer = await command(app, actor, ticketPublicId, transferPublicId, mineOrAdmin(actor));
   if (transfer.status !== "needs_review") throw fail("INVALID_TRANSITION");
-  const context = await repoContext(app.db, transfer);
+  const context = await repoContext(app.db, transfer.repositoryId);
   if (!context || context.installation.status !== "active") throw fail("REPOSITORY_NOT_USABLE");
   // 대조에서는 새 이슈를 만들지 않는다.
-  const candidates = (await gh.findIssuesByMarker(context.installation.installationId, context.repo.fullName, transfer.marker)).filter((i) => i.byApp);
+  const candidates = await markedIssues(app, context, transfer.marker);
   await app.db.transaction(async (tx) => {
     const locked = await lockTransfer(tx, transfer.id);
     if (locked.status !== "needs_review") throw fail("INVALID_TRANSITION");
@@ -581,7 +569,7 @@ export async function manualLink(app: App, actor: Actor, ticketPublicId: string,
   const gh = github(app);
   const transfer = await command(app, actor, ticketPublicId, transferPublicId, adminOnly(actor));
   if (transfer.status !== "needs_review") throw fail("INVALID_TRANSITION");
-  const context = await repoContext(app.db, transfer);
+  const context = await repoContext(app.db, transfer.repositoryId);
   const issue = await gh.getIssue(context.installation.installationId, context.repo.fullName, input.issueNumber);
   if (!issue) throw invalid("issueNumber", "NOT_ALLOWED");
   const [taken] = await app.db
@@ -603,7 +591,7 @@ export async function unlinkTransfer(app: App, actor: Actor, ticketPublicId: str
   if (transfer.status !== "linked") throw fail("INVALID_TRANSITION");
   const [merged] = await app.db.select({ id: pullRequestLinks.id }).from(pullRequestLinks).where(and(eq(pullRequestLinks.transferId, transfer.id), eq(pullRequestLinks.state, "merged")));
   if (merged) throw fail("INVALID_TRANSITION");
-  const context = await repoContext(app.db, transfer);
+  const context = await repoContext(app.db, transfer.repositoryId);
   // 이슈는 닫지 않고 해제했다는 댓글만 남긴다. 댓글이 실패해도 해제는 한다.
   if (app.github && context.installation.status === "active") {
     await app.github.comment(context.installation.installationId, context.repo.fullName, transfer.issueNumber!, "unknot 티켓과의 연결을 해제했습니다.").catch(() => undefined);

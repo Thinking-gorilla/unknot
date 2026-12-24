@@ -8,6 +8,7 @@ import { activeLinks, canWriteProject, usableRepo } from "../services/developmen
 import { createTask, findProject, getTask, updateTask } from "../services/projects";
 import { analysisInput, analyzeTask } from "../services/task-analysis";
 import { postEntry, resolveSource, searchSources } from "../services/task-sources";
+import { prepareWork } from "../services/task-work";
 import { syncAgent, syncInput } from "../services/local-agents";
 import type { Tool } from "./server";
 
@@ -35,7 +36,10 @@ function record<S extends z.ZodRawShape>(name: string, title: string, descriptio
   const schema = z.strictObject(fields);
   return tool(name, title, description, schema.extend(change), async (app, actor, data, requestId) => {
     const { taskId, expectedVersion, ...values } = z.looseObject(change).parse(data);
-    const result = await updateTask(app, actor, taskId, { expectedVersion, work: action(schema.parse(values)) }, requestId);
+    const work = action(schema.parse(values));
+    // 외부 조회(PR 상태)는 작업을 잠그는 거래 밖에서 먼저 한다.
+    await prepareWork(app, actor, taskId, expectedVersion, work);
+    const result = await updateTask(app, actor, taskId, { expectedVersion, work }, requestId);
     return { version: result.version, missing: result.work.missing, ...untrusted({ event: result.work.events.at(-1) }) };
   }, { external });
 }

@@ -2,14 +2,14 @@ import { and, asc, desc, eq, gte, ilike, lte, ne, sql } from "drizzle-orm";
 import type { App } from "../app";
 import type { Actor } from "../auth/actor";
 import { auditLogs, customers, mailDeliveries, organizations, projects, requestForms, users, widgets, type AuditTarget, type TicketType } from "../db/schema";
-import { initProject } from "./projects";
+import { isUniqueViolation } from "./db-errors";
+import { duplicateName, initProject } from "./projects";
 import { organizationView } from "./teams";
 import { fail, invalid } from "../http/errors";
 import { audit } from "./audit";
 import { afterCursor, cursorTime, iso, pageOf } from "./paging";
 
-const isUnique = (error: unknown) =>
-  (error as { code?: string; cause?: { code?: string } }).code === "23505" || (error as { cause?: { code?: string } }).cause?.code === "23505";
+const isUnique = (error: unknown) => isUniqueViolation(error);
 
 /** 바뀐 항목만 before/after 로 뽑는다. */
 function diff<T extends Record<string, unknown>>(before: T, after: Partial<T>) {
@@ -207,7 +207,7 @@ type Project = typeof projects.$inferSelect;
 const projectView = (row: Project, hasWidget: boolean) => ({ id: row.publicId, name: row.name, isActive: row.isActive, hasWidget });
 
 export async function listProjects(app: App, actor: Actor, query: { query: string | null; isActive: string | null }) {
-  // 관리 화면 목록. 한 번에 500개까지 순번 내림차순으로 준다.
+  // 관리 화면의 목록과 선택지가 함께 쓴다. 빠지는 프로젝트가 없게 모두 순번 내림차순으로 준다.
   const rows = await app.db
     .select({ row: projects, hasWidget: sql<boolean>`exists (select 1 from ${widgets} where ${widgets.projectId} = ${projects.id})` })
     .from(projects)
@@ -218,8 +218,7 @@ export async function listProjects(app: App, actor: Actor, query: { query: strin
         query.isActive === null ? undefined : eq(projects.isActive, query.isActive === "true"),
       ),
     )
-    .orderBy(desc(projects.id))
-    .limit(500);
+    .orderBy(desc(projects.id));
   return { items: rows.map((r) => projectView(r.row, r.hasWidget)), nextCursor: null };
 }
 
@@ -240,12 +239,14 @@ async function assertProjectNameFree(app: App, actor: Actor, name: string, excep
 
 export async function createProject(app: App, actor: Actor, input: { name: string }, requestId: string) {
   await assertProjectNameFree(app, actor, input.name);
-  return app.db.transaction(async (tx) => {
-    const [row] = await tx.insert(projects).values({ organizationId: actor.organizationId, name: input.name }).returning();
-    await initProject(tx, row, actor);
-    await audit(tx, { actor, requestId }, { action: "project.created", targetType: "project", targetId: row.publicId, after: { name: row.name } });
-    return projectView(row, false);
-  });
+  return app.db
+    .transaction(async (tx) => {
+      const [row] = await tx.insert(projects).values({ organizationId: actor.organizationId, name: input.name }).returning();
+      await initProject(tx, row, actor);
+      await audit(tx, { actor, requestId }, { action: "project.created", targetType: "project", targetId: row.publicId, after: { name: row.name } });
+      return projectView(row, false);
+    })
+    .catch(duplicateName);
 }
 
 async function findProject(app: App, actor: Actor, publicId: string) {
@@ -264,11 +265,13 @@ export async function updateProject(app: App, actor: Actor, publicId: string, in
   if (willBeActive && (input.name !== undefined || !row.isActive)) await assertProjectNameFree(app, actor, input.name ?? row.name, row.id);
   const [hasWidget] = await app.db.select({ id: widgets.id }).from(widgets).where(eq(widgets.projectId, row.id));
   if (!change.changed) return projectView(row, !!hasWidget);
-  return app.db.transaction(async (tx) => {
-    const [updated] = await tx.update(projects).set(change.after).where(eq(projects.id, row.id)).returning();
-    await audit(tx, { actor, requestId }, { action: "project.updated", targetType: "project", targetId: row.publicId, before: change.before, after: change.after });
-    return projectView(updated, !!hasWidget);
-  });
+  return app.db
+    .transaction(async (tx) => {
+      const [updated] = await tx.update(projects).set(change.after).where(eq(projects.id, row.id)).returning();
+      await audit(tx, { actor, requestId }, { action: "project.updated", targetType: "project", targetId: row.publicId, before: change.before, after: change.after });
+      return projectView(updated, !!hasWidget);
+    })
+    .catch(duplicateName);
 }
 
 /** HTTPS 출처만 받고 호스트·기본 포트를 정규화한 뒤 중복을 지운다. */

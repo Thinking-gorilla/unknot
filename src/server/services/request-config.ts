@@ -9,7 +9,7 @@ import { uuid } from "../http/input";
 import type { Db } from "./accounts";
 import { audit } from "./audit";
 // tickets.ts가 이 모듈을 불러오므로, 모듈을 읽을 때 쓰는 값은 여기 둔다(순환 참조).
-import { activeSubtypes, ALLOWED_EXTRA, type TicketFields } from "./tickets";
+import { activeSubtypes, ALLOWED_EXTRA, type TicketFields } from "./ticket-core";
 
 const TICKET_TYPES = ["incident", "bug", "service_request", "improvement"] as const;
 

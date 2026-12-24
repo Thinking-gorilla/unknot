@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addBusinessMinutes, businessMinutesBetween, DEFAULT_HOURS, validHours, zonedInstant, type Calendar } from "@/server/services/business-time";
+import { addBusinessMinutes, addBusinessMinutesCapped, BusinessTimeRangeError, businessMinutesBetween, DEFAULT_HOURS, fitsCalendar, validHours, zonedInstant, type Calendar } from "@/server/services/business-time";
 
 const seoul: Calendar = { timezone: "Asia/Seoul", hours: DEFAULT_HOURS, holidays: new Set(["2026-12-25"]) };
 const at = (local: string) => new Date(zonedInstant(local.slice(0, 10), local.slice(11, 16), "Asia/Seoul"));
@@ -37,5 +37,21 @@ describe("업무시간 계산", () => {
     expect(validHours([[{ start: "10:00", end: "09:00" }], [], [], [], [], [], []])).toBe(false);
     expect(validHours([[{ start: "09:00", end: "12:00" }, { start: "11:00", end: "13:00" }], [], [], [], [], [], []])).toBe(false);
     expect(validHours([[{ start: "09:00", end: "12:00" }, { start: "13:00", end: "18:00" }], [], [], [], [], [], []])).toBe(true);
+  });
+
+  it("캘린더로 닿지 못하는 목표는 기한 계산에서 오류 대신 3년 뒤로 잡고, 정책 검사에서는 366일 기준으로 거른다", () => {
+    // 일주일에 1시간(월 09:00~10:00)만 여는 캘린더
+    const hourly: Calendar = { timezone: "Asia/Seoul", hours: [[{ start: "09:00", end: "10:00" }], [], [], [], [], [], []], holidays: new Set() };
+    const from = at("2026-12-10 10:00");
+    // 30일(43,200분) 목표는 720주가 걸린다.
+    expect(() => addBusinessMinutes(hourly, from, 43_200)).toThrow(BusinessTimeRangeError);
+    const capped = addBusinessMinutesCapped(hourly, from, 43_200);
+    expect(Math.round((capped.getTime() - from.getTime()) / 86_400_000)).toBe(1098);
+    // 닿는 목표는 그대로 계산한다.
+    expect(addBusinessMinutesCapped(hourly, from, 90).toISOString()).toBe(at("2026-12-21 09:30").toISOString());
+    expect(fitsCalendar(hourly, from, 43_200)).toBe(false);
+    expect(fitsCalendar(hourly, from, 52 * 60)).toBe(true);
+    expect(fitsCalendar(hourly, from, 53 * 60)).toBe(false);
+    expect(fitsCalendar(seoul, from, 43_200)).toBe(true);
   });
 });

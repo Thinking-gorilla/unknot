@@ -22,6 +22,20 @@
       "when": 1798068082931,
       "tag": "0002_local_agent",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798071646391,
+      "tag": "0003_integrity_and_sweeps",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798071654567,
+      "tag": "0004_retention_grants",
+      "breakpoints": true
     }
   ]
 }

@@ -6,6 +6,7 @@ import {
   businessCalendars,
   calendarHolidays,
   customers,
+  olaPolicies,
   slaPolicies,
   teams,
   ticketDeadlines,
@@ -15,11 +16,11 @@ import {
   type BusinessHours,
   type SlaTargets,
 } from "../db/schema";
-import { fail, invalid } from "../http/errors";
+import { fail, invalid, logError } from "../http/errors";
 import { text, uuid } from "../http/input";
 import type { Db } from "./accounts";
 import { audit } from "./audit";
-import { addBusinessMinutes, businessMinutesBetween, validHours, validTimezone, type Calendar } from "./business-time";
+import { addBusinessMinutesCapped, businessMinutesBetween, fitsCalendar, validHours, validTimezone, type Calendar } from "./business-time";
 import { handlersOf, notify, teamMemberIds } from "./notify";
 import { iso } from "./paging";
 import { deadlineState } from "./sla-state";
@@ -56,8 +57,8 @@ async function policyFor(db: Db, ticket: Pick<Ticket, "organizationId" | "custom
 
 function schedule(cal: Calendar, d: Pick<Deadline, "startedAt" | "targetMinutes" | "pausedMinutes">, warnPercent: number) {
   return {
-    warnAt: addBusinessMinutes(cal, d.startedAt, Math.floor((d.targetMinutes * warnPercent) / 100) + d.pausedMinutes),
-    dueAt: addBusinessMinutes(cal, d.startedAt, d.targetMinutes + d.pausedMinutes),
+    warnAt: addBusinessMinutesCapped(cal, d.startedAt, Math.floor((d.targetMinutes * warnPercent) / 100) + d.pausedMinutes),
+    dueAt: addBusinessMinutesCapped(cal, d.startedAt, d.targetMinutes + d.pausedMinutes),
   };
 }
 
@@ -164,6 +165,7 @@ export async function sweepSla(app: App) {
     .limit(200);
   let sent = 0;
   for (const { id } of due) {
+    // 한 건이 실패해도 나머지 기한의 경고·초과 알림은 계속 보낸다.
     await app.db.transaction(async (tx) => {
       const [d] = await tx.select().from(ticketDeadlines).where(eq(ticketDeadlines.id, id)).for("update");
       const [ticket] = await tx.select().from(tickets).where(eq(tickets.id, d.ticketId));
@@ -185,7 +187,7 @@ export async function sweepSla(app: App) {
       await tx.insert(ticketEvents).values({ ticketId: ticket.id, kind, isPublic: false, detail });
       await notify(app, tx, { kind, organizationId: ticket.organizationId, userIds: [...new Set(ids)], ticket, detail });
       sent++;
-    });
+    }).catch((error: unknown) => logError(`[worker] SLA 알림 실패 (deadlineId=${id})`, error));
   }
   return { sent };
 }
@@ -297,6 +299,14 @@ export async function updateCalendar(app: App, actor: Actor, publicId: string, i
       await tx.delete(calendarHolidays).where(eq(calendarHolidays.calendarId, row.id));
       if (input.holidays.length) await tx.insert(calendarHolidays).values(input.holidays.map((h) => ({ calendarId: row.id, holidayDate: h.date, name: h.name })));
     }
+    // 영업 구간이나 휴일을 줄여서, 이 캘린더를 쓰는 활성 정책의 목표가 닿지 않게 되면 막는다(코드·상태 정의서 14.1).
+    if (input.hours !== undefined || input.holidays !== undefined || input.timezone !== undefined) {
+      const cal = await loadCalendar(tx, row.id);
+      const policies = await tx.select({ targets: slaPolicies.targets }).from(slaPolicies).where(and(eq(slaPolicies.calendarId, row.id), eq(slaPolicies.isActive, true)));
+      const olas = await tx.select({ minutes: olaPolicies.targetMinutes }).from(olaPolicies).where(and(eq(olaPolicies.calendarId, row.id), eq(olaPolicies.isActive, true)));
+      const longest = Math.max(0, ...policies.map((p) => longestTarget(p.targets)), ...olas.map((o) => o.minutes));
+      if (longest > 0 && !fitsCalendar(cal, app.now(), longest)) throw invalid(input.hours !== undefined ? "hours" : "holidays", "NOT_ALLOWED");
+    }
     await audit(tx, { actor, requestId }, {
       action: "business_calendar.updated",
       targetType: "business_calendar",
@@ -372,6 +382,14 @@ async function resolvePolicyRefs(tx: Db, actor: Actor, input: Partial<z.infer<ty
   return out;
 }
 
+/** 정책의 가장 긴 목표(업무분). */
+const longestTarget = (targets: SlaTargets) => Math.max(...Object.values(targets).flatMap((pair) => [pair.response, pair.resolution]));
+
+/** 목표가 그 캘린더의 영업 구간으로 닿을 수 있어야 한다(코드·상태 정의서 14.1). 닿지 않으면 기한을 계산할 수 없다. */
+async function assertTargetsFit(app: App, tx: Db, calendarId: number, targets: SlaTargets) {
+  if (!fitsCalendar(await loadCalendar(tx, calendarId), app.now(), longestTarget(targets))) throw invalid("targets", "NOT_ALLOWED");
+}
+
 async function scopeTaken(tx: Db, organizationId: number, customerId: number | null, exceptId = 0) {
   const [row] = await tx
     .select({ id: slaPolicies.id })
@@ -409,6 +427,7 @@ export async function createPolicy(app: App, actor: Actor, input: z.infer<typeof
   return app.db.transaction(async (tx) => {
     const refs = await resolvePolicyRefs(tx, actor, input);
     if (await scopeTaken(tx, actor.organizationId, refs.customerId ?? null)) throw invalid("customerId", "DUPLICATE");
+    await assertTargetsFit(app, tx, refs.calendarId!, input.targets as SlaTargets);
     const [row] = await tx
       .insert(slaPolicies)
       .values({ organizationId: actor.organizationId, name: input.name, calendarId: refs.calendarId!, targets: input.targets as SlaTargets, ...refs })
@@ -431,6 +450,9 @@ export async function updatePolicy(app: App, actor: Actor, publicId: string, inp
     const active = refs.isActive ?? row.isActive;
     const customerId = refs.customerId !== undefined ? refs.customerId : row.customerId;
     if (active && (await scopeTaken(tx, actor.organizationId, customerId, row.id))) throw invalid("customerId", "DUPLICATE");
+    if (active && (refs.targets !== undefined || refs.calendarId !== undefined || !row.isActive)) {
+      await assertTargetsFit(app, tx, refs.calendarId ?? row.calendarId, refs.targets ?? row.targets);
+    }
     const [updated] = await tx.update(slaPolicies).set({ ...refs, version: row.version + 1, updatedAt: app.now() }).where(eq(slaPolicies.id, row.id)).returning();
     await audit(tx, { actor, requestId }, {
       action: "sla_policy.updated",

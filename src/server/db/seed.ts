@@ -25,7 +25,7 @@ export async function runSeed(connectionString: string) {
   if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_SEED !== "1") {
     throw new Error("운영 환경에는 시드 데이터를 넣지 않습니다. 첫 관리자는 `admin bootstrap` 으로 만드세요.");
   }
-  const { db, close } = createDatabase(connectionString);
+  const { db, close } = createDatabase(connectionString, { statementTimeoutMs: 0, idleInTransactionTimeoutMs: 0 });
   try {
     return await db.transaction(async (tx) => {
       const [existing] = await tx.select().from(organizations).where(eq(organizations.name, SEED_ORGANIZATION));

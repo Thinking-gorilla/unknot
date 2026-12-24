@@ -1,6 +1,8 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { POST as mcp } from "@/app/api/v1/mcp/route";
+import { sql } from "drizzle-orm";
+import { PROTOCOL_VERSION } from "@/lib/agent";
 import { randomToken, sha256 } from "@/server/security/keys";
 import { apiTokens } from "@/server/db/schema";
 import { runLocalMcpTest } from "../helpers/local-mcp";
@@ -131,9 +133,25 @@ it("최신 변경에 대한 검증, 리뷰, 병합과 브라우저 QA가 모두 
   const qa = { kind: "qa", repo, before: base, sha, reproduced: true, fixed: true, regression: true, note: "비교" };
   expect((await work.record(verify)).status).toBe(200);
   expect((await work.record(qa)).status).toBe(409);
-  const snapshot = { sha, base, approved: false, merged: false, closed: false, checksOk: true, reviews: [] };
-  github.client.taskReview = async () => snapshot;
-  await work.record(review);
+  const snapshot = { sha, base, approved: false, merged: false, closed: false, checksOk: true, reviews: [], branch: "unknot/" + work.params.taskId, fork: false };
+  // 다른 작업의 브랜치, 포크, 브랜치 정보가 없는 PR은 이 작업의 PR로 기록할 수 없다.
+  for (const foreign of [{ branch: "unknot/" + params.taskId }, { branch: "main" }, { fork: true }, { branch: undefined }]) {
+    github.client.taskReview = async () => ({ ...snapshot, approved: true, merged: true, closed: true, ...foreign });
+    const refused = await work.record(review);
+    expect(refused.status).toBe(422);
+    expect(refused.body.error.fields).toEqual([{ field: "number", code: "NOT_ALLOWED" }]);
+  }
+  // PR 상태는 작업 행을 잠그기 전에 읽는다. 잠근 뒤에 읽으면 아래 질의가 잠금 때문에 실패한다.
+  let looked = 0;
+  github.client.taskReview = async () => {
+    looked++;
+    await t.db.execute(sql`select 1 from tasks where public_id = ${work.params.taskId} for update nowait`);
+    return snapshot;
+  };
+  const recorded = await work.record(review);
+  expect(recorded.status).toBe(200);
+  expect(looked).toBe(1);
+  expect(recorded.body.work.events.map((e: { evidence?: string }) => e.evidence)).toEqual(["self_reported", "github"]);
   await work.record({ ...qa, regression: false });
   expect((await work.patch({ status: "done" })).body.error.missing.join()).toContain("리뷰 승인");
   Object.assign(snapshot, { approved: true, merged: true, closed: true });
@@ -248,7 +266,8 @@ it("서버 MCP로 원본을 묶고 승인한 공수만 한 번 게시하며 AI �
   github.installations.set(42, { accountLogin: "demo", repos: [{ fullName: repo, repoId: 11, isPrivate: true }], users: [] });
   const item = github.addIssue(repo, "연결 시험");
   github.client.taskCode = async () => ({ sha, files: ["const n = 0;"] });
-  github.client.taskReview = async () => ({ sha, base, approved: false, merged: false, checksOk: true, closed: false, reviews: [] });
+  let pull = "";
+  github.client.taskReview = async () => ({ sha, base, approved: false, merged: false, checksOk: true, closed: false, reviews: [], branch: pull, fork: false });
   t.app.ai = { model: "test", recommend: async () => { throw Error(); }, analyzeCode: async () => ({
     note: "초기값", evidence: [{ path: "file.ts", line: 1 }],
   }) };
@@ -278,8 +297,35 @@ it("서버 MCP로 원본을 묶고 승인한 공수만 한 번 게시하며 AI �
     expect(remote.mock.calls.filter(([, init]) => init.method === "POST")).toHaveLength(1);
     const analysis = await writer.call("analyze_task_code", { taskId, expectedVersion: 4, repo, paths: ["file.ts"], confirm: true });
     expect(analysis.untrustedContent.event.action.files).toEqual(["file.ts:1"]);
+    expect((await writer.call("refresh_task_pr", { taskId, expectedVersion: 5, repo, number: 9 }, true)).error.fields[0]).toEqual({ field: "number", code: "NOT_ALLOWED" });
+    pull = "unknot/" + taskId;
     const review = await writer.call("refresh_task_pr", { taskId, expectedVersion: 5, repo, number: 9 });
     expect(review.missing.join()).toContain("리뷰 승인");
+    // 게시 실패는 사유에 따라 다르게 남긴다.
+    const posts = () => remote.mock.calls.filter(([, init]) => init.method === "POST").length;
+    const attempt = async (reply: () => Promise<Response>, expectError: boolean) => {
+      const version = (await writer.call("get_task", { taskId })).untrustedContent.task.version;
+      const entry = (await writer.call("log_task_time", { taskId, expectedVersion: version, minutes: 5, note: "추가 확인" })).untrustedContent.event.id;
+      const request = { taskId, url, entry, expectedVersion: version + 1 };
+      const { confirmation } = await writer.call("preview_task_post", request);
+      // 게시 전에 원본을 한 번 더 조회한다. 그 조회는 성공하고 등록 요청만 실패하게 한다.
+      remote.mockImplementationOnce(async () => Response.json(jiraIssue)).mockImplementationOnce(reply);
+      const result = await writer.call("post_task_entry", { ...request, confirmation, confirm: true }, expectError);
+      const last = (await writer.call("get_task", { taskId })).untrustedContent.task.work.events.at(-1).action;
+      return { result, last, entry };
+    };
+    // 원본이 거절하면(4xx) 등록되지 않은 것이 확실하므로 미전송으로 남겨 다시 보낼 수 있다.
+    const before = posts();
+    const refused = await attempt(async () => Response.json({}, { status: 403 }), true);
+    expect(refused.result.error.code).toBe("ISSUE_LOOKUP_FAILED");
+    expect(refused.last).toMatchObject({ kind: "not_sent", entry: refused.entry });
+    // 응답을 받지 못했거나 서버 오류면 등록 여부를 알 수 없으므로 전송 중으로 둔다.
+    for (const reply of [async () => { throw new TypeError("fetch failed"); }, async () => Response.json({}, { status: 503 })]) {
+      const lost = await attempt(reply, true);
+      expect(lost.result.error.code).toBe("POST_UNCONFIRMED");
+      expect(lost.last).toMatchObject({ kind: "sending", entry: lost.entry });
+    }
+    expect(posts()).toBe(before + 3);
   } finally {
     vi.unstubAllGlobals();
     t.app.env = env;
@@ -300,15 +346,23 @@ it("PC는 본인만 선택하고 중지하며 다른 토큰은 같은 실행기�
   const stranger = await connectMcp(tokens.agent);
   const deviceId = crypto.randomUUID();
   const info = { name: "local", repo, path: "/tmp/project", verify: true, qa: false, tools: [{ provider: "ollama", models: ["demo"] }] };
-  const sync = (report?: object) => owner.call("sync_local_agent", { deviceId, info, report });
+  const sync = (report?: object) => owner.call("sync_local_agent", { deviceId, info, report, protocol: PROTOCOL_VERSION });
   const start = { kind: "start", deviceId, expectedVersion: 1, confirm: true, spec: { action: "verify" } };
   const send = (body: object, c = admin) => c.call(agentJob, "POST", "/x", { params, body });
   const read = (c = admin) => c.call(agentState, "GET", "/x", { params });
   try {
+    // 형식 번호가 다르거나 없는 실행기는 등록하지 않고 다시 빌드하라고 알린다.
+    for (const protocol of [undefined, PROTOCOL_VERSION + 1]) {
+      const refused = await owner.call("sync_local_agent", { deviceId, info, protocol });
+      expect(refused).toMatchObject({ outdated: true, protocol: PROTOCOL_VERSION });
+      expect(refused.message).toContain("pnpm cli:build");
+      expect(refused.job).toBeUndefined();
+    }
+    expect((await read()).body.devices).toHaveLength(0);
     await sync();
     expect((await read()).body.devices[0].id).toBe(deviceId);
     expect((await read(agent)).body.devices).toHaveLength(0);
-    expect((await stranger.call("sync_local_agent", { deviceId, info }, true)).error.code).toBe("ACTION_NOT_ALLOWED");
+    expect((await stranger.call("sync_local_agent", { deviceId, info, protocol: PROTOCOL_VERSION }, true)).error.code).toBe("ACTION_NOT_ALLOWED");
     expect((await send(start, agent)).status).toBe(409);
     expect((await send({ ...start, confirm: false })).status).toBeGreaterThanOrEqual(400);
     expect((await send({ ...start, spec: { action: "verify", command: "pwd" } })).status).toBeGreaterThanOrEqual(400);
@@ -330,11 +384,24 @@ it("PC는 본인만 선택하고 중지하며 다른 토큰은 같은 실행기�
     const row = (await read()).body.jobs[0];
     expect(row.state).toBe("cancelled");
     expect(row.report.diff).toBeUndefined();
+    // 끝난 실행에 다시 온 보고는 버린다. 처음 받은 결과가 남는다.
+    expect((await sync({ ...progress, finish: "success" })).stop).toBe(true);
+    expect((await read()).body.jobs[0].state).toBe("cancelled");
     expect((await send(start)).status).toBe(200);
+    const { job: later } = await sync();
     t.advance(50_000);
     expect((await read()).body.devices).toHaveLength(0);
+    expect((await read()).body.jobs[0].state).toBe("failed");
+    // 연결이 끊겨 만료된 실행: 진행 보고는 받지 않고 중지를 알린다. 새 작업도 주지 않는다.
+    expect(await sync({ jobId: later.id, log: "검증 중" })).toEqual({ stop: true });
     expect((await sync()).job).toBeUndefined();
     expect((await read()).body.jobs[0].state).toBe("failed");
+    // PC가 뒤늦게 보낸 첫 결과는 받는다. 그 뒤에 온 결과와 다른 실행기의 보고는 받지 않는다.
+    await sync({ jobId: later.id, log: "검증 통과", finish: "success", result: "ok" });
+    expect((await read()).body.jobs[0]).toMatchObject({ id: later.id, state: "success", report: { log: "검증 통과", result: "ok" } });
+    await sync({ jobId: later.id, log: "다시 보냄", finish: "failed" });
+    expect((await read()).body.jobs[0]).toMatchObject({ state: "success", report: { log: "검증 통과" } });
+    expect(await sync({ jobId: crypto.randomUUID(), log: "없는 실행", finish: "success" })).toEqual({ stop: true });
   } finally {
     await owner.close();
     await stranger.close();

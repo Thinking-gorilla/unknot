@@ -75,14 +75,17 @@ export function normalizeSource(ip: string | null | undefined) {
 }
 
 /**
- * 요청의 발신 주소. cloudflare 는 CF-Connecting-IP 만 믿는다. none 은 Next.js 가 연결 주소로 채운
- * X-Forwarded-For 의 마지막 값을 쓴다(앞단 없이 직접 열어 둔 서버에서는 호출자가 이 머리글을 꾸밀 수 있으므로
- * 운영은 cloudflare 로 둔다).
+ * 요청의 발신 주소. 호출자가 꾸밀 수 있는 값은 쓰지 않는다.
+ *
+ * 라우트 핸들러는 연결(소켓) 주소를 알 수 없다. Next.js 는 X-Forwarded-For 가 비어 있을 때만 연결 주소로 채우고
+ * 호출자가 보낸 값은 그대로 두므로(next/dist/server/base-server.js), 이 머리글은 어느 모드에서도 믿지 않는다.
+ *
+ * - cloudflare: Cloudflare 가 덮어쓰는 CF-Connecting-IP 만 쓴다. 없으면 "unknown" 이다(터널을 거치지 않은 요청).
+ *   터널을 거쳤는지는 코드가 확인하지 못한다. web 포트를 터널 밖에서 열지 않는 배포 구성이 이 값을 지킨다(기술 스펙 7.1).
+ * - none: 발신 주소를 알 수 없으므로 모든 요청이 "unknown" 한 발신지다. 발신지별 한도는 전체 한도로 동작하고,
+ *   허용 주소를 건 토큰은 거절된다.
  */
 export function sourceOf(headers: Headers, trustedProxy: "cloudflare" | "none") {
-  if (trustedProxy === "cloudflare") {
-    const viaCloudflare = headers.get("cf-connecting-ip");
-    if (viaCloudflare) return normalizeSource(viaCloudflare);
-  }
-  return normalizeSource(headers.get("x-forwarded-for")?.split(",").at(-1));
+  if (trustedProxy !== "cloudflare") return "unknown";
+  return normalizeSource(headers.get("cf-connecting-ip"));
 }

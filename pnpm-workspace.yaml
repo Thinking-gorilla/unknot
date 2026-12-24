@@ -3,3 +3,7 @@ ignoredBuiltDependencies:
   - unrs-resolver
 onlyBuiltDependencies:
   - esbuild
+# 간접 의존성의 알려진 취약점(GHSA-67mh-4wv8-2f99, GHSA-fchq-xxfc-3c5m)을 고친 버전으로 올린다. 상위 패키지가 올리면 지운다.
+overrides:
+  "@esbuild-kit/core-utils>esbuild": "^0.28.2"
+  "hono@<4.13.26": "^4.13.26"

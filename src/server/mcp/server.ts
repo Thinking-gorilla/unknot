@@ -4,12 +4,13 @@ import { z } from "zod";
 import type { App } from "../app";
 import { authenticateToken, bearerToken, denyToken, isCustomerRole, isStaff, requireScope, type Actor } from "../auth/actor";
 import type { TokenScope } from "../db/schema";
-import { ApiError, errorBody, fail } from "../http/errors";
+import { ApiError, errorBody, fail, logError } from "../http/errors";
 import { parseInput, uuid } from "../http/input";
 import { sourceOf } from "../security/keys";
 import { queueSummary } from "../services/dashboard";
 import * as projects from "../services/projects";
 import * as repos from "../services/project-repositories";
+import { prepareWork } from "../services/task-work";
 import * as ops from "../services/ticket-ops";
 import * as tickets from "../services/tickets";
 import { workTools } from "./work";
@@ -318,6 +319,8 @@ export const TOOLS: Tool[] = [
     input: updateTaskInput,
     async run(app, actor, input: z.infer<typeof updateTaskInput>, requestId) {
       const { taskId, ...body } = input;
+      // 외부 조회(PR 상태)는 작업을 잠그는 거래 밖에서 먼저 한다.
+      await prepareWork(app, actor, taskId, body.expectedVersion, body.work);
       return projects.updateTask(app, actor, taskId, body, requestId);
     },
   },
@@ -347,7 +350,7 @@ export async function handleMcp(app: App, req: Request): Promise<Response> {
     if (!actor.token!.allowMcp) await denyToken(app, actor, "mcp");
   } catch (error) {
     if (error instanceof ApiError) return refuse(error, requestId);
-    console.error(`[mcp] ${requestId}`, error);
+    logError(`[mcp] ${requestId}`, error);
     return refuse(new ApiError("INTERNAL_ERROR"), requestId);
   }
 
@@ -370,7 +373,7 @@ export async function handleMcp(app: App, req: Request): Promise<Response> {
           const result = await tool.run(app, actor, parseInput(tool.input, args ?? {}) as never, requestId);
           return { content: [{ type: "text" as const, text: JSON.stringify(result) }] };
         } catch (error) {
-          if (!(error instanceof ApiError)) console.error(`[mcp] ${requestId} ${tool.name}`, error);
+          if (!(error instanceof ApiError)) logError(`[mcp] ${requestId} ${tool.name}`, error);
           const body = errorBody(error instanceof ApiError ? error : new ApiError("INTERNAL_ERROR"), requestId);
           return { isError: true, content: [{ type: "text" as const, text: JSON.stringify(body) }] };
         }

@@ -1,4 +1,5 @@
 import { PgBoss } from "pg-boss";
+import { logError } from "../http/errors";
 import type { Db } from "../services/accounts";
 
 export const MAIL_QUEUE = "mail.send";
@@ -43,26 +44,41 @@ export function executorOf(tx: Db) {
 
 export function createQueue(connectionString: string): Queue {
   let ready: Promise<PgBoss> | undefined;
-  const boss = () =>
-    (ready ??= (async () => {
+  /** 이 프로세스가 이미 만든(있는 것을 확인한) 큐. 넣을 때마다 다시 확인하지 않는다. */
+  const known = new Set<string>([MAIL_QUEUE]);
+  const boss = () => {
+    if (ready) return ready;
+    const attempt = (async () => {
       // 웹은 작업을 넣기만 한다. 감독·예약은 워커가 한다.
       const instance = new PgBoss({ connectionString, supervise: false, schedule: false, max: 2, createSchema: false });
-      instance.on("error", (error) => console.error("[queue]", error));
+      instance.on("error", (error) => logError("[queue]", error));
       await instance.start();
       await instance.createQueue(MAIL_QUEUE);
       return instance;
-    })());
+    })();
+    ready = attempt;
+    // 시작에 실패하면 그 실패를 붙들고 있지 않는다. 다음 요청이 다시 시작을 시도한다.
+    attempt.catch(() => {
+      if (ready === attempt) ready = undefined;
+    });
+    return attempt;
+  };
   return {
     async sendMail(tx, deliveryPublicId) {
       await (await boss()).send(MAIL_QUEUE, { deliveryId: deliveryPublicId }, { ...MAIL_RETRY, db: executorOf(tx) });
     },
     async send(tx, queue, data, options = {}) {
       const instance = await boss();
-      await instance.createQueue(queue);
+      if (!known.has(queue)) {
+        await instance.createQueue(queue);
+        known.add(queue);
+      }
       await instance.send(queue, data, { ...sendOptionsOf(options), db: executorOf(tx) });
     },
     async stop() {
-      if (ready) await (await ready).stop({ graceful: false });
+      const started = ready;
+      ready = undefined;
+      if (started) await (await started.catch(() => null))?.stop({ graceful: false });
     },
   };
 }

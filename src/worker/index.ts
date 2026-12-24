@@ -2,6 +2,7 @@ import "dotenv/config";
 import { hostname } from "node:os";
 import nodemailer from "nodemailer";
 import { readEnv } from "@/server/env";
+import { logError } from "@/server/http/errors";
 import { createGitHub } from "@/server/integrations/github";
 import { createTriageModel } from "@/server/integrations/ai";
 import { createStorage } from "@/server/integrations/storage";
@@ -40,6 +41,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error("[worker] 시작 실패", error);
+  logError("[worker] 시작 실패", error);
   process.exit(1);
 });

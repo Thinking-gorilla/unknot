@@ -1,4 +1,5 @@
-import { and, eq, ilike, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, ilike, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { TICKET_WORK_PHASES } from "@/lib/ticket-work";
 import type { App } from "../app";
@@ -32,7 +33,7 @@ import {
   type TicketEventKind,
   type TicketStatus,
 } from "../db/schema";
-import { fail, invalid } from "../http/errors";
+import { fail, invalid, logError } from "../http/errors";
 import { bodyText, text, uuid } from "../http/input";
 import type { Db, Tx } from "./accounts";
 import { audit } from "./audit";
@@ -49,6 +50,7 @@ import {
   MAX_ATTACHMENTS,
   requestHashOf,
   TICKET_TYPES,
+  withUploads,
 } from "./tickets";
 import { syncDeadlines } from "./sla";
 import { IMPACTS, priorityOf, URGENCIES } from "./triage";
@@ -58,7 +60,6 @@ import { assertApproved, ensureApproval, rejectedRequest } from "./approvals";
 import { syncOla } from "./ola";
 import { primaryOf } from "./relations";
 
-export { canWriteProject };
 
 type Ticket = typeof tickets.$inferSelect;
 
@@ -407,7 +408,9 @@ export async function addMessage(app: App, actor: Actor, publicId: string, input
     await requireScope(app, actor, [input.visibility === "internal" ? "notes:write" : "tickets:write"]);
   }
   const hash = requestHashOf({ ticket: publicId, ...input, mentions: input.mentions ?? [], attachments: (input.attachments ?? []).map((a) => a.uploadId) });
-  const result = await app.db.transaction(async (tx) => {
+  // 첨부는 트랜잭션 밖에서 확인·복사한다(티켓 행 잠금을 쥔 채 저장소를 기다리지 않는다).
+  const owner = { userId: actor.userId };
+  const result = await withUploads(app, { organizationId: actor.organizationId, ticketPublicId: publicId }, input.attachments ?? [], owner, (prepared) => app.db.transaction(async (tx) => {
     const ticket = await lockTicket(app, tx, actor, publicId);
     const replay = await replayOf(tx, actor, key, hash);
     if (replay) {
@@ -450,13 +453,13 @@ export async function addMessage(app: App, actor: Actor, publicId: string, input
       await tx.insert(messageMentions).values(mentioned.map((userId) => ({ messageId: message.id, userId })));
       await notify(app, tx, { kind: "mentioned", organizationId: ticket.organizationId, userIds: mentioned, actorUserId: actor.userId, ticket, detail: { by: actor.name } });
     }
-    await attachUploads(app, tx, ticket, input.attachments ?? [], { userId: actor.userId }, { messageId: message.id, visibility: input.visibility });
+    await attachUploads(app, tx, ticket, prepared, owner, { messageId: message.id, visibility: input.visibility });
     await save(tx, app, ticket, set);
     for (const step of after) await step();
     await tx.insert(requestKeys).values({ userId: actor.userId, idempotencyKey: key, requestHash: hash, messageId: message.id });
     await audit(tx, { actor, requestId }, { action: input.visibility === "internal" ? "ticket.note_added" : "ticket.replied", targetType: "ticket", targetId: ticket.publicId, after: { message: message.publicId, purpose } });
     return { created: true, ticketId: ticket.id, messageId: message.publicId };
-  });
+  }));
   const ticket = await viewOf(app, actor, result.ticketId);
   return { created: result.created, message: ticket.messages.find((m) => m.id === result.messageId) ?? null, ticket };
 }
@@ -785,46 +788,64 @@ export async function putResolutionPolicies(app: App, actor: Actor, input: z.inf
   });
 }
 
-/** 해결 뒤 무응답 종료. 고객사 정책, 없으면 조직 기본. 종료 직전 잠금 아래에서 해결 상태와 기간을 다시 본다. */
+const SWEEP_BATCH = 200;
+/** 한 번 실행에서 도는 묶음 수의 한계. 실패한 건이 남아도 끝나게 한다. */
+const SWEEP_ROUNDS = 25;
+
+/**
+ * 해결 뒤 무응답 종료. 고객사 정책, 없으면 조직 기본. 정책이 켜져 있고 기간이 지난 티켓만 SQL 에서 고른다.
+ * (정책이 없는 티켓이 앞자리를 차지해 다른 티켓이 처리되지 않는 일을 막는다.)
+ * 종료 직전 잠금 아래에서 해결 상태와 기간을 다시 본다. 한 건이 실패해도 나머지는 계속한다.
+ */
 export async function sweepResolved(app: App) {
   const now = app.now();
-  const rows = await app.db
-    .select({ ticket: tickets })
-    .from(tickets)
-    .where(eq(tickets.status, "resolved"))
-    .orderBy(tickets.resolvedAt)
-    .limit(500);
+  const own = alias(resolutionPolicies, "own_policy");
+  const base = alias(resolutionPolicies, "base_policy");
+  const days = sql<number>`coalesce(${own.days}, ${base.days})`;
   let closed = 0;
-  for (const { ticket } of rows) {
-    const policies = await app.db
-      .select()
-      .from(resolutionPolicies)
+  let after = 0;
+  for (let round = 0; round < SWEEP_ROUNDS; round++) {
+    const rows = await app.db
+      .select({ id: tickets.id, days })
+      .from(tickets)
+      .leftJoin(own, and(eq(own.organizationId, tickets.organizationId), eq(own.customerId, tickets.customerId)))
+      .leftJoin(base, and(eq(base.organizationId, tickets.organizationId), isNull(base.customerId)))
       .where(
         and(
-          eq(resolutionPolicies.organizationId, ticket.organizationId),
-          ticket.customerId ? or(eq(resolutionPolicies.customerId, ticket.customerId), isNull(resolutionPolicies.customerId)) : isNull(resolutionPolicies.customerId),
+          eq(tickets.status, "resolved"),
+          gt(tickets.id, after),
+          sql`coalesce(${own.enabled}, ${base.enabled}, false)`,
+          sql`${tickets.resolvedAt} <= ${now.toISOString()}::timestamptz - make_interval(days => ${days})`,
         ),
-      );
-    const policy = policies.find((p) => p.customerId !== null) ?? policies[0];
-    if (!policy?.enabled) continue;
-    const done = await app.db.transaction(async (tx) => {
-      const [locked] = await tx.select().from(tickets).where(and(eq(tickets.id, ticket.id), eq(tickets.status, "resolved"))).for("update");
-      // 거절·재오픈 뒤 다시 해결했다면 새 해결 시각부터 센다.
-      if (!locked?.resolvedAt || now.getTime() - locked.resolvedAt.getTime() < policy.days * DAY_MS) return false;
-      const updated = await save(tx, app, locked, { status: "closed", closeReason: "no_response", closedAt: now });
-      await insertMessage(tx, locked, {
-        authorUserId: null,
-        visibility: "public",
-        purpose: "system",
-        body: `해결 안내 뒤 ${policy.days}일 동안 응답이 없어 요청을 종료했습니다. 해결되지 않았다면 다시 열기를 요청할 수 있습니다.`,
-        via: "system",
-      });
-      await event(tx, locked, null, "status_changed", { from: "resolved", to: "closed", action: "no_response" }, true);
-      await audit(tx, { system: true, organizationId: locked.organizationId }, { action: "ticket.closed_no_response", targetType: "ticket", targetId: locked.publicId });
-      await noticeRequesters(app, tx, updated, null, "closed_no_response");
-      return true;
-    });
-    if (done) closed++;
+      )
+      .orderBy(asc(tickets.id))
+      .limit(SWEEP_BATCH);
+    for (const row of rows) {
+      after = row.id;
+      try {
+        const done = await app.db.transaction(async (tx) => {
+          const [locked] = await tx.select().from(tickets).where(and(eq(tickets.id, row.id), eq(tickets.status, "resolved"))).for("update");
+          // 거절·재오픈 뒤 다시 해결했다면 새 해결 시각부터 센다.
+          if (!locked?.resolvedAt || now.getTime() - locked.resolvedAt.getTime() < row.days * DAY_MS) return false;
+          const updated = await save(tx, app, locked, { status: "closed", closeReason: "no_response", closedAt: now });
+          await insertMessage(tx, locked, {
+            authorUserId: null,
+            visibility: "public",
+            purpose: "system",
+            body: `해결 안내 뒤 ${row.days}일 동안 응답이 없어 요청을 종료했습니다. 해결되지 않았다면 다시 열기를 요청할 수 있습니다.`,
+            via: "system",
+          });
+          await event(tx, locked, null, "status_changed", { from: "resolved", to: "closed", action: "no_response" }, true);
+          await audit(tx, { system: true, organizationId: locked.organizationId }, { action: "ticket.closed_no_response", targetType: "ticket", targetId: locked.publicId });
+          await noticeRequesters(app, tx, updated, null, "closed_no_response");
+          return true;
+        });
+        if (done) closed++;
+      } catch (error) {
+        logError(`[worker] 해결 뒤 무응답 종료 실패 (ticketId=${row.id})`, error);
+      }
+    }
+    if (rows.length < SWEEP_BATCH) break;
   }
   return { closed };
 }
@@ -1056,49 +1077,73 @@ export async function changeTimeEntry(
 
 /**
  * 답변 대기가 오래된 티켓을 다시 알리고, 더 오래되면 요청자 무응답으로 종료한다(FSD §8 답변 대기와 종료 뒤).
- * 고객사에 무응답 종료일이 있으면 그 값을 쓴다. 한 번에 200건씩 처리한다.
+ * 고객사에 무응답 종료일이 있으면 그 값을 쓴다. 알릴 때가 됐거나 종료할 때가 된 티켓만 고르고, 남은 것이 없을 때까지 묶음으로 돈다.
+ * 한 건이 실패해도 나머지는 계속한다.
  */
 export async function sweepWaiting(app: App) {
   const now = app.now();
-  const rows = await app.db
-    .select({ ticket: tickets, org: organizations, customerDays: customers.waitingCloseDays })
-    .from(tickets)
-    .innerJoin(organizations, eq(organizations.id, tickets.organizationId))
-    .leftJoin(customers, eq(customers.id, tickets.customerId))
-    .where(eq(tickets.status, "waiting_for_requester"))
-    .limit(200);
+  const at = sql`${now.toISOString()}::timestamptz`;
+  const closeDays = sql<number>`coalesce(${customers.waitingCloseDays}, ${organizations.waitingCloseDays})`;
   let reminded = 0;
   let closed = 0;
-  for (const { ticket, org, customerDays } of rows) {
-    const waited = now.getTime() - ticket.waitingSince!.getTime();
-    const closeDays = customerDays ?? org.waitingCloseDays;
-    if (waited >= closeDays * DAY_MS) {
-      await app.db.transaction(async (tx) => {
-        const [locked] = await tx.select().from(tickets).where(and(eq(tickets.id, ticket.id), eq(tickets.status, "waiting_for_requester"))).for("update");
-        if (!locked) return;
-        const updated = await save(tx, app, locked, { status: "closed", closeReason: "no_response", closedAt: now, ...leaveWaiting(locked, now) });
-        await insertMessage(tx, locked, {
-          authorUserId: null,
-          visibility: "public",
-          purpose: "system",
-          body: `답변이 ${closeDays}일 동안 없어 요청을 종료했습니다. 종료 뒤 ${org.reopenRequestDays}일 안에 답하면 다시 열기를 요청할 수 있습니다.`,
-          via: "system",
-        });
-        await event(tx, locked, null, "status_changed", { from: "waiting_for_requester", to: "closed", action: "no_response" }, true);
-        await audit(tx, { system: true, organizationId: locked.organizationId }, { action: "ticket.closed_no_response", targetType: "ticket", targetId: locked.publicId });
-        await noticeRequesters(app, tx, updated, null, "closed_no_response");
-      });
-      closed++;
-    } else if (waited >= org.waitingReminderDays * DAY_MS && !ticket.reminderSentAt) {
-      await app.db.transaction(async (tx) => {
-        const [locked] = await tx.select().from(tickets).where(and(eq(tickets.id, ticket.id), eq(tickets.status, "waiting_for_requester"), isNull(tickets.reminderSentAt))).for("update");
-        if (!locked) return;
-        await tx.update(tickets).set({ reminderSentAt: now }).where(eq(tickets.id, locked.id));
-        await event(tx, locked, null, "reminder_sent");
-        await noticeRequesters(app, tx, locked, null, "waiting_reminder");
-      });
-      reminded++;
+  let after = 0;
+  for (let round = 0; round < SWEEP_ROUNDS; round++) {
+    const rows = await app.db
+      .select({ ticket: tickets, org: organizations, customerDays: customers.waitingCloseDays })
+      .from(tickets)
+      .innerJoin(organizations, eq(organizations.id, tickets.organizationId))
+      .leftJoin(customers, eq(customers.id, tickets.customerId))
+      .where(
+        and(
+          eq(tickets.status, "waiting_for_requester"),
+          gt(tickets.id, after),
+          or(
+            sql`${tickets.waitingSince} <= ${at} - make_interval(days => ${closeDays})`,
+            and(isNull(tickets.reminderSentAt), sql`${tickets.waitingSince} <= ${at} - make_interval(days => ${organizations.waitingReminderDays})`),
+          ),
+        ),
+      )
+      .orderBy(asc(tickets.id))
+      .limit(SWEEP_BATCH);
+    for (const { ticket, org, customerDays } of rows) {
+      after = ticket.id;
+      const waited = now.getTime() - ticket.waitingSince!.getTime();
+      const days = customerDays ?? org.waitingCloseDays;
+      try {
+        if (waited >= days * DAY_MS) {
+          const done = await app.db.transaction(async (tx) => {
+            const [locked] = await tx.select().from(tickets).where(and(eq(tickets.id, ticket.id), eq(tickets.status, "waiting_for_requester"))).for("update");
+            if (!locked) return false;
+            const updated = await save(tx, app, locked, { status: "closed", closeReason: "no_response", closedAt: now, ...leaveWaiting(locked, now) });
+            await insertMessage(tx, locked, {
+              authorUserId: null,
+              visibility: "public",
+              purpose: "system",
+              body: `답변이 ${days}일 동안 없어 요청을 종료했습니다. 종료 뒤 ${org.reopenRequestDays}일 안에 답하면 다시 열기를 요청할 수 있습니다.`,
+              via: "system",
+            });
+            await event(tx, locked, null, "status_changed", { from: "waiting_for_requester", to: "closed", action: "no_response" }, true);
+            await audit(tx, { system: true, organizationId: locked.organizationId }, { action: "ticket.closed_no_response", targetType: "ticket", targetId: locked.publicId });
+            await noticeRequesters(app, tx, updated, null, "closed_no_response");
+            return true;
+          });
+          if (done) closed++;
+        } else if (waited >= org.waitingReminderDays * DAY_MS && !ticket.reminderSentAt) {
+          const done = await app.db.transaction(async (tx) => {
+            const [locked] = await tx.select().from(tickets).where(and(eq(tickets.id, ticket.id), eq(tickets.status, "waiting_for_requester"), isNull(tickets.reminderSentAt))).for("update");
+            if (!locked) return false;
+            await tx.update(tickets).set({ reminderSentAt: now }).where(eq(tickets.id, locked.id));
+            await event(tx, locked, null, "reminder_sent");
+            await noticeRequesters(app, tx, locked, null, "waiting_reminder");
+            return true;
+          });
+          if (done) reminded++;
+        }
+      } catch (error) {
+        logError(`[worker] 답변 대기 정리 실패 (ticketId=${ticket.id})`, error);
+      }
     }
+    if (rows.length < SWEEP_BATCH) break;
   }
   return { reminded, closed };
 }

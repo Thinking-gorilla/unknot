@@ -49,11 +49,27 @@ export async function workReport(app: App, actor: Actor, query: URLSearchParams)
       SELECT ${start}::date AS work_from, (${start}::date + interval '1 month')::date AS work_to,
         (${start}::date::timestamp AT TIME ZONE ${organization.timezone}) AS entered_from,
         ((${start}::date + interval '1 month') AT TIME ZONE ${organization.timezone}) AS entered_to
-    ), visible AS (
+    ), candidates AS MATERIALIZED (
+      -- 이 달에 무언가 있었던 티켓만 먼저 고른다. 아래 마지막 WHERE 와 같은 조건이라 결과는 같고, 티켓마다 하는 LATERAL 조회가 그 수에 머문다.
+      SELECT id AS ticket_id FROM tickets
+      WHERE organization_id = ${actor.organizationId} AND created_at >= (SELECT entered_from FROM period) AND created_at < (SELECT entered_to FROM period)
+      UNION SELECT ticket_id FROM time_entries
+      WHERE voided_at IS NULL AND work_date >= (SELECT work_from FROM period) AND work_date < (SELECT work_to FROM period)
+      UNION SELECT ticket_id FROM ticket_events
+      WHERE kind = 'status_changed' AND is_public AND detail->>'to' = 'resolved'
+        AND occurred_at >= (SELECT entered_from FROM period) AND occurred_at < (SELECT entered_to FROM period)
+      UNION SELECT ticket_id FROM ticket_satisfaction
+      WHERE created_at >= (SELECT entered_from FROM period) AND created_at < (SELECT entered_to FROM period)
+      UNION SELECT ticket_id FROM ticket_release_updates
+      WHERE published_at >= (SELECT entered_from FROM period) AND published_at < (SELECT entered_to FROM period)
+      ${own ? sql`` : sql`UNION SELECT ticket_id FROM qa_results
+      WHERE result = 'passed' AND recorded_at >= (SELECT entered_from FROM period) AND recorded_at < (SELECT entered_to FROM period)`}
+    ), visible AS MATERIALIZED (
       SELECT tickets.id AS internal_id, tickets.public_id AS id, tickets.number, tickets.title, tickets.status,
         customers.public_id AS department_id, customers.name AS department_name, tickets.created_at, tickets.time_spent_minutes
       FROM tickets LEFT JOIN customers ON customers.id = tickets.customer_id
-      LEFT JOIN projects ON projects.id = tickets.project_id WHERE ${filter}
+      LEFT JOIN projects ON projects.id = tickets.project_id
+      WHERE tickets.id IN (SELECT ticket_id FROM candidates) AND ${filter}
     ), work AS (
       SELECT entry.ticket_id, entry.phase, sum(entry.minutes)::int AS minutes
       FROM visible JOIN time_entries entry ON entry.ticket_id = visible.internal_id CROSS JOIN period

@@ -27,8 +27,9 @@ import {
 import type { GitHub } from "@/server/integrations/github";
 import { createOutbound, type Outbound } from "@/server/integrations/outbound";
 import { cleanupChannelDeliveries, deliverChannel } from "@/server/services/channels";
-import { cleanupGitHub, markWebhookFailed, processTransfer, processWebhook } from "@/server/services/github";
+import { cleanupGitHub, markWebhookFailed, processTransfer, processWebhook, sweepStaleTransfers } from "@/server/services/github";
 import type { App } from "@/server/app";
+import { logError } from "@/server/http/errors";
 import type { Env } from "@/server/env";
 import type { Db } from "@/server/services/accounts";
 import { sweepProjectAutomation } from "@/server/services/project-automation";
@@ -37,14 +38,17 @@ import { processTriage } from "@/server/services/ai-triage";
 import { processInbound } from "@/server/services/inbound-mail";
 import { sweepSla } from "@/server/services/sla";
 import { sweepOpsAutomation } from "@/server/services/ops-automation";
-import { processProjectItem } from "@/server/services/deployments";
-import { processIssueImport, processTaskIssue } from "@/server/services/task-issues";
+import { cleanupCheckRuns, processProjectItem } from "@/server/services/deployments";
+import { processIssueImport, processTaskIssue, sweepStaleTaskIssues } from "@/server/services/task-issues";
 import type { TriageModel } from "@/server/integrations/ai";
 import type { Storage } from "@/server/integrations/storage";
-import { cleanupExpired, cleanupUploads, deliverMail, type MailMessage } from "@/server/services/mail";
+import { cleanupLocalAgents } from "@/server/services/local-agent-cleanup";
+import { cleanupExpired, cleanupRetention, cleanupUploads, deliverMail, type MailMessage } from "@/server/services/mail";
 
 export const PING_QUEUE = "system.ping";
 const OPS_AUTOMATION_QUEUE = "tickets.ops_automation";
+/** `in_progress` 에서 멈춘 이관·작업 이슈를 확인 필요로 돌리는 주기 작업(코드·상태 정의서 10.1·15.6). */
+export const GITHUB_STALE_QUEUE = "github.stale_sweep";
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 
 export type WorkerOptions = {
@@ -66,6 +70,25 @@ export type WorkerOptions = {
 };
 
 /**
+ * 한 작업 안의 여러 단계를 서로 막지 않게 돌린다. 한 단계가 실패해도 나머지를 끝까지 돌리고,
+ * 실패가 있었으면 마지막에 던져 큐에 실패로 남긴다(다음 주기에 다시 돈다).
+ */
+export async function runSteps<T extends Record<string, () => Promise<unknown>>>(job: string, steps: T) {
+  const results: Record<string, unknown> = {};
+  const failures: unknown[] = [];
+  for (const [name, step] of Object.entries(steps)) {
+    try {
+      results[name] = await step();
+    } catch (error) {
+      logError(`[worker] ${job}: ${name} 실패`, error);
+      failures.push(error);
+    }
+  }
+  if (failures.length) throw new AggregateError(failures, `${job}: ${failures.length}개 단계 실패`);
+  return results as { [K in keyof T]: Awaited<ReturnType<T[K]>> };
+}
+
+/**
  * 워커를 시작한다. 생존 신호, 큐가 끝까지 동작하는지 확인하는 ping 큐,
  * 메일 발송 큐, 정리 작업(임시 업로드, 수명이 끝난 집계)을 돌린다.
  */
@@ -73,7 +96,7 @@ export async function startWorker(options: WorkerOptions) {
   const { db, close } = createDatabase(options.connectionString);
   // 스키마는 마이그레이션(운영에서는 dbinit)이 만든다. 앱 계정에는 스키마를 만들 권한이 없다.
   const boss = new PgBoss({ connectionString: options.connectionString, createSchema: false });
-  boss.on("error", (error) => console.error("[worker] 큐 오류", error));
+  boss.on("error", (error) => logError("[worker] 큐 오류", error));
 
   const beat = () =>
     db
@@ -95,17 +118,23 @@ export async function startWorker(options: WorkerOptions) {
   const mail = options.mail;
   if (mail) {
     await boss.work<{ deliveryId: string }>(MAIL_QUEUE, async ([job]) => {
-      await deliverMail({ db, secret: mail.secret, appUrl: mail.appUrl, send: mail.send }, job.data.deliveryId, job.retryCount);
+      await deliverMail({ db, secret: mail.secret, appUrl: mail.appUrl, replyDomain: mail.replyDomain ?? null, send: mail.send }, job.data.deliveryId, job.retryCount);
     });
   }
   await boss.createQueue(CLEANUP_UPLOADS_QUEUE);
   await boss.createQueue(CLEANUP_THROTTLES_QUEUE);
   await boss.work(CLEANUP_UPLOADS_QUEUE, async () => void (await cleanupUploads(db, options.storage ?? null)));
-  await boss.work(CLEANUP_THROTTLES_QUEUE, async () => {
-    await cleanupExpired(db);
-    await cleanupGitHub(db);
-    await cleanupChannelDeliveries(db);
-  });
+  // 하루 한 번의 정리. 한 정리가 실패해도 나머지 정리는 돈다.
+  await boss.work(CLEANUP_THROTTLES_QUEUE, () =>
+    runSteps("정리", {
+      expired: () => cleanupExpired(db),
+      github: () => cleanupGitHub(db),
+      channels: () => cleanupChannelDeliveries(db),
+      retention: () => cleanupRetention(db),
+      checkRuns: () => cleanupCheckRuns(db),
+      localAgents: () => cleanupLocalAgents(db),
+    }),
+  );
   await boss.schedule(CLEANUP_UPLOADS_QUEUE, "7 * * * *");
   await boss.schedule(CLEANUP_THROTTLES_QUEUE, "23 3 * * *");
 
@@ -127,7 +156,14 @@ export async function startWorker(options: WorkerOptions) {
   } as unknown as App;
   await boss.createQueue(WAITING_SWEEP_QUEUE);
   // 답변 대기 정리와 해결 뒤 무응답 종료(코드·상태 정의서 18.3)를 함께 돈다.
-  await boss.work(WAITING_SWEEP_QUEUE, async () => ({ waiting: await sweepWaiting(sweepApp), resolved: await sweepResolved(sweepApp), automation: await sweepProjectAutomation(sweepApp) }));
+  // 세 정리는 서로 독립이다. 하나가 실패해도 나머지는 돈다.
+  await boss.work(WAITING_SWEEP_QUEUE, () =>
+    runSteps("무응답 정리", {
+      waiting: () => sweepWaiting(sweepApp),
+      resolved: () => sweepResolved(sweepApp),
+      automation: () => sweepProjectAutomation(sweepApp),
+    }),
+  );
   await boss.schedule(WAITING_SWEEP_QUEUE, "*/15 * * * *");
 
   // GitHub 이관과 웹훅(API 명세 14.4, 14.6). 일시 오류는 던져서 큐가 다시 시도하게 한다.
@@ -153,6 +189,16 @@ export async function startWorker(options: WorkerOptions) {
   await boss.work<{ linkId: string }>(GITHUB_TASK_ISSUE_QUEUE, async ([job]) => void (await processTaskIssue(sweepApp, job.data.linkId)));
   await boss.work<{ projectId: string; repositoryId?: string }>(GITHUB_ISSUE_IMPORT_QUEUE, async ([job]) => void (await processIssueImport(sweepApp, job.data.projectId, job.data.repositoryId)));
 
+  // 처리 도중 멈춘 이관·작업 이슈(코드·상태 정의서 10.1·15.6). 워커가 GitHub 호출 도중 멈추면 큐는 다시 불러도 상태가 in_progress 라 아무 일도 하지 않는다.
+  await boss.createQueue(GITHUB_STALE_QUEUE);
+  await boss.work(GITHUB_STALE_QUEUE, () =>
+    runSteps("멈춘 이관 정리", {
+      transfers: () => sweepStaleTransfers(sweepApp),
+      taskIssues: () => sweepStaleTaskIssues(sweepApp),
+    }),
+  );
+  await boss.schedule(GITHUB_STALE_QUEUE, "*/5 * * * *");
+
   // SLA 경고·초과(코드·상태 정의서 14.4).
   await boss.createQueue(SLA_SWEEP_QUEUE);
   await boss.work(SLA_SWEEP_QUEUE, async () => void (await sweepSla(sweepApp)));
@@ -171,7 +217,7 @@ export async function startWorker(options: WorkerOptions) {
 
   await beat();
   const timer = setInterval(() => {
-    beat().catch((error) => console.error("[worker] 생존 신호 실패", error));
+    beat().catch((error) => logError("[worker] 생존 신호 실패", error));
   }, options.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS);
 
   return {

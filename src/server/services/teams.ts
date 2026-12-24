@@ -6,6 +6,7 @@ import { assignmentRules, organizations, projects, teamMembers, teams, users } f
 import { fail, invalid } from "../http/errors";
 import { text, uuid } from "../http/input";
 import { audit } from "./audit";
+import { isUniqueViolation } from "./db-errors";
 import { TICKET_TYPES } from "./tickets";
 
 export const teamInput = z.strictObject({ name: text(50) });
@@ -31,7 +32,7 @@ export const organizationSettingsInput = z.strictObject({
   reopenRequestDays: z.number().int().min(1).max(90).optional(),
 });
 
-const isUnique = (error: unknown) => (error as { code?: string; cause?: { code?: string } })?.code === "23505" || (error as { cause?: { code?: string } })?.cause?.code === "23505";
+const isUnique = (error: unknown) => isUniqueViolation(error);
 
 // ── 팀 (API 명세 6.3) ───────────────────────────────────────────
 

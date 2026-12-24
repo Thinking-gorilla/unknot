@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { App } from "../app";
@@ -7,7 +8,7 @@ import { email, optionalEmail, text, uuid } from "../http/input";
 import { randomToken, sha256 } from "../security/keys";
 import { audit } from "./audit";
 import { applyRequestRules, publicTypes } from "./request-config";
-import { countHit, enforceLimit } from "./rate-limit";
+import { assertLimitLeft, countHit, enforceLimit } from "./rate-limit";
 import {
   activeSubtypes,
   attachUploads,
@@ -22,7 +23,8 @@ import {
   requestHashOf,
   ticketFieldShape,
   ticketNumber,
-
+  type SubmissionScope,
+  withUploads,
 } from "./tickets";
 
 const { type, ...restFields } = ticketFieldShape;
@@ -82,20 +84,53 @@ const receipt = (ticket: { number: number; createdAt: Date }) => ({
   submittedAt: ticket.createdAt.toISOString(),
 });
 
+/** 같은 제출(같은 범위·키·내용)이면 같은 UUID. */
+const attemptOf = (scope: SubmissionScope, key: string, requestHash: string) =>
+  sha256(`${JSON.stringify(scope)}:${key}:${requestHash}`).replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, "$1-$2-4$3-8$4-$5");
+
 /**
- * 공개 양식 제출. 검사 순서: 발신지 한도 → 양식 활성 → 제출 키 재전송 여부 → 봇 방지 검증 → 양식 한도 → 입력 검증 → 저장.
- * 양식 한도는 봇 방지 검증을 통과한 제출만 센다.
+ * 저장 트랜잭션을 열기 전의 검사: 제출 키 재전송 여부 → 봇 방지 검증 → 양식·프로젝트 한도가 남았는지.
+ * 재전송이면 이전 티켓을, 새 제출이면 null 을 준다. 봇 방지 제공자의 응답을 기다리는 동안 DB 연결과 잠금을 붙들지 않는다.
+ * 한도는 여기서 세지 않고 저장 트랜잭션 안에서 센다(저장된 제출만 센다). 같은 키의 동시 요청도 그 안에서 다시 가린다.
+ */
+async function admit(
+  app: App,
+  submission: { scope: SubmissionScope; key: string; requestHash: string },
+  bot: { token: string; binding: string; hostname: string; source: string },
+  limit: { scope: "public_form" | "widget_project"; key: string },
+) {
+  const { scope, key, requestHash } = submission;
+  const replay = await app.db.transaction((tx) => findReplay(tx, scope, key, requestHash));
+  if (replay) return replay;
+  const { token, ...expected } = bot;
+  if (!(await app.botCheck.verify(token, { ...expected, attempt: attemptOf(scope, key, requestHash) }))) throw fail("BOT_CHECK_FAILED");
+  await assertLimitLeft(app.db, app.env.AUTH_SECRET, limit.scope, limit.key, app.now());
+  return null;
+}
+
+/**
+ * 공개 양식 제출. 검사 순서: 발신지 한도 → 양식 활성 → 제출 키 재전송 여부 → 봇 방지 검증 → 양식 한도 → 첨부 확인·복사 → 입력 검증 → 저장.
+ * 양식 한도는 봇 방지 검증을 통과해 저장한 제출만 센다. 봇 방지 검증이나 한도에서 막힌 제출은 저장소를 건드리지 않는다.
  */
 export async function submitPublicForm(app: App, slug: string, input: z.infer<typeof publicSubmissionInput>, key: string, meta: Meta) {
   await enforceLimit(app.db, app.env.AUTH_SECRET, "public_form_source", meta.source, app.now());
   const form = await activeForm(app, slug);
   const { botToken, formVersion, attachments: files = [], email: replyEmail, type: givenType, ...rest } = input;
   const requestHash = requestHashOf({ ...rest, type: givenType ?? null, email: replyEmail, attachments: files.map((f) => f.uploadId) });
-  return app.db.transaction(async (tx) => {
-    const replay = await findReplay(tx, { formId: form.id }, key, requestHash);
+  const scope = { formId: form.id };
+  const earlier = await admit(
+    app,
+    { scope, key, requestHash },
+    { token: botToken, binding: slug, hostname: new URL(app.env.APP_URL).hostname, source: meta.source },
+    { scope: "public_form", key: String(form.id) },
+  );
+  if (earlier) return { created: false, body: receipt(earlier) };
+  // 첨부는 트랜잭션 밖에서 확인·복사한다. 저장 경로에 넣을 티켓 식별값을 미리 정한다.
+  const publicId = randomUUID();
+  const owner = { formId: form.id };
+  return withUploads(app, { organizationId: form.organizationId, ticketPublicId: publicId }, files, owner, (prepared) => app.db.transaction(async (tx) => {
+    const replay = await findReplay(tx, scope, key, requestHash);
     if (replay) return { created: false, body: receipt(replay) };
-    const ok = await app.botCheck.verify(botToken, { binding: slug, hostname: new URL(app.env.APP_URL).hostname, source: meta.source });
-    if (!ok) throw fail("BOT_CHECK_FAILED");
     const { allowed, retryAt } = await countHit(tx, app.env.AUTH_SECRET, "public_form", String(form.id), app.now());
     if (!allowed) throw fail("RATE_LIMITED", { retryAt });
     if (formVersion !== form.version) throw fail("VERSION_CONFLICT");
@@ -107,6 +142,7 @@ export async function submitPublicForm(app: App, slug: string, input: z.infer<ty
     const checked = await checkTicketFields(tx, form.organizationId, typed);
     const ticket = await insertTicket(tx, {
       ...checked,
+      publicId,
       organizationId: form.organizationId,
       customerId: form.customerId,
       channel: "public_form",
@@ -114,8 +150,8 @@ export async function submitPublicForm(app: App, slug: string, input: z.infer<ty
       requesterUserId: null,
       replyEmail,
     });
-    await attachUploads(app, tx, ticket, files, { formId: form.id });
-    await recordSubmission(tx, form.organizationId, { formId: form.id }, key, requestHash, ticket.id);
+    await attachUploads(app, tx, ticket, prepared, owner);
+    await recordSubmission(tx, form.organizationId, scope, key, requestHash, ticket.id);
     await routeNewTicket(app, tx, ticket);
     await audit(
       tx,
@@ -123,7 +159,7 @@ export async function submitPublicForm(app: App, slug: string, input: z.infer<ty
       { action: "ticket.created", targetType: "ticket", targetId: ticket.publicId, after: { channel: "public_form", type: ticket.type } },
     );
     return { created: true, body: receipt(ticket) };
-  });
+  }));
 }
 
 // ── 고객사 위젯 ─────────────────────────────────────────────────
@@ -162,13 +198,19 @@ export async function submitWidget(app: App, key: string, origin: string | null,
   const { widget, form } = await resolveWidget(app, key, origin);
   const { botToken, email: replyEmail, ...fields } = input;
   const requestHash = requestHashOf({ ...fields, email: replyEmail ?? null });
+  const scope = { widgetId: widget.id };
+  const answer = (ticket: { number: number; createdAt: Date; replyEmail: string | null }) => ({ ...receipt(ticket), canReceiveReply: ticket.replyEmail !== null });
+  // 봇 방지 값은 그 위젯의 공개 키와 요청 출처의 호스트에 묶어 확인한다.
+  const earlier = await admit(
+    app,
+    { scope, key: idempotencyKey, requestHash },
+    { token: botToken, binding: key, hostname: new URL(origin!).hostname, source: meta.source },
+    { scope: "widget_project", key: String(widget.projectId) },
+  );
+  if (earlier) return { created: false, body: answer(earlier) };
   return app.db.transaction(async (tx) => {
-    const replay = await findReplay(tx, { widgetId: widget.id }, idempotencyKey, requestHash);
-    const answer = (ticket: { number: number; createdAt: Date; replyEmail: string | null }) => ({ ...receipt(ticket), canReceiveReply: ticket.replyEmail !== null });
+    const replay = await findReplay(tx, scope, idempotencyKey, requestHash);
     if (replay) return { created: false, body: answer(replay) };
-    // 봇 방지 값은 그 위젯의 공개 키와 요청 출처의 호스트에 묶어 확인한다.
-    const ok = await app.botCheck.verify(botToken, { binding: key, hostname: new URL(origin!).hostname, source: meta.source });
-    if (!ok) throw fail("BOT_CHECK_FAILED");
     const { allowed, retryAt } = await countHit(tx, app.env.AUTH_SECRET, "widget_project", String(widget.projectId), app.now());
     if (!allowed) throw fail("RATE_LIMITED", { retryAt });
     if (form.fixedType && fields.type !== form.fixedType) throw invalid("type", "NOT_ALLOWED");
@@ -184,7 +226,7 @@ export async function submitWidget(app: App, key: string, origin: string | null,
       requesterUserId: null,
       replyEmail: replyEmail ?? null,
     });
-    await recordSubmission(tx, widget.organizationId, { widgetId: widget.id }, idempotencyKey, requestHash, ticket.id);
+    await recordSubmission(tx, widget.organizationId, scope, idempotencyKey, requestHash, ticket.id);
     await routeNewTicket(app, tx, ticket);
     await audit(
       tx,

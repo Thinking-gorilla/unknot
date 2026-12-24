@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createApp, type App } from "@/server/app";
 import { readEnv } from "@/server/env";
 import { urlShape, type Outbound, type PostResult } from "@/server/integrations/outbound";
@@ -5,6 +6,9 @@ import type { Storage } from "@/server/integrations/storage";
 import { APP_URL, openTestDb, TEST_SECRET, TEST_URL } from "./db";
 
 type Handler = (req: Request, segment?: { params: Promise<Record<string, string>> }) => Promise<Response>;
+
+/** 실제 저장소처럼 내용이 같으면 같은 etag 를 준다(복사본의 etag 는 원본과 같다). */
+const etagOf = (bytes: Uint8Array) => createHash("md5").update(bytes).digest("hex");
 
 /** 메모리 저장소. 서명 주소 대신 put() 으로 파일을 넣는다. */
 export function memoryStorage() {
@@ -14,11 +18,11 @@ export function memoryStorage() {
       url: `https://storage.test/${key}?signed=put`,
       headers: { "Content-Type": contentType, "Content-Length": String(sizeBytes) },
     }),
-    head: async (key) => (files.has(key) ? { size: files.get(key)!.length, etag: `etag-${key}` } : null),
+    head: async (key) => (files.has(key) ? { size: files.get(key)!.length, etag: etagOf(files.get(key)!) } : null),
     readStart: async (key, bytes) => files.get(key)!.subarray(0, bytes),
     copy: async (from, to) => {
       files.set(to, files.get(from)!);
-      return { etag: `etag-${to}` };
+      return { etag: etagOf(files.get(to)!) };
     },
     remove: async (key) => void files.delete(key),
     presignGet: async (key, fileName) => `https://storage.test/${key}?download=${encodeURIComponent(fileName)}`,
@@ -55,7 +59,8 @@ export function createTestApp() {
   const app: App = createApp({
     db,
     pool,
-    env: readEnv({ ...process.env, DATABASE_URL: TEST_URL, AUTH_SECRET: TEST_SECRET, APP_URL } as NodeJS.ProcessEnv),
+    // 발신지는 앞단(Cloudflare)이 알려 준 주소만 믿는다. 시험의 호출자는 그 머리글로 발신지를 정한다(client 의 ip).
+    env: readEnv({ ...process.env, DATABASE_URL: TEST_URL, AUTH_SECRET: TEST_SECRET, APP_URL, TRUSTED_PROXY: "cloudflare" } as NodeJS.ProcessEnv),
     storage: memory.storage,
     botCheck: { siteKey: "test-site-key", verify: async (token) => token === "human" },
     outbound: channel.outbound,
@@ -88,7 +93,7 @@ export function client(options: { token?: string; ip?: string } = {}) {
     path: string,
     init: { body?: unknown; params?: Record<string, string>; headers?: Record<string, string>; origin?: string | null } = {},
   ): Promise<Reply<T>> {
-    const headers = new Headers({ "x-forwarded-for": options.ip ?? "203.0.113.10", ...init.headers });
+    const headers = new Headers({ "cf-connecting-ip": options.ip ?? "203.0.113.10", ...init.headers });
     if (init.origin !== null && method !== "GET") headers.set("origin", init.origin ?? APP_URL);
     if (init.origin && method === "GET") headers.set("origin", init.origin);
     if (options.token) headers.set("authorization", `Bearer ${options.token}`);

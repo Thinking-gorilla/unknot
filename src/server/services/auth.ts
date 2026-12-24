@@ -1,10 +1,12 @@
+import { isIP } from "node:net";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { App } from "../app";
-import { isStaff, type Actor } from "../auth/actor";
+import { isStaff, librarySession, type Actor } from "../auth/actor";
 import { burnPasswordCheck, checkPasswordPolicy, verifyPassword } from "../auth/password";
 import { assertLoginAllowed, clearLoginFailures, recordLoginFailure, throttleKeys, type ThrottleKeys } from "../auth/throttle";
 import {
   agentCustomerAccess,
+  apiTokens,
   customers,
   mailDeliveries,
   passwordResets,
@@ -16,7 +18,7 @@ import {
 } from "../db/schema";
 import { fail, invalid } from "../http/errors";
 import { derivedToken, keyedHash, randomToken, sha256 } from "../security/keys";
-import { setPassword } from "./accounts";
+import { setPassword, type Db } from "./accounts";
 import { audit, securityEvent } from "./audit";
 import { countHit } from "./rate-limit";
 
@@ -25,13 +27,16 @@ export const RESET_TTL_MS = 60 * 60_000;
 type Meta = { headers: Headers; source: string; requestId: string };
 type UserRow = typeof users.$inferSelect;
 
-/** 인증 라이브러리에 넘길 머리글. 쿠키와 발신 정보만 옮긴다. */
-function libraryHeaders(app: App, headers: Headers, withCookie = true) {
+/**
+ * 인증 라이브러리에 넘길 머리글. 쿠키와 발신 정보만 옮긴다.
+ * 라이브러리가 세션 행에 적는 발신지는 호출자가 보낸 X-Forwarded-For 가 아니라 우리가 판정한 발신지(sourceOf)다.
+ */
+function libraryHeaders(app: App, { headers, source }: Pick<Meta, "headers" | "source">, withCookie = true) {
   const out = new Headers({ "content-type": "application/json", origin: new URL(app.env.APP_URL).origin });
-  for (const name of ["user-agent", "x-forwarded-for"]) {
-    const value = headers.get(name);
-    if (value) out.set(name, value);
-  }
+  const agent = headers.get("user-agent");
+  if (agent) out.set("user-agent", agent);
+  const address = source.replace(/\/64$/, "");
+  if (isIP(address)) out.set("x-forwarded-for", address);
   const cookie = headers.get("cookie");
   if (withCookie && cookie) out.set("cookie", cookie);
   return out;
@@ -105,7 +110,7 @@ export async function login(app: App, input: { email: string; password: string }
   }
   const response = await app.auth.api.signInEmail({
     body: { email: user.email, password: input.password },
-    headers: libraryHeaders(app, meta.headers, false),
+    headers: libraryHeaders(app, meta, false),
     asResponse: true,
   });
   if (!response.ok) throw await failLogin(app, keys, user, meta);
@@ -159,8 +164,8 @@ async function stampReissuedSessions(app: App, userId: number) {
 
 /** 세션이 없어도 성공으로 본다. */
 export async function logout(app: App, meta: Meta) {
-  const found = await app.auth.api.getSession({ headers: libraryHeaders(app, meta.headers) }).catch(() => null);
-  const response = await app.auth.api.signOut({ headers: libraryHeaders(app, meta.headers), asResponse: true });
+  const found = await librarySession(app, libraryHeaders(app, meta));
+  const response = await app.auth.api.signOut({ headers: libraryHeaders(app, meta), asResponse: true });
   if (found) {
     const [user] = await app.db.select().from(users).where(eq(users.id, Number(found.session.userId)));
     if (user) {
@@ -179,19 +184,45 @@ function assertPasswordPolicy(password: string, related: string[], field = "newP
   if (problem) throw invalid(field, problem);
 }
 
-/** 본인 비밀번호 변경. 지금 세션을 뺀 나머지 세션을 끝낸다. */
+/**
+ * 비밀번호가 바뀌면 그 계정의 살아 있는 개인 토큰을 폐기한다. 비밀번호를 알던 사람이 만들어 둔 토큰이
+ * 비밀번호를 바꾼 뒤에도 남지 않게 한다. 폐기 사유 코드에 맞는 값이 없어 manual 로 적고, 까닭은 변경 이력에 남긴다.
+ */
+async function revokeTokensOnPasswordChange(
+  tx: Db,
+  app: App,
+  userId: number,
+  by: Parameters<typeof audit>[1],
+  why: "password_changed" | "password_reset",
+) {
+  const revoked = await tx
+    .update(apiTokens)
+    .set({ revokedAt: app.now(), revokeReason: "manual", revokedBy: userId })
+    .where(and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt)))
+    .returning({ publicId: apiTokens.publicId });
+  for (const token of revoked) {
+    await audit(tx, by, { action: "api_token.revoked", targetType: "api_token", targetId: token.publicId, after: { reason: why } });
+  }
+}
+
+/** 본인 비밀번호 변경. 지금 세션을 뺀 나머지 세션을 끝내고 개인 토큰을 폐기한다. */
 export async function changePassword(app: App, actor: Actor, input: { currentPassword: string; newPassword: string }, meta: Meta) {
   assertPasswordPolicy(input.newPassword, [actor.email, actor.name]);
+  // 현재 비밀번호 확인은 로그인과 같은 실패 집계·차단을 지난다. 세션만 훔친 사람이 여기서 비밀번호를 무제한 대입하지 못한다.
+  await verifyIdentity(app, actor, input, meta);
   const response = await app.auth.api.changePassword({
     body: { currentPassword: input.currentPassword, newPassword: input.newPassword, revokeOtherSessions: true },
-    headers: libraryHeaders(app, meta.headers),
+    headers: libraryHeaders(app, meta),
     asResponse: true,
   });
   if (!response.ok) {
     await securityEvent(app.db, { kind: "reauth_failed", organizationId: actor.organizationId, userId: actor.userId });
     throw fail("INVALID_CREDENTIALS");
   }
-  await app.db.update(users).set({ passwordChangedAt: app.now() }).where(eq(users.id, actor.userId));
+  await app.db.transaction(async (tx) => {
+    await tx.update(users).set({ passwordChangedAt: app.now() }).where(eq(users.id, actor.userId));
+    await revokeTokensOnPasswordChange(tx, app, actor.userId, { actor, requestId: meta.requestId }, "password_changed");
+  });
   await stampReissuedSessions(app, actor.userId);
   await audit(app.db, { actor, requestId: meta.requestId }, { action: "auth.password_changed", targetType: "user", targetId: actor.userPublicId });
   return cookiesOf(response);
@@ -261,11 +292,9 @@ export async function confirmPasswordReset(app: App, input: { token: string; new
     if (used.length === 0) throw fail("TOKEN_INVALID");
     await setPassword(tx, row.user.id, input.newPassword);
     await tx.delete(userSessions).where(eq(userSessions.userId, row.user.id));
-    await audit(
-      tx,
-      { system: true, organizationId: row.user.organizationId, actorUserId: row.user.id, requestId: meta.requestId },
-      { action: "auth.password_reset_completed", targetType: "user", targetId: row.user.publicId },
-    );
+    const by = { system: true as const, organizationId: row.user.organizationId, actorUserId: row.user.id, requestId: meta.requestId };
+    await revokeTokensOnPasswordChange(tx, app, row.user.id, by, "password_reset");
+    await audit(tx, by, { action: "auth.password_reset_completed", targetType: "user", targetId: row.user.publicId });
   });
 }
 

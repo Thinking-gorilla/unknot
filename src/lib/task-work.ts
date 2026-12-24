@@ -27,9 +27,26 @@ export const workInput = z.discriminatedUnion("kind", [
 export const reviewSnapshot = z.object({
   sha, base: sha, merged: z.boolean(), closed: z.boolean(), approved: z.boolean(), checksOk: z.boolean(),
   reviews: z.array(z.object({ author: z.string(), state: z.string(), body: z.string() })),
+  /** PR의 head 브랜치 이름과, 다른 저장소(포크)에서 온 PR인지. 이 값을 넣기 전의 기록에는 없다. */
+  branch: z.string().optional(), fork: z.boolean().optional(),
 });
 export type ReviewSnapshot = z.infer<typeof reviewSnapshot>;
 export type WorkInput = z.infer<typeof workInput>;
+
+/** 작업 전용 브랜치 이름. CLI와 로컬 에이전트가 이 이름으로 만들고, 서버는 이 브랜치의 PR만 작업의 PR로 받는다. */
+export const taskBranch = (taskId: string) => "unknot/" + taskId;
+/** 이 PR이 작업의 것인지. 같은 저장소의 작업 전용 브랜치에서 연 PR이어야 한다. */
+export const ownPull = (review: ReviewSnapshot, taskId: string) => review.branch === taskBranch(taskId) && review.fork === false;
+
+/**
+ * 기록의 근거가 어디서 왔는지.
+ * - self_reported: 실행한 사람의 PC가 보고한 값(코드 검증, 브라우저 QA). 서버는 다시 확인하지 않는다.
+ * - github: 서버가 GitHub에서 직접 읽은 값(PR 상태).
+ */
+export type Evidence = "self_reported" | "github";
+export const evidenceOf = (action: WorkInput): Evidence | undefined =>
+  action.kind === "verify" || action.kind === "qa" ? "self_reported" : action.kind === "review" ? "github" : undefined;
+
 export type WorkRecord = {
   id: string;
   author: string;
@@ -37,6 +54,8 @@ export type WorkRecord = {
   action: WorkInput;
   review?: ReviewSnapshot;
   recipient?: string;
+  /** 서버가 읽을 때 붙인다. 저장하지 않는다. */
+  evidence?: Evidence;
 };
 export type TaskWork = {
   sources: z.infer<typeof sourceInput>[];

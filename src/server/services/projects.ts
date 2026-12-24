@@ -24,18 +24,18 @@ import { fail, invalid } from "../http/errors";
 import { optionalText, text, uuid } from "../http/input";
 import type { Db, Tx } from "./accounts";
 import { audit } from "./audit";
+import { isUniqueViolation } from "./db-errors";
 import { notify } from "./notify";
 import { iso } from "./paging";
 import { projectScope, ticketScope } from "./scope";
-import { canWriteProject } from "./ticket-ops";
 import { requestHashOf, ticketNumber } from "./tickets";
-import { activeLinks, codeTicketsOf, labelsOf, projectRepositoryView } from "./development";
+import { activeLinks, canWriteProject, codeTicketsOfCycles, labelsOf, projectRepositoryView } from "./development";
 import { clearOwners, findProject, linkViews } from "./project-repositories";
 import { enqueueProjectItem, recordView } from "./deployments";
 import { afterCursor, cursorTime, pageOf } from "./paging";
 import { completionGaps, sourceInput, workInput } from "@/lib/task-work";
 import { addSource, recordWork, taskWork, workHistory } from "./task-work";
-import { assertTaskEditable, taskIssueSummary } from "./task-issues";
+import { assertTaskEditable, taskIssueSummaries } from "./task-issues";
 
 type Project = typeof projects.$inferSelect;
 type Cycle = typeof cycles.$inferSelect;
@@ -120,61 +120,115 @@ async function openCycle(db: Db, projectId: number) {
 
 // ── 주기 단계 ───────────────────────────────────────────────────
 
-/**
- * 주기 단계를 계산한다(API 명세 13.8). 저장하지 않고 매번 다시 계산하므로 재오픈·작업 되돌림이 생기면
- * 가장 이른 미충족 단계로 돌아간다.
- */
-export async function stageOf(db: Db, cycle: Cycle) {
-  const [taskCount] = await db
-    .select({ total: sql<number>`count(*)::int`, done: sql<number>`count(*) filter (where ${tasks.status} = 'done')::int` })
+type StageData = {
+  tasks: { total: number; done: number };
+  tickets: { total: number; closed: number };
+  confirmations: (typeof stageConfirmations.$inferSelect)[];
+  code: { total: number; qaPassed: number; deployed: number };
+  hasRepos: boolean;
+  designations: { release: typeof cycleReleases.$inferSelect; record: typeof deploymentRecords.$inferSelect; setter: string }[];
+  /** 주기의 대상 저장소: 주기 작업의 연결 이슈 저장소와 주기 티켓의 연결 이관 저장소(코드·상태 정의서 19.5). */
+  targetIds: number[];
+};
+
+/** 주기 단계 계산에 쓰는 근거를 여러 주기에 대해 한꺼번에 읽는다. 주기 수와 상관없이 쿼리 수가 일정하다. */
+async function stageInputs(db: Db, list: Cycle[]) {
+  const out = new Map<number, StageData>();
+  if (!list.length) return out;
+  const ids = list.map((cycle) => cycle.id);
+  const taskCounts = await db
+    .select({ cycleId: tasks.cycleId, total: sql<number>`count(*)::int`, done: sql<number>`count(*) filter (where ${tasks.status} = 'done')::int` })
     .from(tasks)
-    .where(eq(tasks.cycleId, cycle.id));
-  const [ticketCount] = await db
-    .select({ total: sql<number>`count(*)::int`, closed: sql<number>`count(*) filter (where ${tickets.status} = 'closed')::int` })
+    .where(inArray(tasks.cycleId, ids))
+    .groupBy(tasks.cycleId);
+  const ticketCounts = await db
+    .select({ cycleId: tickets.cycleId, total: sql<number>`count(*)::int`, closed: sql<number>`count(*) filter (where ${tickets.status} = 'closed')::int` })
     .from(tickets)
-    .where(eq(tickets.cycleId, cycle.id));
-  const confirmations = await db.select().from(stageConfirmations).where(eq(stageConfirmations.cycleId, cycle.id));
-  const confirmed = (stage: string) => confirmations.find((c) => c.stage === stage);
+    .where(inArray(tickets.cycleId, ids))
+    .groupBy(tickets.cycleId);
+  const confirmations = await db.select().from(stageConfirmations).where(inArray(stageConfirmations.cycleId, ids));
   // 코드 변경 티켓: GitHub 이슈가 연결된 티켓. QA·운영 반영은 티켓마다의 확인 기록이 근거다(코드·상태 정의서 11.4).
-  const code = await codeTicketsOf(db, cycle.id);
-  const codeTickets = code.total;
+  const code = await codeTicketsOfCycles(db, ids);
   // 운영 반영 근거(F-24, 코드·상태 정의서 19.5). 저장소가 연결된 프로젝트는 저장소마다 지정한 배포가 근거다.
-  const links = await activeLinks(db, cycle.projectId);
-  const hasRepos = links.length > 0;
+  const withRepos = await db
+    .selectDistinct({ projectId: projectRepositories.projectId })
+    .from(projectRepositories)
+    .where(and(inArray(projectRepositories.projectId, [...new Set(list.map((cycle) => cycle.projectId))]), isNull(projectRepositories.removedAt)));
   const designations = await db
     .select({ release: cycleReleases, record: deploymentRecords, setter: users.name })
     .from(cycleReleases)
     .innerJoin(deploymentRecords, eq(deploymentRecords.id, cycleReleases.deploymentRecordId))
     .innerJoin(users, eq(users.id, cycleReleases.setBy))
-    .where(eq(cycleReleases.cycleId, cycle.id));
-  const targetIds = await releaseTargetsOf(db, cycle.id);
-  const labels = await labelsOf(db, cycle.projectId, [...targetIds, ...designations.map((d) => d.release.repositoryId)]);
-  const valid = (repositoryId: number) => designations.some((d) => d.release.repositoryId === repositoryId && !d.record.rolledBackAt);
-  const anyInvalid = designations.some((d) => !!d.record.rolledBackAt);
-  const releaseValid = !anyInvalid && (targetIds.length ? targetIds.every(valid) : designations.length > 0);
-  const releaseMet = hasRepos ? releaseValid : !!confirmed("release");
-  const checks = {
-    scopeConfirmed: !!cycle.scopeConfirmedAt,
-    tasks: { total: taskCount.total, done: taskCount.done },
-    codeTickets,
-    codeQaPassed: code.qaPassed,
-    codeDeployed: code.deployed,
-    tickets: { total: ticketCount.total, closed: ticketCount.closed },
-    confirmations: confirmations.map((c) => ({ stage: c.stage, reason: c.reason, confirmedAt: iso(c.confirmedAt) })),
-  };
+    .where(inArray(cycleReleases.cycleId, ids));
+  const fromTasks = await db
+    .selectDistinct({ cycleId: tasks.cycleId, id: taskIssueLinks.repositoryId })
+    .from(taskIssueLinks)
+    .innerJoin(tasks, eq(tasks.id, taskIssueLinks.taskId))
+    .where(and(inArray(tasks.cycleId, ids), eq(taskIssueLinks.status, "linked")));
+  const fromTickets = await db
+    .selectDistinct({ cycleId: tickets.cycleId, id: githubTransfers.repositoryId })
+    .from(githubTransfers)
+    .innerJoin(tickets, eq(tickets.id, githubTransfers.ticketId))
+    .where(and(inArray(tickets.cycleId, ids), eq(githubTransfers.status, "linked")));
+  for (const cycle of list) {
+    const taskCount = taskCounts.find((row) => row.cycleId === cycle.id);
+    const ticketCount = ticketCounts.find((row) => row.cycleId === cycle.id);
+    out.set(cycle.id, {
+      tasks: { total: taskCount?.total ?? 0, done: taskCount?.done ?? 0 },
+      tickets: { total: ticketCount?.total ?? 0, closed: ticketCount?.closed ?? 0 },
+      confirmations: confirmations.filter((row) => row.cycleId === cycle.id),
+      code: code.get(cycle.id)!,
+      hasRepos: withRepos.some((row) => row.projectId === cycle.projectId),
+      designations: designations.filter((row) => row.release.cycleId === cycle.id),
+      targetIds: [...new Set([...fromTasks, ...fromTickets].filter((row) => row.cycleId === cycle.id).map((row) => row.id))],
+    });
+  }
+  return out;
+}
+
+/** 읽어 둔 근거로 단계를 정한다. 목록(여러 주기)과 상세(주기 하나)가 같은 규칙을 쓴다. */
+function stageFrom(cycle: Cycle, data: StageData) {
+  const confirmed = (stage: string) => data.confirmations.find((c) => c.stage === stage);
+  const codeTickets = data.code.total;
+  const valid = (repositoryId: number) => data.designations.some((d) => d.release.repositoryId === repositoryId && !d.record.rolledBackAt);
+  const anyInvalid = data.designations.some((d) => !!d.record.rolledBackAt);
+  const releaseValid = !anyInvalid && (data.targetIds.length ? data.targetIds.every(valid) : data.designations.length > 0);
+  const releaseMet = data.hasRepos ? releaseValid : !!confirmed("release");
   let stage: CycleStage;
   if (!cycle.scopeConfirmedAt) stage = "planning";
-  else if (taskCount.total === 0 || taskCount.done < taskCount.total) stage = "development";
-  else if (codeTickets > 0 ? code.qaPassed < codeTickets : !confirmed("qa")) stage = "qa";
-  else if (codeTickets > 0 ? code.deployed < codeTickets : !releaseMet) stage = "release";
-  else if (ticketCount.total > 0 ? ticketCount.closed < ticketCount.total : !confirmed("notice")) stage = "notice";
+  else if (data.tasks.total === 0 || data.tasks.done < data.tasks.total) stage = "development";
+  else if (codeTickets > 0 ? data.code.qaPassed < codeTickets : !confirmed("qa")) stage = "qa";
+  else if (codeTickets > 0 ? data.code.deployed < codeTickets : !releaseMet) stage = "release";
+  else if (data.tickets.total > 0 ? data.tickets.closed < data.tickets.total : !confirmed("notice")) stage = "notice";
   else stage = "done";
   // 근거 기록으로 넘길 수 있는 단계인지(자동 근거가 있을 수 없을 때만).
   const confirmable =
     cycle.status === "open" &&
-    ((stage === "qa" && codeTickets === 0) || (stage === "release" && codeTickets === 0 && !hasRepos) || (stage === "notice" && ticketCount.total === 0))
+    ((stage === "qa" && codeTickets === 0) || (stage === "release" && codeTickets === 0 && !data.hasRepos) || (stage === "notice" && data.tickets.total === 0))
       ? stage
       : null;
+  return { stage, confirmable };
+}
+
+/**
+ * 주기 단계를 계산한다(API 명세 13.8). 저장하지 않고 매번 다시 계산하므로 재오픈·작업 되돌림이 생기면
+ * 가장 이른 미충족 단계로 돌아간다.
+ */
+export async function stageOf(db: Db, cycle: Cycle) {
+  const data = (await stageInputs(db, [cycle])).get(cycle.id)!;
+  const { stage, confirmable } = stageFrom(cycle, data);
+  const { designations, targetIds } = data;
+  const links = await activeLinks(db, cycle.projectId);
+  const labels = await labelsOf(db, cycle.projectId, [...targetIds, ...designations.map((d) => d.release.repositoryId)]);
+  const checks = {
+    scopeConfirmed: !!cycle.scopeConfirmedAt,
+    tasks: data.tasks,
+    codeTickets: data.code.total,
+    codeQaPassed: data.code.qaPassed,
+    codeDeployed: data.code.deployed,
+    tickets: data.tickets,
+    confirmations: data.confirmations.map((c) => ({ stage: c.stage, reason: c.reason, confirmedAt: iso(c.confirmedAt) })),
+  };
   const repoOf = (id: number) => {
     const r = labels.get(id)!;
     return { id: r.id, label: r.label, fullName: r.fullName };
@@ -189,21 +243,6 @@ export async function stageOf(db: Db, cycle: Cycle) {
   const defaultRepo = links.find((l) => l.link.isDefault)?.repo.id;
   const release = releases.find((_, i) => designations[i].release.repositoryId === defaultRepo) ?? null;
   return { stage, confirmable, checks, release, releases, releaseTargets: targetIds.map(repoOf) };
-}
-
-/** 주기의 대상 저장소: 주기 작업의 연결 이슈 저장소와 주기 티켓의 연결 이관 저장소(코드·상태 정의서 19.5). */
-async function releaseTargetsOf(db: Db, cycleId: number) {
-  const fromTasks = await db
-    .selectDistinct({ id: taskIssueLinks.repositoryId })
-    .from(taskIssueLinks)
-    .innerJoin(tasks, eq(tasks.id, taskIssueLinks.taskId))
-    .where(and(eq(tasks.cycleId, cycleId), eq(taskIssueLinks.status, "linked")));
-  const fromTickets = await db
-    .selectDistinct({ id: githubTransfers.repositoryId })
-    .from(githubTransfers)
-    .innerJoin(tickets, eq(tickets.id, githubTransfers.ticketId))
-    .where(and(eq(tickets.cycleId, cycleId), eq(githubTransfers.status, "linked")));
-  return [...new Set([...fromTasks, ...fromTickets].map((r) => r.id))];
 }
 
 async function cycleView(db: Db, cycle: Cycle | null) {
@@ -244,12 +283,15 @@ export async function listProjects(app: App, actor: Actor, active: string | null
     })
     .from(projects)
     .where(and(projectScope(actor), active === null ? undefined : eq(projects.isActive, active === "true")))
-    .orderBy(desc(projects.isActive), asc(projects.name))
-    .limit(500);
-  const items = [];
-  for (const { project, owner, openTickets, openTasks, repositoryCount } of rows) {
-    const cycle = await openCycle(app.db, project.id);
-    items.push({
+    .orderBy(desc(projects.isActive), asc(projects.name));
+  // 열린 주기와 단계 근거를 프로젝트 수와 상관없는 쿼리 수로 한꺼번에 읽는다.
+  const openCycles = rows.length
+    ? await app.db.select().from(cycles).where(and(inArray(cycles.projectId, rows.map(({ project }) => project.id)), eq(cycles.status, "open")))
+    : [];
+  const inputs = await stageInputs(app.db, openCycles);
+  const items = rows.map(({ project, owner, openTickets, openTasks, repositoryCount }) => {
+    const cycle = openCycles.find((row) => row.projectId === project.id);
+    return {
       id: project.publicId,
       name: project.name,
       isActive: project.isActive,
@@ -259,10 +301,16 @@ export async function listProjects(app: App, actor: Actor, active: string | null
       openTickets,
       openTasks,
       repositoryCount,
-      currentCycle: cycle ? { id: cycle.publicId, number: cycle.number, stage: (await stageOf(app.db, cycle)).stage } : null,
-    });
-  }
+      currentCycle: cycle ? { id: cycle.publicId, number: cycle.number, stage: stageFrom(cycle, inputs.get(cycle.id)!).stage } : null,
+    };
+  });
   return { items };
+}
+
+/** 위의 조회와 저장 사이에 같은 이름이 먼저 들어오면 유일 인덱스(projects_org_name_key)가 막는다. 그 오류를 같은 응답으로 바꾼다. */
+export function duplicateName(error: unknown): never {
+  if (isUniqueViolation(error, "projects_org_name_key")) throw invalid("name", "DUPLICATE");
+  throw error;
 }
 
 export async function createProject(app: App, actor: Actor, input: z.infer<typeof projectInput>, requestId: string) {
@@ -272,15 +320,17 @@ export async function createProject(app: App, actor: Actor, input: z.infer<typeo
     .from(projects)
     .where(and(eq(projects.organizationId, actor.organizationId), eq(projects.name, input.name), eq(projects.isActive, true)));
   if (same) throw invalid("name", "DUPLICATE");
-  const id = await app.db.transaction(async (tx) => {
-    const [row] = await tx
-      .insert(projects)
-      .values({ organizationId: actor.organizationId, name: input.name, description: input.description ?? null, goal: input.goal ?? null, targetDate: input.targetDate ?? null })
-      .returning();
-    await initProject(tx, row, actor);
-    await audit(tx, { actor, requestId }, { action: "project.created", targetType: "project", targetId: row.publicId, after: { name: row.name } });
-    return row.publicId;
-  });
+  const id = await app.db
+    .transaction(async (tx) => {
+      const [row] = await tx
+        .insert(projects)
+        .values({ organizationId: actor.organizationId, name: input.name, description: input.description ?? null, goal: input.goal ?? null, targetDate: input.targetDate ?? null })
+        .returning();
+      await initProject(tx, row, actor);
+      await audit(tx, { actor, requestId }, { action: "project.created", targetType: "project", targetId: row.publicId, after: { name: row.name } });
+      return row.publicId;
+    })
+    .catch(duplicateName);
   return getProject(app, actor, id);
 }
 
@@ -346,26 +396,28 @@ export async function getProject(app: App, actor: Actor, publicId: string) {
 }
 
 export async function updateProject(app: App, actor: Actor, publicId: string, input: z.infer<typeof projectPatch>, requestId: string) {
-  await app.db.transaction(async (tx) => {
-    const project = await findProject(tx, actor, publicId, true);
-    if (!(await isProjectOwner(tx, actor, project.id))) throw fail("ACTION_NOT_ALLOWED");
-    if (project.version !== input.expectedVersion) throw fail("VERSION_CONFLICT");
-    const { expectedVersion, ...change } = input;
-    void expectedVersion;
-    const name = change.name ?? project.name;
-    if ((change.isActive ?? project.isActive) && (change.name !== undefined || change.isActive)) {
-      const [same] = await tx
-        .select({ id: projects.id })
-        .from(projects)
-        .where(and(eq(projects.organizationId, actor.organizationId), eq(projects.name, name), eq(projects.isActive, true), ne(projects.id, project.id)));
-      if (same) throw invalid("name", "DUPLICATE");
-    }
-    await tx
-      .update(projects)
-      .set({ ...change, version: project.version + 1, updatedAt: app.now() })
-      .where(eq(projects.id, project.id));
-    await audit(tx, { actor, requestId }, { action: "project.updated", targetType: "project", targetId: project.publicId, after: change });
-  });
+  await app.db
+    .transaction(async (tx) => {
+      const project = await findProject(tx, actor, publicId, true);
+      if (!(await isProjectOwner(tx, actor, project.id))) throw fail("ACTION_NOT_ALLOWED");
+      if (project.version !== input.expectedVersion) throw fail("VERSION_CONFLICT");
+      const { expectedVersion, ...change } = input;
+      void expectedVersion;
+      const name = change.name ?? project.name;
+      if ((change.isActive ?? project.isActive) && (change.name !== undefined || change.isActive)) {
+        const [same] = await tx
+          .select({ id: projects.id })
+          .from(projects)
+          .where(and(eq(projects.organizationId, actor.organizationId), eq(projects.name, name), eq(projects.isActive, true), ne(projects.id, project.id)));
+        if (same) throw invalid("name", "DUPLICATE");
+      }
+      await tx
+        .update(projects)
+        .set({ ...change, version: project.version + 1, updatedAt: app.now() })
+        .where(eq(projects.id, project.id));
+      await audit(tx, { actor, requestId }, { action: "project.updated", targetType: "project", targetId: project.publicId, after: change });
+    })
+    .catch(duplicateName);
   return getProject(app, actor, publicId);
 }
 
@@ -409,34 +461,57 @@ export async function setMembers(app: App, actor: Actor, publicId: string, input
 
 // ── 작업 ────────────────────────────────────────────────────────
 
-async function taskView(db: Db, actor: Actor, task: Task) {
-  const [assignee] = task.assigneeUserId ? await db.select().from(users).where(eq(users.id, task.assigneeUserId)) : [];
-  const [cycle] = task.cycleId ? await db.select().from(cycles).where(eq(cycles.id, task.cycleId)) : [];
-  const [project] = await db.select().from(projects).where(eq(projects.id, task.projectId));
+/** 작업 응답을 여러 건 한꺼번에 만든다. 작업 수와 상관없이 쿼리 수가 일정하다. */
+async function taskViews(db: Db, actor: Actor, list: Task[]) {
+  if (!list.length) return [];
+  const idsOf = (pick: (task: Task) => number | null) => [...new Set(list.map(pick).filter((id): id is number => id !== null))];
+  const taskIds = list.map((task) => task.id);
+  const assigneeIds = idsOf((task) => task.assigneeUserId);
+  const cycleIds = idsOf((task) => task.cycleId);
+  const parentIds = idsOf((task) => task.parentTicketId);
+  const predecessorIds = idsOf((task) => task.predecessorId);
   const scope = await ticketScope(db, actor);
-  const [count] = await db.select({ n: sql<number>`count(*)::int` }).from(tickets).where(and(scope, eq(tickets.taskId, task.id)));
-  const [parent] = task.parentTicketId ? await db.select({ id: tickets.publicId, number: tickets.number, title: tickets.title }).from(tickets).where(and(scope, eq(tickets.id, task.parentTicketId))) : [];
-  const [predecessor] = task.predecessorId ? await db.select({ id: tasks.publicId, title: tasks.title, status: tasks.status }).from(tasks).where(eq(tasks.id, task.predecessorId)) : [];
-  return {
-    id: task.publicId,
-    projectId: project.publicId,
-    cycleId: cycle?.publicId ?? null,
-    parentTicket: parent ? { ...parent, number: ticketNumber(parent.number) } : null,
-    predecessor: predecessor ?? null,
-    title: task.title,
-    description: task.description,
-    assignee: assignee ? { id: assignee.publicId, name: assignee.name } : null,
-    startDate: task.startDate,
-    dueDate: task.dueDate,
-    status: task.status,
-    progress: task.progress,
-    version: task.version,
-    ticketCount: count.n,
-    github: await taskIssueSummary(db, task.id),
-    createdAt: iso(task.createdAt),
-    updatedAt: iso(task.updatedAt),
-  };
+  const assignees = assigneeIds.length ? await db.select({ id: users.id, publicId: users.publicId, name: users.name }).from(users).where(inArray(users.id, assigneeIds)) : [];
+  const cycleRows = cycleIds.length ? await db.select({ id: cycles.id, publicId: cycles.publicId }).from(cycles).where(inArray(cycles.id, cycleIds)) : [];
+  const projectRows = await db.select({ id: projects.id, publicId: projects.publicId }).from(projects).where(inArray(projects.id, idsOf((task) => task.projectId)));
+  const counts = await db.select({ taskId: tickets.taskId, n: sql<number>`count(*)::int` }).from(tickets).where(and(scope, inArray(tickets.taskId, taskIds))).groupBy(tickets.taskId);
+  const parents = parentIds.length
+    ? await db.select({ key: tickets.id, id: tickets.publicId, number: tickets.number, title: tickets.title }).from(tickets).where(and(scope, inArray(tickets.id, parentIds)))
+    : [];
+  const predecessors = predecessorIds.length
+    ? await db.select({ key: tasks.id, id: tasks.publicId, title: tasks.title, status: tasks.status }).from(tasks).where(inArray(tasks.id, predecessorIds))
+    : [];
+  const github = await taskIssueSummaries(db, taskIds);
+  return list.map((task) => {
+    const assignee = assignees.find((row) => row.id === task.assigneeUserId);
+    const parent = parents.find((row) => row.key === task.parentTicketId);
+    const predecessor = predecessors.find((row) => row.key === task.predecessorId);
+    return {
+      id: task.publicId,
+      projectId: projectRows.find((row) => row.id === task.projectId)!.publicId,
+      cycleId: cycleRows.find((row) => row.id === task.cycleId)?.publicId ?? null,
+      parentTicket: parent ? { id: parent.id, number: ticketNumber(parent.number), title: parent.title } : null,
+      predecessor: predecessor ? { id: predecessor.id, title: predecessor.title, status: predecessor.status } : null,
+      title: task.title,
+      description: task.description,
+      assignee: assignee ? { id: assignee.publicId, name: assignee.name } : null,
+      startDate: task.startDate,
+      dueDate: task.dueDate,
+      status: task.status,
+      progress: task.progress,
+      version: task.version,
+      ticketCount: counts.find((row) => row.taskId === task.id)?.n ?? 0,
+      github: github.get(task.id) ?? null,
+      createdAt: iso(task.createdAt),
+      updatedAt: iso(task.updatedAt),
+    };
+  });
 }
+
+const taskView = async (db: Db, actor: Actor, task: Task) => (await taskViews(db, actor, [task]))[0];
+
+/** 작업 목록 한 번의 상한. 넘으면 truncated 로 알린다(API 명세 13장). */
+export const TASK_LIST_MAX = 2000;
 
 export async function listTasks(app: App, actor: Actor, publicId: string, query: { status: string | null; cycle: string | null }) {
   const project = await findProject(app.db, actor, publicId);
@@ -452,11 +527,10 @@ export async function listTasks(app: App, actor: Actor, publicId: string, query:
     .select()
     .from(tasks)
     .where(and(eq(tasks.projectId, project.id), query.status ? eq(tasks.status, query.status as TaskStatus) : undefined, cycleCondition))
-    .orderBy(asc(tasks.status), asc(tasks.dueDate), asc(tasks.id))
-    .limit(500);
-  const items = [];
-  for (const row of rows) items.push(await taskView(app.db, actor, row));
-  return { items };
+    // 끝난 작업을 뒤로 보낸다. 상한을 넘어 잘려도 남은 일이 빠지지 않는다.
+    .orderBy(sql`(${tasks.status} = 'done')`, asc(tasks.status), asc(tasks.dueDate), asc(tasks.id))
+    .limit(TASK_LIST_MAX + 1);
+  return { items: await taskViews(app.db, actor, rows.slice(0, TASK_LIST_MAX)), truncated: rows.length > TASK_LIST_MAX };
 }
 
 /** 작업 칸을 확인하고 내부 값으로 바꾼다. */

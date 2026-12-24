@@ -1,36 +1,22 @@
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { App } from "../app";
 import type { Actor } from "../auth/actor";
-import { deploymentRecords, ticketReleaseUpdates, tickets } from "../db/schema";
+import { ticketReleaseUpdates, tickets } from "../db/schema";
 import { fail } from "../http/errors";
 import { text, uuid } from "../http/input";
-import type { Db } from "./accounts";
 import { assertApproved } from "./approvals";
 import { audit } from "./audit";
 import { readinessOf, resolutionPath } from "./development";
 import { assertNotDuplicate } from "./relations";
-import { detailOf, findVisible, isOwner } from "./tickets";
+import { findVisible, isOwner } from "./ticket-core";
+import { detailOf } from "./tickets";
 
 export const releaseUpdateInput = z.strictObject({
   expectedVersion: z.number().int().min(1),
   versionName: text(100),
   summary: text(2000),
 });
-
-export async function publishedReleaseOf(db: Db, ticketId: number) {
-  const [release] = await db.select().from(ticketReleaseUpdates)
-    .where(eq(ticketReleaseUpdates.ticketId, ticketId))
-    .orderBy(desc(ticketReleaseUpdates.publishedAt), desc(ticketReleaseUpdates.changeSetVersion)).limit(1);
-  if (!release) return null;
-  const [rollback] = release.deploymentIds.length ? await db.select({ id: deploymentRecords.id }).from(deploymentRecords)
-    .where(and(inArray(deploymentRecords.id, release.deploymentIds), isNotNull(deploymentRecords.rolledBackAt))).limit(1) : [];
-  return {
-    changeSetVersion: release.changeSetVersion,
-    publicUpdate: { versionName: release.versionName, summary: release.summary, verifiedAt: release.verifiedAt.toISOString(),
-      publishedAt: release.publishedAt.toISOString(), rolledBack: !!rollback },
-  };
-}
 
 export async function publishReleaseUpdate(app: App, actor: Actor, publicId: string, input: z.infer<typeof releaseUpdateInput>, requestId: string) {
   const id = uuid.safeParse(publicId).data;

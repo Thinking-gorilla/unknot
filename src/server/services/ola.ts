@@ -7,10 +7,10 @@ import { ApiError, fail, type FieldError } from "../http/errors";
 import { uuid } from "../http/input";
 import type { Db } from "./accounts";
 import { audit } from "./audit";
-import { addBusinessMinutes, DEFAULT_HOURS, type Calendar } from "./business-time";
+import { addBusinessMinutesCapped, DEFAULT_HOURS, fitsCalendar, type Calendar } from "./business-time";
 import { iso } from "./paging";
 import { loadCalendar } from "./sla";
-import { findVisible } from "./tickets";
+import { findVisible } from "./ticket-core";
 
 /** 팀별 OLA(코드·상태 정의서 18.4, API 명세 22.4). */
 
@@ -29,7 +29,7 @@ async function openSpan(app: App, tx: Db, ticket: Ticket, teamId: number) {
     .select()
     .from(olaPolicies)
     .where(and(eq(olaPolicies.teamId, teamId), eq(olaPolicies.isActive, true)));
-  const dueAt = policy ? addBusinessMinutes(await calendarOf(tx, ticket.organizationId, policy.calendarId), now, policy.targetMinutes) : null;
+  const dueAt = policy ? addBusinessMinutesCapped(await calendarOf(tx, ticket.organizationId, policy.calendarId), now, policy.targetMinutes) : null;
   await tx.insert(olaSpans).values({ ticketId: ticket.id, teamId, startedAt: now, targetMinutes: policy?.targetMinutes ?? null, dueAt });
 }
 
@@ -132,6 +132,10 @@ export async function putOlaPolicies(app: App, actor: Actor, input: z.infer<type
       if (!team) fields.push({ field: "teamId", code: "NOT_ALLOWED" });
       if (item.calendarId && !calendar) fields.push({ field: "calendarId", code: "NOT_ALLOWED" });
       if (team && (!item.calendarId || calendar)) {
+        // 목표가 그 캘린더의 영업 구간으로 닿을 수 있어야 한다(코드·상태 정의서 14.1).
+        if (item.isActive && !fitsCalendar(await calendarOf(tx, actor.organizationId, calendar?.id ?? null), app.now(), item.targetMinutes)) {
+          fields.push({ field: "targetMinutes", code: "NOT_ALLOWED" });
+        }
         rows.push({ teamId: team.id, organizationId: actor.organizationId, targetMinutes: item.targetMinutes, calendarId: calendar?.id ?? null, isActive: item.isActive, updatedAt: app.now() });
       }
     }

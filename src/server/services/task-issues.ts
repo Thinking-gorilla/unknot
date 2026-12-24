@@ -21,11 +21,12 @@ import {
 } from "../db/schema";
 import { fail, invalid } from "../http/errors";
 import { text, uuid } from "../http/input";
-import { GitHubError, type GitHubIssue } from "../integrations/github";
+import { type GitHubIssue } from "../integrations/github";
 import { GITHUB_TASK_ISSUE_QUEUE } from "../integrations/queue";
 import type { Db, Tx } from "./accounts";
 import { audit } from "./audit";
 import { canWriteProject, targetLink, usableRepo } from "./development";
+import { createIssueOnce, duplicateMarkerMessage, markedIssues, moveStale, repoContext, STALE_MESSAGE, staleCondition } from "./issue-creation";
 import { iso } from "./paging";
 import { projectScope } from "./scope";
 
@@ -35,7 +36,6 @@ type Link = typeof taskIssueLinks.$inferSelect;
 type Task = typeof tasks.$inferSelect;
 type Project = typeof projects.$inferSelect;
 const ACTIVE: TaskIssueStatus[] = ["queued", "in_progress", "linked", "needs_review"];
-const MAX_ATTEMPTS = 5;
 const NO_ID = "00000000-0000-0000-0000-000000000000";
 const PAUSED = "저장소를 쓸 수 없어 동기화를 멈췄습니다(설치·허용·접근 확인).";
 const markerLine = (marker: string) => `<!-- unknot:task:${marker} -->`;
@@ -105,11 +105,34 @@ export async function linkView(db: Db, link: Link) {
   };
 }
 
-/** 작업 응답에 붙이는 요약(API 명세 19.5). */
+/** 작업 응답에 붙이는 요약(API 명세 19.5). 여러 작업을 한꺼번에 읽는다: 활성 연결, 없으면 가장 최근 연결. */
+export async function taskIssueSummaries(db: Db, taskIds: number[]) {
+  const out = new Map<number, { status: Link["status"]; origin: Link["origin"]; issueNumber: number | null; url: string | null; issueState: Link["issueState"]; syncPausedReason: string | null }>();
+  if (!taskIds.length) return out;
+  const rows = await db.select().from(taskIssueLinks).where(inArray(taskIssueLinks.taskId, taskIds)).orderBy(sql`${taskIssueLinks.id} desc`);
+  const chosen = taskIds.flatMap((taskId) => {
+    const own = rows.filter((row) => row.taskId === taskId);
+    const link = own.find((row) => ACTIVE.includes(row.status)) ?? own[0];
+    return link ? [link] : [];
+  });
+  // 동기화가 멈췄는지는 연결된 이슈의 저장소가 쓸 수 있는 상태인지로 본다(pausedReason 과 같은 규칙).
+  const repositoryIds = [...new Set(chosen.filter((link) => link.status === "linked").map((link) => link.repositoryId))];
+  const usable = repositoryIds.length
+    ? await db
+        .select({ id: githubRepositories.id })
+        .from(githubRepositories)
+        .innerJoin(githubInstallations, eq(githubInstallations.id, githubRepositories.installationRef))
+        .where(and(inArray(githubRepositories.id, repositoryIds), eq(githubRepositories.accessible, true), eq(githubRepositories.allowed, true), eq(githubInstallations.status, "active")))
+    : [];
+  for (const link of chosen) {
+    const paused = link.status !== "linked" ? null : usable.some((repo) => repo.id === link.repositoryId) ? link.syncPausedReason : (link.syncPausedReason ?? PAUSED);
+    out.set(link.taskId, { status: link.status, origin: link.origin, issueNumber: link.issueNumber, url: link.issueUrl, issueState: link.issueState, syncPausedReason: paused });
+  }
+  return out;
+}
+
 export async function taskIssueSummary(db: Db, taskId: number) {
-  const link = (await activeLink(db, taskId)) ?? (await latestLink(db, taskId));
-  if (!link) return null;
-  return { status: link.status, origin: link.origin, issueNumber: link.issueNumber, url: link.issueUrl, issueState: link.issueState, syncPausedReason: await pausedReason(db, link) };
+  return (await taskIssueSummaries(db, [taskId])).get(taskId) ?? null;
 }
 
 /** 연결된 작업의 제목·완료 전환은 GitHub 기준이다(코드·상태 정의서 15.6). */
@@ -201,15 +224,6 @@ async function applyIssue(app: App, tx: Db, link: Link, issue: GitHubIssue) {
     .update(taskIssueLinks)
     .set({ issueState: issue.state, issueUrl: issue.url, assigneeLogin: who.login, syncPausedReason: null, syncedAt: app.now(), updatedAt: app.now() })
     .where(eq(taskIssueLinks.id, link.id));
-}
-
-async function repoContext(db: Db, repositoryId: number) {
-  const [row] = await db
-    .select({ repo: githubRepositories, installation: githubInstallations })
-    .from(githubRepositories)
-    .innerJoin(githubInstallations, eq(githubInstallations.id, githubRepositories.installationRef))
-    .where(eq(githubRepositories.id, repositoryId));
-  return row;
 }
 
 /** 연결 하나를 GitHub 현재 값으로 맞춘다. 이슈가 없어졌으면 연결 끊김. */
@@ -391,27 +405,24 @@ export async function processTaskIssue(app: App, linkPublicId: string) {
   });
   if (!started) return "skipped" as const;
   const { link, usable } = started;
-  const gh = app.github!;
-  const installationId = usable.installation.installationId;
-  try {
-    const existing = (await gh.findIssuesByMarker(installationId, usable.repo.fullName, link.marker)).filter((i) => i.byApp);
-    if (existing.length > 1) {
-      await app.db.transaction((tx) => failLink(app, tx, link, "needs_review", { kind: "unknown", message: `같은 식별표의 이슈가 ${existing.length}건입니다.` }));
-      return "needs_review" as const;
-    }
-    const issue = existing[0] ?? (await gh.createIssue(installationId, usable.repo.fullName, { title: link.title, body: link.body }));
-    await app.db.transaction((tx) => linkTo(app, tx, link, issue));
-    return "linked" as const;
-  } catch (error) {
-    const gerror = error instanceof GitHubError ? error : new GitHubError("unknown", "처리 중 오류");
-    if (gerror.kind === "temporary" && link.attempts < MAX_ATTEMPTS) {
-      await app.db.transaction((tx) => failLink(app, tx, link, "queued", gerror));
-      throw gerror;
-    }
-    const status = gerror.kind === "unknown" || gerror.kind === "temporary" ? "needs_review" : "not_created";
-    await app.db.transaction((tx) => failLink(app, tx, link, status, gerror));
-    return status;
-  }
+  return createIssueOnce(app, usable, link, {
+    linked: (issue) => app.db.transaction((tx) => linkTo(app, tx, link, issue)),
+    failed: (status, error) => app.db.transaction((tx) => failLink(app, tx, link, status, error)),
+  });
+}
+
+/** 진행 중으로 남은 작업 이슈를 확인 필요로 넘긴다. 이관과 같은 규칙이다(코드·상태 정의서 10.1·15.6). */
+export async function sweepStaleTaskIssues(app: App) {
+  const stale = staleCondition(app, taskIssueLinks);
+  const rows = await app.db.select({ id: taskIssueLinks.id }).from(taskIssueLinks).where(stale).orderBy(asc(taskIssueLinks.lastAttemptAt), asc(taskIssueLinks.id)).limit(200);
+  return moveStale(rows.map((row) => row.id), "작업 이슈", (id) =>
+    app.db.transaction(async (tx) => {
+      const [link] = await tx.select().from(taskIssueLinks).where(and(eq(taskIssueLinks.id, id), stale)).for("update");
+      if (!link) return false;
+      await failLink(app, tx, link, "needs_review", { kind: "unknown", message: STALE_MESSAGE });
+      return true;
+    }),
+  );
 }
 
 async function command(app: App, actor: Actor, taskPublicId: string, adminOnly: boolean, run: (tx: Tx, link: Link, task: Task) => Promise<void>) {
@@ -443,11 +454,11 @@ export async function reconcileTaskIssue(app: App, actor: Actor, taskPublicId: s
   if (!link || link.status !== "needs_review") throw fail("INVALID_TRANSITION");
   const context = await repoContext(app.db, link.repositoryId);
   if (!app.github || !(await usableRepo(app.db, link.repositoryId))) throw invalid("repository", "NOT_ALLOWED");
-  const found = (await app.github.findIssuesByMarker(context.installation.installationId, context.repo.fullName, link.marker)).filter((i) => i.byApp);
+  const found = await markedIssues(app, context, link.marker);
   return command(app, actor, taskPublicId, false, async (tx, locked) => {
     if (locked.status !== "needs_review") throw fail("INVALID_TRANSITION");
     if (found.length === 1) await linkTo(app, tx, locked, found[0]);
-    else await failLink(app, tx, locked, "needs_review", { kind: "unknown", message: found.length ? `같은 식별표의 이슈가 ${found.length}건입니다.` : "식별표가 있는 이슈가 없습니다." });
+    else await failLink(app, tx, locked, "needs_review", { kind: "unknown", message: found.length ? duplicateMarkerMessage(found.length) : "식별표가 있는 이슈가 없습니다." });
     await audit(tx, { actor, requestId }, { action: "task_issue.reconcile", targetType: "task_issue_link", targetId: locked.publicId, after: { found: found.length } });
   });
 }
